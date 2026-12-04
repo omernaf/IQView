@@ -8,7 +8,7 @@ class TimeDomainMarkerPanel(Base1DMarkerPanel):
         super().__init__(
             controller,
             primary_mode='TIME',
-            fixed_height=160,
+            fixed_height=132,
             row_v1_default="Samples",
             row_v2_default="Time (sec)",
             row_v3_default="1/T (Hz)",

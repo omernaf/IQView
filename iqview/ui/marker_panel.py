@@ -33,7 +33,7 @@ class MarkerPanel(QFrame):
     markerClearRequested = pyqtSignal(str)
     clearOverlaysRequested = pyqtSignal()
 
-    DEFAULT_HEIGHT = 140
+    DEFAULT_HEIGHT = 114
 
     def __init__(self, parent_window):
         super().__init__()
@@ -46,12 +46,12 @@ class MarkerPanel(QFrame):
 
     def setup_ui(self):
         self.setMinimumHeight(self.DEFAULT_HEIGHT)
-        self.header_font = QFont("Segoe UI", 9, QFont.Weight.Bold)
-        self.mono_font = QFont("Consolas", 10)
+        self.header_font = QFont("Segoe UI", 8, QFont.Weight.Bold)
+        self.mono_font = QFont("Consolas", 9)
         
         self.main_layout = QHBoxLayout(self)
-        self.main_layout.setContentsMargins(15, 8, 15, 4)
-        self.main_layout.setSpacing(15)
+        self.main_layout.setContentsMargins(10, 5, 10, 3)
+        self.main_layout.setSpacing(10)
 
         # State
         self.current_mode = 'TIME'
@@ -64,10 +64,10 @@ class MarkerPanel(QFrame):
 
         # --- Interaction Mode Buttons (Left Side, anchored to top when extended) ---
         self.mode_btn_container = QWidget()
-        self.mode_btn_container.setFixedHeight(124)
+        self.mode_btn_container.setFixedHeight(100)
         self.mode_btn_layout = QGridLayout(self.mode_btn_container)
         self.mode_btn_layout.setContentsMargins(0, 0, 0, 0)
-        self.mode_btn_layout.setSpacing(6)
+        self.mode_btn_layout.setSpacing(4)
         self.main_layout.addWidget(self.mode_btn_container, 0, Qt.AlignmentFlag.AlignTop)
 
         # 1. Time (Top-Left)
@@ -85,7 +85,7 @@ class MarkerPanel(QFrame):
         # 2. Zoom
         self.btn_zoom = QPushButton("")
         self.btn_zoom.setIcon(self._get_icon("zoom_mode"))
-        self.btn_zoom.setIconSize(QSize(32, 32))
+        self.btn_zoom.setIconSize(QSize(26, 26))
         self.btn_zoom.setObjectName("mode_btn")
         self.btn_zoom.setToolTip("Zoom Mode (Rubberband)")
         self.btn_zoom.setCheckable(True)
@@ -94,7 +94,7 @@ class MarkerPanel(QFrame):
         # 3. Home
         self.btn_home = QPushButton("")
         self.btn_home.setIcon(self._get_icon("reset_zoom"))
-        self.btn_home.setIconSize(QSize(32, 32))
+        self.btn_home.setIconSize(QSize(26, 26))
         self.btn_home.setObjectName("mode_btn")
         self.btn_home.setToolTip("Reset Zoom (Home)")
         self.mode_btn_layout.addWidget(self.btn_home, 0, 3)
@@ -116,7 +116,7 @@ class MarkerPanel(QFrame):
         # 5. Move
         self.btn_move = QPushButton("")
         self.btn_move.setIcon(self._get_icon("free_move_mode"))
-        self.btn_move.setIconSize(QSize(32, 32))
+        self.btn_move.setIconSize(QSize(26, 26))
         self.btn_move.setObjectName("mode_btn")
         self.btn_move.setToolTip("Free Move Mode (Pan)")
         self.btn_move.setCheckable(True)
@@ -125,7 +125,7 @@ class MarkerPanel(QFrame):
         # 6. BPF Mode
         self.btn_bpf = DoubleClickButton("")
         self.btn_bpf.setIcon(self._get_icon("bpf_selection_mode"))
-        self.btn_bpf.setIconSize(QSize(32, 32))
+        self.btn_bpf.setIconSize(QSize(26, 26))
         self.btn_bpf.setObjectName("mode_btn")
         self.btn_bpf.setToolTip("BPF Selection Mode (Double-click to clear)")
         self.btn_bpf.setCheckable(True)
@@ -134,7 +134,7 @@ class MarkerPanel(QFrame):
         # 7. Overlay Mode
         self.btn_overlay = QPushButton("")
         self.btn_overlay.setIcon(self._get_icon("overlays"))
-        self.btn_overlay.setIconSize(QSize(32, 32))
+        self.btn_overlay.setIconSize(QSize(26, 26))
         self.btn_overlay.setObjectName("mode_btn")
         self.btn_overlay.setToolTip("Overlay Mode — click or drag to place a shape")
         self.btn_overlay.setCheckable(True)
@@ -143,7 +143,7 @@ class MarkerPanel(QFrame):
         # 8. Plugins Mode
         self.btn_plugins = QPushButton("")
         self.btn_plugins.setIcon(self._get_icon("plugins"))
-        self.btn_plugins.setIconSize(QSize(32, 32))
+        self.btn_plugins.setIconSize(QSize(26, 26))
         self.btn_plugins.setObjectName("mode_btn")
         self.btn_plugins.setToolTip("Plugins Panel — manage and run plugins")
         self.btn_plugins.setCheckable(True)
@@ -193,14 +193,14 @@ class MarkerPanel(QFrame):
         self.fixed_page_layout.setContentsMargins(0, 0, 0, 0)
         self.fixed_page_layout.setSpacing(0)
         self.fixed_widget = QWidget()
-        self.fixed_widget.setFixedHeight(124)
+        self.fixed_widget.setFixedHeight(100)
         self.fixed_page_layout.addWidget(self.fixed_widget)
         self.fixed_page_layout.addStretch(1)
         self.stack.addWidget(self.fixed_page)
         self.grid = QGridLayout(self.fixed_widget)
         self.grid.setContentsMargins(0, 0, 0, 0)
-        self.grid.setHorizontalSpacing(10)
-        self.grid.setVerticalSpacing(4)
+        self.grid.setHorizontalSpacing(8)
+        self.grid.setVerticalSpacing(3)
 
         # Table Headers — Marker 1 and Marker 2 are clickable lock toggles,
         # same style as the Delta and Center buttons.
@@ -242,9 +242,9 @@ class MarkerPanel(QFrame):
         # Edit Widgets
         self.widgets = []
         for i in range(2):
-            sam_edit = FormattedLineEdit(); sam_edit.setFixedWidth(130); sam_edit.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            sec_edit = FormattedLineEdit(); sec_edit.setFixedWidth(130); sec_edit.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            inv_edit = FormattedLineEdit(); inv_edit.setFixedWidth(130); inv_edit.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            sam_edit = FormattedLineEdit(); sam_edit.setFixedWidth(114); sam_edit.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            sec_edit = FormattedLineEdit(); sec_edit.setFixedWidth(114); sec_edit.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            inv_edit = FormattedLineEdit(); inv_edit.setFixedWidth(114); inv_edit.setAlignment(Qt.AlignmentFlag.AlignCenter)
             
             sam_edit.setObjectName(f"m{i}_sam")
             sec_edit.setObjectName(f"m{i}_sec")
@@ -260,13 +260,13 @@ class MarkerPanel(QFrame):
             self.widgets.append({'sam': sam_edit, 'sec': sec_edit, 'inv': inv_edit})
 
         # Delta/Center Edits
-        self.delta_sam = FormattedLineEdit(); self.delta_sam.setFixedWidth(130); self.delta_sam.setObjectName("delta_sam"); self.delta_sam.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.delta_sec = FormattedLineEdit(); self.delta_sec.setFixedWidth(130); self.delta_sec.setObjectName("delta_sec"); self.delta_sec.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.delta_inv = FormattedLineEdit(); self.delta_inv.setFixedWidth(130); self.delta_inv.setObjectName("delta_inv"); self.delta_inv.setAlignment(Qt.AlignmentFlag.AlignCenter); self.delta_inv.setReadOnly(True)
+        self.delta_sam = FormattedLineEdit(); self.delta_sam.setFixedWidth(114); self.delta_sam.setObjectName("delta_sam"); self.delta_sam.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.delta_sec = FormattedLineEdit(); self.delta_sec.setFixedWidth(114); self.delta_sec.setObjectName("delta_sec"); self.delta_sec.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.delta_inv = FormattedLineEdit(); self.delta_inv.setFixedWidth(114); self.delta_inv.setObjectName("delta_inv"); self.delta_inv.setAlignment(Qt.AlignmentFlag.AlignCenter); self.delta_inv.setReadOnly(True)
         
-        self.center_sam = FormattedLineEdit(); self.center_sam.setFixedWidth(130); self.center_sam.setObjectName("center_sam"); self.center_sam.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.center_sec = FormattedLineEdit(); self.center_sec.setFixedWidth(130); self.center_sec.setObjectName("center_sec"); self.center_sec.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.center_inv = FormattedLineEdit(); self.center_inv.setFixedWidth(130); self.center_inv.setObjectName("center_inv"); self.center_inv.setAlignment(Qt.AlignmentFlag.AlignCenter); self.center_inv.setReadOnly(True)
+        self.center_sam = FormattedLineEdit(); self.center_sam.setFixedWidth(114); self.center_sam.setObjectName("center_sam"); self.center_sam.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.center_sec = FormattedLineEdit(); self.center_sec.setFixedWidth(114); self.center_sec.setObjectName("center_sec"); self.center_sec.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.center_inv = FormattedLineEdit(); self.center_inv.setFixedWidth(114); self.center_inv.setObjectName("center_inv"); self.center_inv.setAlignment(Qt.AlignmentFlag.AlignCenter); self.center_inv.setReadOnly(True)
         
         for w in [self.delta_sam, self.delta_sec, self.center_sam, self.center_sec]:
             w.returnPressed.connect(self.parent_window.marker_edit_finished)
@@ -341,15 +341,15 @@ class MarkerPanel(QFrame):
             self.cb_overlay_shape.addItem(label, userData=shape)
             
         self.btn_manual_overlay = QPushButton("+ Manual Add")
-        self.btn_manual_overlay.setFixedHeight(28)
-        self.btn_manual_overlay.setMinimumWidth(110)
-        self.btn_manual_overlay.setStyleSheet("QPushButton { padding: 3px 8px; }")
+        self.btn_manual_overlay.setFixedHeight(24)
+        self.btn_manual_overlay.setMinimumWidth(96)
+        self.btn_manual_overlay.setStyleSheet("QPushButton { padding: 2px 8px; }")
         self.btn_manual_overlay.clicked.connect(self._on_manual_overlay_add)
         
         self.btn_clear_overlays_overlay = QPushButton("Clear All")
-        self.btn_clear_overlays_overlay.setFixedHeight(28)
-        self.btn_clear_overlays_overlay.setMinimumWidth(90)
-        self.btn_clear_overlays_overlay.setStyleSheet("QPushButton { padding: 3px 8px; }")
+        self.btn_clear_overlays_overlay.setFixedHeight(24)
+        self.btn_clear_overlays_overlay.setMinimumWidth(76)
+        self.btn_clear_overlays_overlay.setStyleSheet("QPushButton { padding: 2px 8px; }")
         self.btn_clear_overlays_overlay.clicked.connect(lambda: self.parent_window.clear_overlays())
         
         self.overlay_control_layout.addWidget(QLabel("Place Shape:"))
@@ -388,28 +388,28 @@ class MarkerPanel(QFrame):
         self.plugins_control_layout.setSpacing(6)
 
         self.cb_quick_plugin = QComboBox()
-        self.cb_quick_plugin.setFixedHeight(28)
-        self.cb_quick_plugin.setMinimumWidth(180)
+        self.cb_quick_plugin.setFixedHeight(24)
+        self.cb_quick_plugin.setMinimumWidth(160)
         self.cb_quick_plugin.setToolTip("Quick-select a plugin or chain to run/configure")
         self.cb_quick_plugin.currentIndexChanged.connect(self._on_quick_plugin_changed)
 
         self.btn_quick_run = QPushButton("▶ Run")
-        self.btn_quick_run.setFixedHeight(28)
+        self.btn_quick_run.setFixedHeight(24)
         self.btn_quick_run.setToolTip("Run the selected plugin in the active scope")
         self.btn_quick_run.setStyleSheet(
-            "QPushButton { color: #00cc66; font-weight: bold; border: 1px solid #00cc66; border-radius: 4px; padding: 3px 8px; }"
+            "QPushButton { color: #00cc66; font-weight: bold; border: 1px solid #00cc66; border-radius: 4px; padding: 2px 8px; }"
             "QPushButton:hover { background: rgba(0,204,102,0.2); }"
         )
         self.btn_quick_run.clicked.connect(self._on_quick_run_clicked)
 
         self.btn_quick_config = QPushButton("⚙")
-        self.btn_quick_config.setFixedSize(30, 28)
-        self.btn_quick_config.setStyleSheet("QPushButton { padding: 0px; font-size: 15px; font-weight: bold; }")
+        self.btn_quick_config.setFixedSize(26, 24)
+        self.btn_quick_config.setStyleSheet("QPushButton { padding: 0px; font-size: 13px; font-weight: bold; }")
         self.btn_quick_config.setToolTip("Configure selected plugin parameters")
         self.btn_quick_config.clicked.connect(self._on_quick_config_clicked)
         
         self.cb_plugin_scope = QComboBox()
-        self.cb_plugin_scope.setFixedHeight(28)
+        self.cb_plugin_scope.setFixedHeight(24)
         self.cb_plugin_scope.addItem("Scope: Current View", userData="view")
         self.cb_plugin_scope.addItem("Scope: Between Markers", userData="markers")
         self.cb_plugin_scope.addItem("Scope: Full File", userData="full_file")
@@ -421,21 +421,21 @@ class MarkerPanel(QFrame):
         )
 
         self.btn_plugin_studio = QPushButton("Plugin Studio…")
-        self.btn_plugin_studio.setFixedHeight(28)
-        self.btn_plugin_studio.setStyleSheet("QPushButton { padding: 3px 8px; font-weight: bold; }")
+        self.btn_plugin_studio.setFixedHeight(24)
+        self.btn_plugin_studio.setStyleSheet("QPushButton { padding: 2px 8px; font-weight: bold; }")
         self.btn_plugin_studio.setToolTip("Open Plugin Studio (Manage & Run, Chain Builder, Template Generator)")
         self.btn_plugin_studio.clicked.connect(lambda: self.parent_window.open_plugin_studio(initial_tab=0))
 
         self.btn_load_plugin = QPushButton("Load .py...")
-        self.btn_load_plugin.setFixedHeight(28)
-        self.btn_load_plugin.setMinimumWidth(85)
-        self.btn_load_plugin.setStyleSheet("QPushButton { padding: 3px 8px; }")
+        self.btn_load_plugin.setFixedHeight(24)
+        self.btn_load_plugin.setMinimumWidth(74)
+        self.btn_load_plugin.setStyleSheet("QPushButton { padding: 2px 8px; }")
         self.btn_load_plugin.clicked.connect(self.parent_window.load_plugin)
         
         self.btn_clear_overlays_plugins = QPushButton("Clear All")
-        self.btn_clear_overlays_plugins.setFixedHeight(28)
-        self.btn_clear_overlays_plugins.setMinimumWidth(75)
-        self.btn_clear_overlays_plugins.setStyleSheet("QPushButton { padding: 3px 8px; }")
+        self.btn_clear_overlays_plugins.setFixedHeight(24)
+        self.btn_clear_overlays_plugins.setMinimumWidth(68)
+        self.btn_clear_overlays_plugins.setStyleSheet("QPushButton { padding: 2px 8px; }")
         self.btn_clear_overlays_plugins.clicked.connect(lambda: self.parent_window.clear_overlays())
         
         self.plugins_control_layout.addWidget(QLabel("Quick Run:"))
@@ -511,7 +511,7 @@ class MarkerPanel(QFrame):
             self.btn_marker_freq_endless.setIcon(self._get_icon("endless_horizontal_markers"))
         for btn in (self.btn_marker_time, self.btn_marker_time_endless,
                     self.btn_marker_freq, self.btn_marker_freq_endless):
-            btn.setIconSize(QSize(32, 32))
+            btn.setIconSize(QSize(26, 26))
         self.update_button_tooltips(waterfall=waterfall)
 
     def update_button_tooltips(self, waterfall=None):
@@ -835,36 +835,36 @@ class MarkerPanel(QFrame):
             edit_tag.setPlaceholderText("...")
 
             btn_inspect = QPushButton("Inspect")
-            btn_inspect.setFixedHeight(28)
+            btn_inspect.setFixedHeight(24)
             btn_inspect.setToolTip("Inspect overlay metadata, full text/bits, and narrowband IQ")
 
             btn_orbit = QPushButton("Open in OrBit")
-            btn_orbit.setFixedHeight(28)
+            btn_orbit.setFixedHeight(24)
             btn_orbit.setToolTip("Open this overlay's demodulated bits (metadata['bits']) in OrBit")
             btn_orbit.setStyleSheet(
-                "QPushButton { border: 1px solid #9333ea; color: #a855f7; border-radius: 4px; padding: 2px 8px; }"
+                "QPushButton { border: 1px solid #9333ea; color: #a855f7; border-radius: 4px; padding: 1px 6px; }"
                 "QPushButton:hover { background: rgba(147,51,234,0.16); }"
             )
             btn_orbit.setVisible(False)
 
             btn_vis = QPushButton("Hide")
-            btn_vis.setFixedHeight(28)
+            btn_vis.setFixedHeight(24)
             btn_vis.setToolTip("Toggle Visibility")
 
             btn_lock = QPushButton("Lock")
-            btn_lock.setFixedHeight(28)
+            btn_lock.setFixedHeight(24)
             btn_lock.setToolTip("Lock overlay (prevent move/resize)")
 
             btn_edit = QPushButton("Edit")
-            btn_edit.setFixedHeight(28)
+            btn_edit.setFixedHeight(24)
             btn_edit.setToolTip("Edit overlay properties")
 
             btn_del = QPushButton("Del")
-            btn_del.setFixedHeight(28)
+            btn_del.setFixedHeight(24)
             btn_del.setToolTip("Delete overlay")
             btn_del.setStyleSheet("""
                 QPushButton { background: none; color: #ff4444; font-weight: bold;
-                              font-size: 13px; border-radius: 4px; border: 1px solid #ff4444; }
+                              font-size: 11px; border-radius: 4px; border: 1px solid #ff4444; padding: 1px 6px; }
                 QPushButton:hover { background: rgba(255,68,68,0.2); }
             """)
 
@@ -1204,9 +1204,9 @@ class MarkerPanel(QFrame):
                 background-color: transparent; 
                 border: 2px solid transparent;
                 border-radius: 4px;
-                min-width: 34px;
-                min-height: 34px;
-                font-size: 16px;
+                min-width: 28px;
+                min-height: 28px;
+                font-size: 14px;
                 padding: 0;
             }}
             QPushButton#mode_btn:hover {{ background-color: {p.border_light}; }}
@@ -1218,10 +1218,10 @@ class MarkerPanel(QFrame):
             QLineEdit {{
                 background-color: {p.bg_input};
                 font-family: 'Consolas', 'Courier New';
-                font-size: 13px;
+                font-size: 11px;
                 border: 1px solid {p.border};
                 border-radius: 3px;
-                padding: 2px 4px;
+                padding: 1px 4px;
                 color: {p.text_main};
             }}
             QLineEdit:focus {{ border-color: {p.accent}; }}

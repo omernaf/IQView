@@ -55,23 +55,26 @@ def get_main_stylesheet(theme_name):
             background-color: {p.bg_main}; 
             color: {p.text_main}; 
             font-family: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif; 
+            font-size: 11px;
         }}
         QToolTip {{ 
             background-color: {p.bg_widget}; 
             color: {p.text_main}; 
             border: 1px solid {p.accent}; 
-            padding: 4px;
+            padding: 3px 5px;
             border-radius: 4px;
+            font-size: 11px;
         }}
         
         QMenuBar {{
             background-color: {p.bg_main};
             color: {p.text_main};
+            font-size: 11px;
         }}
         QMenuBar::item {{
             background-color: transparent;
             color: {p.text_main};
-            padding: 4px 8px;
+            padding: 3px 7px;
         }}
         QMenuBar::item:selected {{
             background-color: {p.bg_widget};
@@ -81,11 +84,12 @@ def get_main_stylesheet(theme_name):
             background-color: {p.bg_widget};
             color: {p.text_main};
             border: 1px solid {p.border};
+            font-size: 11px;
         }}
         QMenu::item {{
             background-color: transparent;
             color: {p.text_main};
-            padding: 4px 20px 4px 20px;
+            padding: 3px 16px 3px 16px;
         }}
         QMenu::item:selected {{
             background-color: {p.accent_dim};
@@ -94,14 +98,14 @@ def get_main_stylesheet(theme_name):
         QMenu::separator {{
             height: 1px;
             background: {p.border};
-            margin: 4px 0px;
+            margin: 3px 0px;
         }}
-        QLabel {{ color: {p.text_dim}; }}
+        QLabel {{ color: {p.text_dim}; font-size: 11px; }}
         QPushButton {{ 
             background-color: {p.bg_widget}; 
             color: {p.text_main}; 
             border: 1px solid {p.border}; 
-            border-radius: 4px; padding: 6px 12px; font-size: 13px; 
+            border-radius: 4px; padding: 3px 8px; font-size: 11px; 
         }}
         QPushButton:hover {{ background-color: {p.border_light}; }}
         QPushButton:checked {{ 
@@ -110,14 +114,14 @@ def get_main_stylesheet(theme_name):
             color: {p.accent}; 
         }}
         QPushButton[is_reset="true"] {{
-            padding: 4px;
-            font-size: 14px;
+            padding: 2px;
+            font-size: 12px;
         }}
         QLineEdit, QSpinBox, QDoubleSpinBox {{ 
             background-color: {p.bg_input}; 
             color: {p.text_main}; 
             border: 1px solid {p.border}; 
-            border-radius: 4px; padding: 4px 8px; 
+            border-radius: 4px; padding: 2px 6px; font-size: 11px; 
         }}
         QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus {{ border-color: {p.accent}; }}
         QLineEdit[readOnly="true"] {{ color: {p.text_dim}; background-color: {p.bg_widget}; }}
@@ -126,9 +130,9 @@ def get_main_stylesheet(theme_name):
             background-color: {p.bg_input}; 
             color: {p.text_main}; 
             border: 1px solid {p.border}; 
-            border-radius: 4px; padding: 4px 8px; 
+            border-radius: 4px; padding: 2px 6px; font-size: 11px; 
         }}
-        QComboBox::drop-down {{ border: none; width: 20px; }}
+        QComboBox::drop-down {{ border: none; width: 18px; }}
         
         /* Force the popup dropdown list to be fully opaque and hide background */
         QComboBox QAbstractItemView, QComboBox QListView, QComboBox QAbstractItemView::viewport {{ 
@@ -139,6 +143,7 @@ def get_main_stylesheet(theme_name):
             selection-color: {p.accent};
             border: 1px solid {p.border};
             outline: none;
+            font-size: 11px;
         }}
         QComboBox::item {{
             background-color: {p.bg_input};
@@ -147,9 +152,9 @@ def get_main_stylesheet(theme_name):
         
         QTabWidget::pane {{ border: 1px solid {p.border}; top: -1px; background-color: {p.bg_main}; }}
         QTabBar::tab {{ 
-            background-color: {p.bg_tab_inactive}; color: {p.text_dim}; padding: 8px 20px; 
+            background-color: {p.bg_tab_inactive}; color: {p.text_dim}; padding: 5px 14px; 
             border: 1px solid {p.border}; border-bottom: none; border-top-left-radius: 4px; border-top-right-radius: 4px;
-            margin-right: 2px; font-size: 12px; font-weight: bold;
+            margin-right: 2px; font-size: 11px; font-weight: bold;
         }}
         QTabBar::tab:hover {{ background-color: {p.bg_widget}; color: {p.text_main}; }}
         QTabBar::tab:selected {{ 
@@ -159,11 +164,12 @@ def get_main_stylesheet(theme_name):
 
         QCheckBox {{ 
             color: {p.text_main};
-            spacing: 8px;
+            spacing: 6px;
+            font-size: 11px;
         }}
         QCheckBox::indicator {{
-            width: 16px;
-            height: 16px;
+            width: 14px;
+            height: 14px;
             background-color: {p.bg_input};
             border: 1px solid {p.border};
             border-radius: 3px;
@@ -182,9 +188,10 @@ def get_main_stylesheet(theme_name):
             color: {p.text_main};
             gridline-color: {p.border};
             border-radius: 4px;
+            font-size: 11px;
         }}
         QListWidget::item, QTableWidget::item {{ 
-            padding: 4px 8px; 
+            padding: 2px 6px; 
             color: {p.text_main};
         }}
         QListWidget::item:selected, QTableWidget::item:selected {{ 
@@ -195,9 +202,10 @@ def get_main_stylesheet(theme_name):
         QHeaderView::section {{
             background-color: {p.bg_widget};
             color: {p.text_main};
-            padding: 6px;
+            padding: 3px 6px;
             border: 1px solid {p.border};
             font-weight: bold;
+            font-size: 11px;
         }}
         QTableCornerButton::section {{
             background-color: {p.bg_widget};

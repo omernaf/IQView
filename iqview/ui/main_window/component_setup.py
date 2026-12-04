@@ -253,12 +253,17 @@ class UIComponentsMixin:
         self.tabs.tabBar().installEventFilter(self)
 
         # --- Spectrogram Tab Content (Specialized Layout) ---
+        from PyQt6.QtWidgets import QSplitter
+        from ..dialog_utils import configure_splitter
+
         self.spec_tab_page = QWidget()
         self.spec_h_layout = QHBoxLayout(self.spec_tab_page)
         self.spec_h_layout.setContentsMargins(0, 0, 0, 0)
         self.spec_h_layout.setSpacing(0)
 
-        # Sidebar (Left)
+        self.spec_h_splitter = QSplitter(Qt.Orientation.Horizontal, self.spec_tab_page)
+
+        # Sidebar (Left — resizable)
         self.sidebar = SidePanel(self.rate, self.fc, self.fft_size,
                                  window_type=self.window_type,
                                  overlap_percent=self.overlap_percent,
@@ -267,14 +272,16 @@ class UIComponentsMixin:
                                  norm_db=getattr(self, 'norm_db', 0.0))
         self.sidebar.parametersChanged.connect(self.on_parameters_changed)
         self.sidebar.multirowChanged.connect(self.on_multirow_changed)
-        self.spec_h_layout.addWidget(self.sidebar)
+        self.spec_h_splitter.addWidget(self.sidebar)
 
         # Right Side Container (Resizable MarkerPanel + SpectrogramView via vertical QSplitter)
         self.spec_v_container = QWidget()
         self.spec_v_layout = QVBoxLayout(self.spec_v_container)
         self.spec_v_layout.setContentsMargins(0, 0, 0, 0)
         self.spec_v_layout.setSpacing(0)
-        self.spec_h_layout.addWidget(self.spec_v_container)
+        self.spec_h_splitter.addWidget(self.spec_v_container)
+        configure_splitter(self.spec_h_splitter, sizes=[215, 1080], stretch_factors=[0, 1])
+        self.spec_h_layout.addWidget(self.spec_h_splitter)
 
         self.spec_v_splitter = TopBarSplitter(
             parent_window=self,

@@ -11,7 +11,7 @@ class FrequencyDomainMarkerPanel(Base1DMarkerPanel):
         super().__init__(
             controller,
             primary_mode='FREQ',
-            fixed_height=140,
+            fixed_height=116,
             row_v1_default="Index",
             row_v2_default="Frequency (Hz)",
             row_v3_default=None,

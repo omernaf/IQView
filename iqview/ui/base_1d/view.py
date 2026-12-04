@@ -108,7 +108,7 @@ class Base1DPlotView(QWidget):
             QDoubleSpinBox, QSpinBox, QComboBox {{ background-color: {p.bg_input}; color: {p.text_main}; border: 1px solid {p.border}; border-radius: 4px; padding: 3px 6px; }}
             QDoubleSpinBox:focus, QSpinBox:focus, QComboBox:focus {{ border-color: {p.accent}; }}
             QComboBox QAbstractItemView {{ background-color: {p.bg_input}; color: {p.text_main}; selection-background-color: {p.accent_dim}; selection-color: {p.accent}; }}
-            QPushButton {{ background-color: {p.bg_widget}; padding: 5px 15px; border-radius: 3px; color: {p.text_main}; }}
+            QPushButton {{ background-color: {p.bg_widget}; padding: 3px 10px; border-radius: 3px; color: {p.text_main}; font-size: 11px; }}
             QPushButton:hover {{ background-color: {p.border_light}; }}
             QPushButton:checked {{ background-color: {p.accent_dim}; color: {p.accent}; border: 1px solid {p.accent}; }}
         """)

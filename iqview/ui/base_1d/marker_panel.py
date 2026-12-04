@@ -60,21 +60,21 @@ class Base1DMarkerPanel(QFrame):
 
     def setup_ui(self):
         self.setFixedHeight(self.fixed_height)
-        self.header_font = QFont("Segoe UI", 9, QFont.Weight.Bold)
+        self.header_font = QFont("Segoe UI", 8, QFont.Weight.Bold)
 
         self.main_layout = QHBoxLayout(self)
-        self.main_layout.setContentsMargins(15, 6, 15, 6)
-        self.main_layout.setSpacing(15)
+        self.main_layout.setContentsMargins(10, 4, 10, 4)
+        self.main_layout.setSpacing(10)
 
         # --- Interaction Mode Buttons (Left Side) ---
         self.mode_btn_layout = QGridLayout()
-        self.mode_btn_layout.setSpacing(6)
+        self.mode_btn_layout.setSpacing(4)
         self.main_layout.addLayout(self.mode_btn_layout)
 
         # 1. Primary Axis Marker (Top-Left)
         self.btn_marker_primary = DoubleClickButton("")
         self.btn_marker_primary.setIcon(self._get_icon("vertical_markers"))
-        self.btn_marker_primary.setIconSize(QSize(32, 32))
+        self.btn_marker_primary.setIconSize(QSize(26, 26))
         self.btn_marker_primary.setObjectName("mode_btn")
         self.btn_marker_primary.setCheckable(True)
         self.mode_btn_layout.addWidget(self.btn_marker_primary, 0, 0)
@@ -82,7 +82,7 @@ class Base1DMarkerPanel(QFrame):
         # 1b. Endless Primary Axis Marker
         self.btn_marker_primary_endless = DoubleClickButton("")
         self.btn_marker_primary_endless.setIcon(self._get_icon("endless_vertical_markers"))
-        self.btn_marker_primary_endless.setIconSize(QSize(32, 32))
+        self.btn_marker_primary_endless.setIconSize(QSize(26, 26))
         self.btn_marker_primary_endless.setObjectName("mode_btn")
         self.btn_marker_primary_endless.setCheckable(True)
         self.mode_btn_layout.addWidget(self.btn_marker_primary_endless, 0, 1)
@@ -97,7 +97,7 @@ class Base1DMarkerPanel(QFrame):
         # 3. Zoom
         self.btn_zoom = QPushButton("")
         self.btn_zoom.setIcon(self._get_icon("zoom_mode"))
-        self.btn_zoom.setIconSize(QSize(32, 32))
+        self.btn_zoom.setIconSize(QSize(26, 26))
         self.btn_zoom.setObjectName("mode_btn")
         self.btn_zoom.setToolTip("Zoom Mode (Rubberband)")
         self.btn_zoom.setCheckable(True)
@@ -106,7 +106,7 @@ class Base1DMarkerPanel(QFrame):
         # 4. Home
         self.btn_home = QPushButton("")
         self.btn_home.setIcon(self._get_icon("reset_zoom"))
-        self.btn_home.setIconSize(QSize(32, 32))
+        self.btn_home.setIconSize(QSize(26, 26))
         self.btn_home.setObjectName("mode_btn")
         self.btn_home.setToolTip("Reset Zoom (Home)")
         self.mode_btn_layout.addWidget(self.btn_home, 0, 3)
@@ -116,7 +116,7 @@ class Base1DMarkerPanel(QFrame):
         # 2. Magnitude
         self.btn_marker_mag = DoubleClickButton("")
         self.btn_marker_mag.setIcon(self._get_icon("horizontal_markers"))
-        self.btn_marker_mag.setIconSize(QSize(32, 32))
+        self.btn_marker_mag.setIconSize(QSize(26, 26))
         self.btn_marker_mag.setObjectName("mode_btn")
         self.btn_marker_mag.setToolTip("Magnitude Markers (Double-click to clear)")
         self.btn_marker_mag.setCheckable(True)
@@ -125,7 +125,7 @@ class Base1DMarkerPanel(QFrame):
         # 2b. Endless Magnitude
         self.btn_marker_mag_endless = DoubleClickButton("")
         self.btn_marker_mag_endless.setIcon(self._get_icon("endless_horizontal_markers"))
-        self.btn_marker_mag_endless.setIconSize(QSize(32, 32))
+        self.btn_marker_mag_endless.setIconSize(QSize(26, 26))
         self.btn_marker_mag_endless.setObjectName("mode_btn")
         self.btn_marker_mag_endless.setToolTip("Endless Magnitude Markers")
         self.btn_marker_mag_endless.setCheckable(True)
@@ -134,7 +134,7 @@ class Base1DMarkerPanel(QFrame):
         # 5. Move
         self.btn_move = QPushButton("")
         self.btn_move.setIcon(self._get_icon("free_move_mode"))
-        self.btn_move.setIconSize(QSize(32, 32))
+        self.btn_move.setIconSize(QSize(26, 26))
         self.btn_move.setObjectName("mode_btn")
         self.btn_move.setToolTip("Free Move Mode (Pan)")
         self.btn_move.setCheckable(True)
@@ -145,7 +145,7 @@ class Base1DMarkerPanel(QFrame):
             # 6. BPF / Filter Mode
             self.btn_bpf = DoubleClickButton("")
             self.btn_bpf.setIcon(self._get_icon("bpf_selection_mode"))
-            self.btn_bpf.setIconSize(QSize(32, 32))
+            self.btn_bpf.setIconSize(QSize(26, 26))
             self.btn_bpf.setObjectName("mode_btn")
             self.btn_bpf.setToolTip("BPF / BSF Filter Mode (Double-click to clear)")
             self.btn_bpf.setCheckable(True)
@@ -155,7 +155,7 @@ class Base1DMarkerPanel(QFrame):
         # Stats
         self.btn_stats = DoubleClickButton("")
         self.btn_stats.setIcon(self._get_icon("region_statistics"))
-        self.btn_stats.setIconSize(QSize(32, 32))
+        self.btn_stats.setIconSize(QSize(26, 26))
         self.btn_stats.setObjectName("mode_btn")
         self.btn_stats.setToolTip("Region Statistics (Double-click to clear)")
         self.btn_stats.setCheckable(True)
@@ -249,8 +249,8 @@ class Base1DMarkerPanel(QFrame):
         # Edit Widgets
         self.m_widgets = []
         for i in range(2):
-            v2_edit = FormattedLineEdit(); v2_edit.setFixedWidth(130); v2_edit.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            v1_edit = FormattedLineEdit(); v1_edit.setFixedWidth(130); v1_edit.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            v2_edit = FormattedLineEdit(); v2_edit.setFixedWidth(114); v2_edit.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            v1_edit = FormattedLineEdit(); v1_edit.setFixedWidth(114); v1_edit.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
             v1_edit.setObjectName(f"m{i}_v1")
             v2_edit.setObjectName(f"m{i}_v2")
@@ -263,7 +263,7 @@ class Base1DMarkerPanel(QFrame):
 
             entry = {'v1': v1_edit, 'v2': v2_edit}
             if self.has_v3_row:
-                v3_edit = FormattedLineEdit(); v3_edit.setFixedWidth(130); v3_edit.setAlignment(Qt.AlignmentFlag.AlignCenter)
+                v3_edit = FormattedLineEdit(); v3_edit.setFixedWidth(114); v3_edit.setAlignment(Qt.AlignmentFlag.AlignCenter)
                 v3_edit.setObjectName(f"m{i}_v3")
                 v3_edit.setReadOnly(True)
                 self.grid.addWidget(v3_edit, 3, i + 1)
@@ -272,11 +272,11 @@ class Base1DMarkerPanel(QFrame):
             self.m_widgets.append(entry)
 
         # Delta/Center Edits
-        self.delta_v2 = FormattedLineEdit(); self.delta_v2.setFixedWidth(130); self.delta_v2.setObjectName("delta_v2"); self.delta_v2.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.delta_v1 = FormattedLineEdit(); self.delta_v1.setFixedWidth(130); self.delta_v1.setObjectName("delta_v1"); self.delta_v1.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.delta_v2 = FormattedLineEdit(); self.delta_v2.setFixedWidth(114); self.delta_v2.setObjectName("delta_v2"); self.delta_v2.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.delta_v1 = FormattedLineEdit(); self.delta_v1.setFixedWidth(114); self.delta_v1.setObjectName("delta_v1"); self.delta_v1.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
-        self.center_v2 = FormattedLineEdit(); self.center_v2.setFixedWidth(130); self.center_v2.setObjectName("center_v2"); self.center_v2.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.center_v1 = FormattedLineEdit(); self.center_v1.setFixedWidth(130); self.center_v1.setObjectName("center_v1"); self.center_v1.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.center_v2 = FormattedLineEdit(); self.center_v2.setFixedWidth(114); self.center_v2.setObjectName("center_v2"); self.center_v2.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.center_v1 = FormattedLineEdit(); self.center_v1.setFixedWidth(114); self.center_v1.setObjectName("center_v1"); self.center_v1.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
         if self.delta_v2_readonly:
             self.delta_v2.setReadOnly(True)
@@ -294,8 +294,8 @@ class Base1DMarkerPanel(QFrame):
         self.grid.addWidget(self.center_v1, 2, 4)
 
         if self.has_v3_row:
-            self.delta_v3 = FormattedLineEdit(); self.delta_v3.setFixedWidth(130); self.delta_v3.setObjectName("delta_v3"); self.delta_v3.setAlignment(Qt.AlignmentFlag.AlignCenter); self.delta_v3.setReadOnly(True)
-            self.center_v3 = FormattedLineEdit(); self.center_v3.setFixedWidth(130); self.center_v3.setObjectName("center_v3"); self.center_v3.setAlignment(Qt.AlignmentFlag.AlignCenter); self.center_v3.setReadOnly(True)
+            self.delta_v3 = FormattedLineEdit(); self.delta_v3.setFixedWidth(114); self.delta_v3.setObjectName("delta_v3"); self.delta_v3.setAlignment(Qt.AlignmentFlag.AlignCenter); self.delta_v3.setReadOnly(True)
+            self.center_v3 = FormattedLineEdit(); self.center_v3.setFixedWidth(114); self.center_v3.setObjectName("center_v3"); self.center_v3.setAlignment(Qt.AlignmentFlag.AlignCenter); self.center_v3.setReadOnly(True)
             self.grid.addWidget(self.delta_v3, 3, 3)
             self.grid.addWidget(self.center_v3, 3, 4)
 
@@ -598,9 +598,9 @@ class Base1DMarkerPanel(QFrame):
                 background-color: transparent; 
                 border: 2px solid transparent;
                 border-radius: 4px;
-                min-width: 32px;
-                min-height: 32px;
-                font-size: 16px;
+                min-width: 28px;
+                min-height: 28px;
+                font-size: 14px;
                 padding: 0;
             }}
             QPushButton#mode_btn:hover {{ background-color: {p.border}; }}
@@ -631,10 +631,10 @@ class Base1DMarkerPanel(QFrame):
             QLineEdit {{
                 background-color: {p.bg_input};
                 font-family: 'Consolas', 'Courier New';
-                font-size: 13px;
+                font-size: 11px;
                 border: 1px solid {p.border};
                 border-radius: 3px;
-                padding: 2px 4px;
+                padding: 1px 4px;
                 color: {p.text_main};
             }}
             QLineEdit:focus {{ border-color: {p.accent}; }}

@@ -30,7 +30,7 @@ class DetachedViewWindow(QMainWindow):
         # Initial title from view
         self.update_title()
 
-        self.resize(1200, 800)
+        self.resize(1020, 680)
 
         # Position BEFORE show() so the window appears exactly at the
         # drag-release point without any post-show jump.
@@ -97,8 +97,8 @@ class DetachedViewWindow(QMainWindow):
                 color: {p.text_main};
                 border: 1px solid {p.border};
                 border-radius: 4px;
-                padding: 4px 14px;
-                font-size: 12px;
+                padding: 2px 10px;
+                font-size: 11px;
                 font-weight: bold;
             }}
             QToolBar#detached_toolbar QToolButton:hover {{

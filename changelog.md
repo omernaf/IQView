@@ -23,6 +23,10 @@
     - **`PluginConfigDialog` & `PluginDocDialog`**: Unified compact theme styling, always-scrollable expanding parameter form, and snug auto-fitted dimensions for long labels, presets, and multi-step chains.
     - **`LogViewerDialog`**: Balanced top filter bar (`Filter`, level, stream) and bottom action bar (`Auto-scroll`, `Clear`, `Copy All`, `Save...`, `Close`) with compact auto-fitted width.
     - **`EyeDiagramView` & `ConstellationView`**: Vertical splitters across Main Plot, Mini Overview, and Controls, plus horizontal splitters across control groups and Signal Info.
+- **Compact Main Window, Resizable Sidebar & Slimmer Toolbars**:
+  - Extended compact `11px` tool-window typography and tighter control padding to the global stylesheet (`get_main_stylesheet` in `themes.py`) so the main spectrogram window, menus, tabs, inputs, and buttons match the compact popup density.
+  - Made the left sidebar (`SidePanel`) narrower and horizontally resizable via a non-collapsible `QSplitter` (`205–320 px`), tightened section spacing, and placed the **Settings** and **Logs** buttons side-by-side in a compact footer row.
+  - Trimmed top marker panels and toolbars to maximize plot area: `MarkerPanel` default height reduced (`140 → 114 px`), `TimeDomainMarkerPanel` (`160 → 132 px`), `FrequencyDomainMarkerPanel` (`140 → 116 px`), mode icons scaled to `26×26 px`, compact `11px` marker value fields, `24 px` overlay/plugin toolbar rows, and slimmer `Base1DPlotView` and `DetachedViewWindow` toolbars.
 - **Descending FFT Size Dropdown Ordering**: Reversed the FFT Size dropdown lists in both the main sidebar (`SidePanel`) and Settings dialog (`SettingsDialog`) to order from largest to smallest (`65536` down to `32`), so scrolling up over the dropdown increases FFT size and scrolling down decreases it.
 
 ## [0.7.3] - 2026-10-25

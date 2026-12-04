@@ -204,33 +204,38 @@ class SidePanel(QFrame):
     # ------------------------------------------------------------------
 
     def setup_ui(self):
-        self.setFixedWidth(240)
+        self.setMinimumWidth(205)
+        self.setMaximumWidth(320)
         # Base style handled by main stylesheet; keep sidebar-specific borders
         self.setStyleSheet("""
             SidePanel { 
                 border-right: 1px solid #2a2a2a;
             }
+            SidePanel QTabBar::tab {
+                padding: 4px 10px;
+                font-size: 10px;
+            }
             QLabel#section_header {
                 color: #00aaff;
-                font-size: 11px;
+                font-size: 10px;
                 font-weight: bold;
-                margin-top: 12px;
-                margin-bottom: 4px;
+                margin-top: 7px;
+                margin-bottom: 2px;
                 border-bottom: 1px solid #2a2a2a;
-                padding-bottom: 3px;
+                padding-bottom: 2px;
                 text-transform: uppercase;
             }
             QLabel#title {
-                font-size: 16px;
+                font-size: 14px;
                 font-weight: bold;
-                margin-bottom: 10px;
+                margin-bottom: 4px;
             }
         """)
         
         # Root layout for the whole sidebar frame
         self.layout = QVBoxLayout(self)
-        self.layout.setContentsMargins(15, 15, 10, 10)
-        self.layout.setSpacing(2)
+        self.layout.setContentsMargins(10, 8, 8, 8)
+        self.layout.setSpacing(3)
         self.layout.setAlignment(Qt.AlignmentFlag.AlignTop)
 
         # ---- Title row (outside tabs) ----
@@ -252,7 +257,7 @@ class SidePanel(QFrame):
         self.current_version = ver
         version_lbl = QLabel(f"v{ver}")
         version_lbl.setStyleSheet(
-            "color: #888; font-size: 11px; margin-bottom: 10px; margin-left: 5px;"
+            "color: #888; font-size: 10px; margin-bottom: 4px; margin-left: 4px;"
         )
         title_layout.addWidget(version_lbl,
                                alignment=Qt.AlignmentFlag.AlignBottom)
@@ -277,16 +282,22 @@ class SidePanel(QFrame):
         # -- Tab 2: Multi-Row --
         self._build_multirow_tab()
 
-        # ---- Settings button (outside tabs, always visible) ----
+        # ---- Settings & Logs buttons (compact side-by-side footer row) ----
+        footer_btns = QHBoxLayout()
+        footer_btns.setContentsMargins(0, 4, 0, 0)
+        footer_btns.setSpacing(6)
+
         self.settings_btn = QPushButton("⚙️ Settings")
         self.settings_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.settings_btn.clicked.connect(self.open_settings)
-        self.layout.addWidget(self.settings_btn)
+        footer_btns.addWidget(self.settings_btn, 1)
 
         self.logs_btn = QPushButton("📋 Logs")
         self.logs_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.logs_btn.clicked.connect(self.open_logs)
-        self.layout.addWidget(self.logs_btn)
+        footer_btns.addWidget(self.logs_btn, 1)
+
+        self.layout.addLayout(footer_btns)
         self.update_button_tooltips()
 
     def update_button_tooltips(self):
@@ -310,7 +321,7 @@ class SidePanel(QFrame):
     def _build_main_tab(self):
         tab = QWidget()
         lyt = QVBoxLayout(tab)
-        lyt.setContentsMargins(0, 8, 0, 0)
+        lyt.setContentsMargins(0, 4, 0, 0)
         lyt.setSpacing(2)
         lyt.setAlignment(Qt.AlignmentFlag.AlignTop)
 
@@ -402,7 +413,7 @@ class SidePanel(QFrame):
     def _build_multirow_tab(self):
         tab = QWidget()
         lyt = QVBoxLayout(tab)
-        lyt.setContentsMargins(0, 8, 0, 0)
+        lyt.setContentsMargins(0, 4, 0, 0)
         lyt.setSpacing(2)
         lyt.setAlignment(Qt.AlignmentFlag.AlignTop)
 
