@@ -38,6 +38,7 @@ from PyQt6.QtWidgets import (
 
 from .overlay import Overlay, OverlayShape
 from .themes import get_palette
+from iqview.utils.orbit_bridge import OrbitNotFoundError, open_overlays_in_orbit, overlay_has_bits
 
 
 def _fmt_time(sec: float) -> str:
@@ -199,6 +200,15 @@ class OverlayInspectorDialog(QDialog):
             }}
             QPushButton#accent_btn:hover {{
                 background-color: {p.accent_dim};
+            }}
+            QPushButton#orbit_btn {{
+                border: 1px solid {"#7c3aed" if p.bg_main == "#f5f5f5" else "#a855f7"};
+                color: {"#7c3aed" if p.bg_main == "#f5f5f5" else "#c084fc"};
+            }}
+            QPushButton#orbit_btn:hover {{
+                border-color: {"#6d28d9" if p.bg_main == "#f5f5f5" else "#c084fc"};
+                color: {"#5b21b6" if p.bg_main == "#f5f5f5" else "#e9d5ff"};
+                background-color: rgba(168, 85, 247, 0.16);
             }}
         """)
 
@@ -519,6 +529,16 @@ class OverlayInspectorDialog(QDialog):
                 )
                 footer.addWidget(btn_an)
 
+        if overlay_has_bits(o):
+            btn_orbit = QPushButton("Open in OrBit")
+            btn_orbit.setObjectName("orbit_btn")
+            btn_orbit.setFixedHeight(28)
+            btn_orbit.setToolTip(
+                "Open this overlay's demodulated bits (metadata['bits']) in OrBit"
+            )
+            btn_orbit.clicked.connect(self._on_open_in_orbit)
+            footer.addWidget(btn_orbit)
+
         footer.addStretch()
 
         if self.parent_window is not None and hasattr(self.parent_window, "marker_panel"):
@@ -558,6 +578,21 @@ class OverlayInspectorDialog(QDialog):
     def _on_analyze_clicked(self, tab_type: str) -> None:
         if self.parent_window and hasattr(self.parent_window, "analyze_overlay_in_tab"):
             self.parent_window.analyze_overlay_in_tab(self.overlay, tab_type)
+
+    def _on_open_in_orbit(self) -> None:
+        if self.parent_window and hasattr(self.parent_window, "open_overlay_in_orbit"):
+            self.parent_window.open_overlay_in_orbit(self.overlay)
+            return
+
+        from PyQt6.QtWidgets import QMessageBox
+
+        ds_name = (self.overlay.display_str or "").strip() or "IQView Overlay"
+        try:
+            open_overlays_in_orbit([self.overlay], dataset_name=ds_name)
+        except OrbitNotFoundError as exc:
+            QMessageBox.warning(self, "Open in OrBit", str(exc))
+        except Exception as exc:
+            QMessageBox.warning(self, "Open in OrBit", f"Failed to launch OrBit:\n\n{exc}")
 
     def _on_edit_overlay(self) -> None:
         if self.parent_window and hasattr(self.parent_window, "marker_panel"):

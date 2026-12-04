@@ -930,6 +930,50 @@ class OverlayManagerMixin:
             self.tabs.setCurrentWidget(view)
             self.update_tab_names()
 
+    def open_overlay_in_orbit(self, overlay_or_id) -> bool:
+        """
+        Open the demodulated ``metadata['bits']`` of *overlay_or_id* in OrBit
+        via its single-instance CLI/JSON bridge.
+        """
+        from PyQt6.QtWidgets import QMessageBox
+        from iqview.utils.orbit_bridge import OrbitNotFoundError, open_overlays_in_orbit
+
+        overlay = (
+            overlay_or_id
+            if isinstance(overlay_or_id, Overlay)
+            else self._get_overlay_by_id(str(overlay_or_id))
+        )
+        if overlay is None:
+            return False
+
+        ds_name = self._get_overlay_display_name(overlay)
+        src_file = getattr(self, "file_path", None)
+        if not isinstance(src_file, str):
+            src_file = None
+
+        try:
+            open_overlays_in_orbit(
+                [overlay],
+                dataset_name=ds_name,
+                combine_segments=True,
+                include_rf_properties=True,
+                source_file=src_file,
+            )
+            return True
+        except OrbitNotFoundError as exc:
+            QMessageBox.warning(self, "Open in OrBit", str(exc))
+            return False
+        except ValueError as exc:
+            QMessageBox.information(self, "Open in OrBit", str(exc))
+            return False
+        except Exception as exc:
+            QMessageBox.warning(
+                self,
+                "Open in OrBit",
+                f"Failed to launch OrBit:\n\n{exc}",
+            )
+            return False
+
     def sync_multi_row_overlays(self) -> None:
         if hasattr(self, 'multi_row_view') and hasattr(self, 'spectrogram_stack') and self.spectrogram_stack.currentIndex() == 1:
             self.multi_row_view.sync_overlays(self.overlays, self.spectrogram_view.is_waterfall)

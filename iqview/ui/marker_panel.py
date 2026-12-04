@@ -838,6 +838,15 @@ class MarkerPanel(QFrame):
             btn_inspect.setFixedHeight(28)
             btn_inspect.setToolTip("Inspect overlay metadata, full text/bits, and narrowband IQ")
 
+            btn_orbit = QPushButton("Open in OrBit")
+            btn_orbit.setFixedHeight(28)
+            btn_orbit.setToolTip("Open this overlay's demodulated bits (metadata['bits']) in OrBit")
+            btn_orbit.setStyleSheet(
+                "QPushButton { border: 1px solid #9333ea; color: #a855f7; border-radius: 4px; padding: 2px 8px; }"
+                "QPushButton:hover { background: rgba(147,51,234,0.16); }"
+            )
+            btn_orbit.setVisible(False)
+
             btn_vis = QPushButton("Hide")
             btn_vis.setFixedHeight(28)
             btn_vis.setToolTip("Toggle Visibility")
@@ -863,6 +872,7 @@ class MarkerPanel(QFrame):
             rl.addWidget(lbl_shape)
             rl.addWidget(edit_tag, 1)
             rl.addWidget(btn_inspect)
+            rl.addWidget(btn_orbit)
             rl.addWidget(btn_vis)
             rl.addWidget(btn_lock)
             rl.addWidget(btn_edit)
@@ -872,7 +882,7 @@ class MarkerPanel(QFrame):
             rd_entry = {
                 'widget': row, 'lbl_id': lbl_id,
                 'lbl_shape': lbl_shape, 'edit_tag': edit_tag,
-                'btn_inspect': btn_inspect,
+                'btn_inspect': btn_inspect, 'btn_orbit': btn_orbit,
                 'btn_vis': btn_vis, 'btn_lock': btn_lock,
                 'btn_edit': btn_edit, 'btn_del': btn_del,
                 'overlay_id': None,
@@ -916,6 +926,10 @@ class MarkerPanel(QFrame):
                 if has_meta_or_iq else ""
             )
 
+            from iqview.utils.orbit_bridge import overlay_has_bits
+            has_bits = overlay_has_bits(overlay)
+            rd['btn_orbit'].setVisible(has_bits)
+
             rd['btn_vis'].setText("Hide" if overlay.visible else "Show")
 
             # Lock button — highlight when locked
@@ -932,6 +946,8 @@ class MarkerPanel(QFrame):
             except: pass
             try: rd['btn_inspect'].clicked.disconnect()
             except: pass
+            try: rd['btn_orbit'].clicked.disconnect()
+            except: pass
             try: rd['btn_vis'].clicked.disconnect()
             except: pass
             try: rd['btn_lock'].clicked.disconnect()
@@ -943,6 +959,8 @@ class MarkerPanel(QFrame):
             
             rd['edit_tag'].editingFinished.connect(lambda r=rd, o=oid: self.parent_window.update_overlay(o, display_str=r['edit_tag'].text()))
             rd['btn_inspect'].clicked.connect(lambda _, o=oid: self.parent_window.inspect_overlay(o))
+            if hasattr(self.parent_window, 'open_overlay_in_orbit'):
+                rd['btn_orbit'].clicked.connect(lambda _, o=oid: self.parent_window.open_overlay_in_orbit(o))
             rd['btn_vis'].clicked.connect(lambda _, o=oid: self.parent_window.update_overlay(
                 o, visible=not self.parent_window._get_overlay_by_id(o).visible))
             rd['btn_lock'].clicked.connect(lambda _, o=oid: self.parent_window.update_overlay(

@@ -24,6 +24,7 @@ from . import (
     fsk_demodulator,
     gnss_detector,
     lora_demodulator,
+    open_in_orbit,
     polygon_tf_filter,
     snap_merge_overlays,
     snap_to_burst,
@@ -52,6 +53,7 @@ BUILTIN_MODULES: List[ModuleType] = [
     signal_comparator,
     polygon_tf_filter,
     ellipse_gabor_analyzer,
+    open_in_orbit,
 ]
 
 # Lookup table by PLUGIN_NAME (and lowercase/stem aliases)

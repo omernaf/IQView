@@ -818,6 +818,13 @@ class CustomViewBox(pg.ViewBox):
                     lambda _c=False, o=top_ov: self.ui_controller.inspect_overlay(o)
                 )
 
+                from iqview.utils.orbit_bridge import overlay_has_bits
+                if overlay_has_bits(top_ov) and hasattr(self.ui_controller, 'open_overlay_in_orbit'):
+                    orbit_act = menu.addAction(f"Open in OrBit{tag_preview}")
+                    orbit_act.triggered.connect(
+                        lambda _c=False, o=top_ov: self.ui_controller.open_overlay_in_orbit(o)
+                    )
+
                 if top_ov.duration > 0 and hasattr(self.ui_controller, 'analyze_overlay_in_tab'):
                     an_menu = menu.addMenu(f"Analyze Overlay{tag_preview} in…")
                     for lbl, mode_k in [
