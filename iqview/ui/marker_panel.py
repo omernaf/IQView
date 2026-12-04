@@ -1684,14 +1684,10 @@ class PluginDocDialog(QDialog):
         self.plugin_name = plugin_name
         self.plugin_info = plugin_info or {}
         self.setWindowTitle(f"Plugin Documentation — {plugin_name}")
-        self.setWindowFlags(
-            Qt.WindowType.Dialog
-            | Qt.WindowType.CustomizeWindowHint
-            | Qt.WindowType.WindowTitleHint
-            | Qt.WindowType.WindowCloseButtonHint
-        )
-        self.resize(720, 600)
+        from .dialog_utils import auto_fit_dialog, enable_resizable_dialog
+        enable_resizable_dialog(self)
         self._build_ui()
+        auto_fit_dialog(self, preferred_size=(760, 620), min_size=(540, 420))
 
     def changeEvent(self, event):
         if event.type() == QEvent.Type.WindowStateChange and self.isMinimized():
@@ -1712,12 +1708,10 @@ class PluginDocDialog(QDialog):
         theme = "Dark"
         if self.parent() and hasattr(self.parent(), "parent_window"):
             theme = self.parent().parent_window.settings_mgr.get("ui/theme", "Dark")
-        from .themes import get_palette
+        from .themes import get_main_stylesheet, get_palette
         p = get_palette(theme)
 
-        self.setStyleSheet(
-            f"QDialog, QWidget {{ background-color: {p.bg_main}; color: {p.text_main}; }}"
-        )
+        self.setStyleSheet(get_main_stylesheet(theme))
 
         browser = QTextBrowser(self)
         browser.setOpenExternalLinks(True)
@@ -1934,13 +1928,8 @@ class PluginConfigDialog(QDialog):
         self.plugin_info = plugin_info or {}
         self.requested_step_run = None
         self.setWindowTitle(f"Configure {plugin_name}")
-        self.setWindowFlags(
-            Qt.WindowType.Dialog
-            | Qt.WindowType.CustomizeWindowHint
-            | Qt.WindowType.WindowTitleHint
-            | Qt.WindowType.WindowCloseButtonHint
-        )
-        self.setMinimumWidth(420)
+        from .dialog_utils import enable_resizable_dialog
+        enable_resizable_dialog(self)
         self.setup_ui(params_spec, current_params)
 
     def changeEvent(self, event):
@@ -1955,49 +1944,19 @@ class PluginConfigDialog(QDialog):
         
     def setup_ui(self, params_spec, current_params):
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(12, 12, 12, 12)
+        layout.setSpacing(10)
         form_container = QWidget()
         form_layout = QFormLayout(form_container)
+        form_layout.setContentsMargins(4, 4, 8, 4)
+        form_layout.setSpacing(8)
+        form_layout.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
         
         theme = "Dark"
         if self.parent() and hasattr(self.parent(), 'parent_window'):
             theme = self.parent().parent_window.settings_mgr.get("ui/theme", "Dark")
-        from .themes import get_palette
-        p = get_palette(theme)
-        
-        self.setStyleSheet(f"""
-            QDialog, QWidget {{
-                background-color: {p.bg_main};
-                color: {p.text_main};
-            }}
-            QScrollArea {{
-                background-color: {p.bg_main};
-                border: none;
-            }}
-            QLabel, QCheckBox {{
-                color: {p.text_main};
-            }}
-            QDoubleSpinBox, QSpinBox, QLineEdit {{
-                background-color: {p.bg_input};
-                color: {p.text_main};
-                border: 1px solid {p.border};
-                border-radius: 4px;
-                padding: 4px 8px;
-            }}
-            QDoubleSpinBox:focus, QSpinBox:focus, QLineEdit:focus {{
-                border-color: {p.accent};
-            }}
-            QPushButton {{
-                background-color: {p.bg_widget};
-                color: {p.text_main};
-                border: 1px solid {p.border};
-                border-radius: 4px;
-                padding: 4px 10px;
-            }}
-            QPushButton:hover {{
-                border-color: {p.accent};
-                background-color: {p.border_light};
-            }}
-        """)
+        from .themes import get_main_stylesheet
+        self.setStyleSheet(get_main_stylesheet(theme))
         
         self.widgets = {}
         last_step_index = None
@@ -2096,14 +2055,11 @@ class PluginConfigDialog(QDialog):
 
         setup_preset_overrides(params_spec, self.widgets, _set_dialog_widget_value)
 
-        if len(params_spec) > 10:
-            scroll = QScrollArea()
-            scroll.setWidgetResizable(True)
-            scroll.setWidget(form_container)
-            scroll.setMinimumHeight(420)
-            layout.addWidget(scroll)
-        else:
-            layout.addWidget(form_container)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setWidget(form_container)
+        layout.addWidget(scroll, 1)
 
         bottom_row = QHBoxLayout()
         btn_docs = QPushButton("Docs")
@@ -2120,6 +2076,13 @@ class PluginConfigDialog(QDialog):
         buttons.rejected.connect(self.reject)
         bottom_row.addWidget(buttons)
         layout.addLayout(bottom_row)
+
+        from .dialog_utils import auto_fit_dialog
+        form_container.adjustSize()
+        form_hint = form_container.sizeHint()
+        pref_w = max(480, form_hint.width() + 56)
+        pref_h = max(240, min(form_hint.height() + 92, 680))
+        auto_fit_dialog(self, preferred_size=(pref_w, pref_h), min_size=(460, min(pref_h, 360)))
 
     def _on_docs_clicked(self):
         dlg = PluginDocDialog(self.plugin_name, self.plugin_info, parent=self)

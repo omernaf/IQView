@@ -38,6 +38,7 @@ from PyQt6.QtWidgets import (
 )
 
 from ..utils.log_manager import LogEntry, LogManager
+from .dialog_utils import auto_fit_dialog, ensure_button_fits
 from .themes import get_main_stylesheet, get_palette
 
 
@@ -115,8 +116,7 @@ class LogViewerDialog(QDialog):
         self._filtered_entries: List[LogEntry] = []
 
         self.setWindowTitle("Application Logs — IQView")
-        self.setMinimumSize(600, 400)
-        self.resize(850, 550)
+        self.setSizeGripEnabled(True)
 
         # Allow minimizing and maximizing like a standard tool window
         self.setWindowFlags(
@@ -127,6 +127,8 @@ class LogViewerDialog(QDialog):
 
         self._build_ui()
         self.apply_theme()
+        ensure_button_fits(self.copy_btn, alt_texts=("Copy All", "Copied!"))
+        auto_fit_dialog(self, preferred_size=(920, 580), min_size=(720, 420))
         self._populate_logs()
 
         # Connect live log streaming

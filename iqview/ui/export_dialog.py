@@ -5,6 +5,8 @@ from PyQt6 import QtWidgets, QtCore, QtGui
 from PyQt6.QtCore import Qt, pyqtSlot
 import pyqtgraph as pg
 
+from .dialog_utils import auto_fit_dialog, configure_splitter, enable_resizable_dialog
+
 class PreviewLabel(QtWidgets.QLabel):
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -51,13 +53,15 @@ class ExportDialog(QtWidgets.QDialog):
         self.is_time_domain = (class_name == "TimeDomainView")
         self.is_freq_domain = (class_name == "FrequencyDomainView")
         self.setWindowTitle("Export Data & Image")
-        self.resize(520, 730)
+        enable_resizable_dialog(self)
         
         self.layout = QtWidgets.QVBoxLayout(self)
+        self.layout.setContentsMargins(10, 10, 10, 10)
+        self.layout.setSpacing(8)
         
         # Tabs
         self.tabs = QtWidgets.QTabWidget()
-        self.layout.addWidget(self.tabs)
+        self.layout.addWidget(self.tabs, 1)
         
         self.setup_image_tab()
         self.setup_data_tab()
@@ -72,6 +76,7 @@ class ExportDialog(QtWidgets.QDialog):
         self.layout.addLayout(self.btn_layout)
         
         self.refresh_theme()
+        auto_fit_dialog(self, preferred_size=(580, 700), min_size=(480, 520))
         # Cache the window snapshot once so the preview doesn't capture the dialog
         self._window_snapshot = None
         QtCore.QTimer.singleShot(50, self._cache_window_snapshot)
@@ -80,7 +85,10 @@ class ExportDialog(QtWidgets.QDialog):
         tab = QtWidgets.QWidget()
         layout = QtWidgets.QVBoxLayout(tab)
         layout.setSpacing(8)
-        
+
+        # Resizable vertical splitter: Scope | Preview | Format & Actions
+        self.image_splitter = QtWidgets.QSplitter(Qt.Orientation.Vertical, tab)
+
         # Scope Group
         scope_group = QtWidgets.QGroupBox("Image Scope")
         scope_layout = QtWidgets.QVBoxLayout(scope_group)
@@ -91,8 +99,8 @@ class ExportDialog(QtWidgets.QDialog):
         scope_layout.addWidget(self.radio_raw)
         scope_layout.addWidget(self.radio_axes)
         scope_layout.addWidget(self.radio_window)
-        layout.addWidget(scope_group)
-        
+        self.image_splitter.addWidget(scope_group)
+
         # Wire radios to update preview
         self.radio_raw.toggled.connect(self._on_scope_changed)
         self.radio_axes.toggled.connect(self._on_scope_changed)
@@ -107,7 +115,7 @@ class ExportDialog(QtWidgets.QDialog):
         self.preview_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.preview_label.setObjectName("previewLabel")
         self.preview_label.setText("Loading preview…")
-        preview_layout.addWidget(self.preview_label)
+        preview_layout.addWidget(self.preview_label, 1)
 
         # Pixel-size hint label
         self.preview_size_label = QtWidgets.QLabel()
@@ -115,18 +123,22 @@ class ExportDialog(QtWidgets.QDialog):
         self.preview_size_label.setObjectName("previewSizeLabel")
         preview_layout.addWidget(self.preview_size_label)
 
-        layout.addWidget(preview_group)
+        self.image_splitter.addWidget(preview_group)
 
-        # Format Group
+        # Format + Actions bottom container
+        bottom_pane = QtWidgets.QWidget()
+        bottom_lay = QtWidgets.QVBoxLayout(bottom_pane)
+        bottom_lay.setContentsMargins(0, 0, 0, 0)
+        bottom_lay.setSpacing(8)
+
         fmt_group = QtWidgets.QGroupBox("Format")
         fmt_layout = QtWidgets.QHBoxLayout(fmt_group)
         self.combo_img_fmt = QtWidgets.QComboBox()
         self.combo_img_fmt.addItems(["PNG", "JPG", "BMP"])
         fmt_layout.addWidget(QtWidgets.QLabel("Format:"))
-        fmt_layout.addWidget(self.combo_img_fmt)
-        layout.addWidget(fmt_group)
-        
-        # Actions
+        fmt_layout.addWidget(self.combo_img_fmt, 1)
+        bottom_lay.addWidget(fmt_group)
+
         actions_group = QtWidgets.QGroupBox("Actions")
         actions_layout = QtWidgets.QHBoxLayout(actions_group)
         self.btn_save_img = QtWidgets.QPushButton("Save to File…")
@@ -135,9 +147,11 @@ class ExportDialog(QtWidgets.QDialog):
         self.btn_copy_img.clicked.connect(self.export_image_clipboard)
         actions_layout.addWidget(self.btn_save_img)
         actions_layout.addWidget(self.btn_copy_img)
-        layout.addWidget(actions_group)
+        bottom_lay.addWidget(actions_group)
 
-        layout.addStretch()
+        self.image_splitter.addWidget(bottom_pane)
+        configure_splitter(self.image_splitter, sizes=[125, 290, 175], stretch_factors=[0, 3, 0])
+        layout.addWidget(self.image_splitter, 1)
         self.tabs.addTab(tab, "Image")
 
     def setup_data_tab(self):
@@ -306,13 +320,12 @@ class ExportDialog(QtWidgets.QDialog):
             ]
         info.setText("\n".join(md))
         layout.addWidget(QtWidgets.QLabel("Signal Metadata Overview:"))
-        layout.addWidget(info)
+        layout.addWidget(info, 1)
 
         self.btn_save_json = QtWidgets.QPushButton("Save Metadata JSON...")
         self.btn_save_json.clicked.connect(self.export_metadata_json)
         layout.addWidget(self.btn_save_json)
 
-        layout.addStretch()
         self.tabs.addTab(tab, "Metadata")
 
     # ------------------------------------------------------------------ preview
@@ -757,21 +770,21 @@ class ExportDialog(QtWidgets.QDialog):
             QtWidgets.QMessageBox.critical(self, "Export Error", f"Failed to save metadata: {str(e)}")
 
     def refresh_theme(self):
-        from .themes import get_palette
+        from .themes import get_palette, get_scrollbar_stylesheet, get_splitter_stylesheet
         theme = self.ui_controller.settings_mgr.get("ui/theme", "Dark")
         p = get_palette(theme)
         
         self.setStyleSheet(f"""
             QDialog {{ background-color: {p.bg_main}; color: {p.text_main}; }}
             QTabWidget::pane {{ border: 1px solid {p.border}; background: {p.bg_sidebar}; }}
-            QTabBar::tab {{ background: {p.bg_main}; color: {p.text_dim}; padding: 8px 12px; border: 1px solid {p.border}; }}
+            QTabBar::tab {{ background: {p.bg_main}; color: {p.text_dim}; padding: 8px 14px; border: 1px solid {p.border}; }}
             QTabBar::tab:selected {{ background: {p.bg_sidebar}; color: {p.text_main}; border-bottom-color: {p.bg_sidebar}; }}
-            QGroupBox {{ font-weight: bold; border: 1px solid {p.border}; margin-top: 15px; padding: 15px; color: {p.text_header}; }}
+            QGroupBox {{ font-weight: bold; border: 1px solid {p.border}; margin-top: 15px; padding: 12px; color: {p.text_header}; }}
             QGroupBox::title {{ subcontrol-origin: margin; left: 10px; padding: 0 3px 0 3px; }}
             QLabel {{ color: {p.text_main}; }}
-            QPushButton {{ background-color: {p.bg_main}; border: 1px solid {p.border}; padding: 8px; border-radius: 4px; color: {p.text_main}; }}
+            QPushButton {{ background-color: {p.bg_main}; border: 1px solid {p.border}; padding: 6px 12px; border-radius: 4px; color: {p.text_main}; }}
             QPushButton:hover {{ background-color: {p.accent_dim}; border-color: {p.accent}; }}
-            QComboBox, QLineEdit, QTextEdit {{ background-color: {p.bg_main}; color: {p.text_main}; border: 1px solid {p.border}; padding: 4px; border-radius: 4px; }}
+            QComboBox, QLineEdit, QTextEdit {{ background-color: {p.bg_main}; color: {p.text_main}; border: 1px solid {p.border}; padding: 4px 8px; border-radius: 4px; }}
             QRadioButton {{ color: {p.text_main}; spacing: 5px; }}
             QRadioButton::indicator {{ width: 14px; height: 14px; }}
             QLabel#previewLabel {{
@@ -788,5 +801,7 @@ class ExportDialog(QtWidgets.QDialog):
                 border: none;
                 background: transparent;
             }}
+            {get_splitter_stylesheet(p)}
+            {get_scrollbar_stylesheet(p)}
         """)
 

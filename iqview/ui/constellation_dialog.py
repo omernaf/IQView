@@ -157,14 +157,24 @@ class ConstellationView(QWidget):
             symbolPen=None,
             symbolBrush=pg.mkBrush('#0072BD')
         )
+        from PyQt6.QtWidgets import QSplitter
+        from .dialog_utils import configure_splitter, ensure_button_fits
+
+        self._main_splitter = QSplitter(Qt.Orientation.Vertical, self)
         self._plot_item.addItem(self._scatter_item)
-        root.addWidget(self._plot_widget, stretch=3)
+        self._plot_widget.setMinimumHeight(140)
+        self._main_splitter.addWidget(self._plot_widget)
 
         # ── Mini overview plot ──────────────────────────────────────────────
-        self._build_mini_overview(root)
+        self._build_mini_overview(self._main_splitter)
 
         # ── Control sliders + info panel ────────────────────────────────────
-        self._build_controls(root)
+        self._build_controls(self._main_splitter)
+
+        configure_splitter(self._main_splitter, sizes=[440, 85, 190], stretch_factors=[4, 1, 0])
+        root.addWidget(self._main_splitter, stretch=1)
+        ensure_button_fits(self._btn_reset_phase)
+        ensure_button_fits(self._btn_reset_freq)
 
         # ── Initial render ──────────────────────────────────────────────────
         self.refresh_theme()
@@ -276,16 +286,17 @@ class ConstellationView(QWidget):
         self._handle1.sigPositionChanged.connect(self._on_handle_moved)
         self._handle2.sigPositionChanged.connect(self._on_handle_moved)
 
-        self._mini_widget.setFixedHeight(80)
+        self._mini_widget.setMinimumHeight(55)
         parent_layout.addWidget(self._mini_widget)
 
     # ── Controls Panel ────────────────────────────────────────────────────────
 
     def _build_controls(self, parent_layout):
-        ctrl = QWidget()
-        cl = QHBoxLayout(ctrl)
-        cl.setContentsMargins(0, 0, 0, 0)
-        cl.setSpacing(8)
+        from PyQt6.QtWidgets import QSplitter
+        from .dialog_utils import configure_splitter
+
+        ctrl = QSplitter(Qt.Orientation.Horizontal, self)
+        self._ctrl_splitter = ctrl
 
         def _make_int_slider(lo, hi, init=0):
             s = QSlider(Qt.Orientation.Horizontal)
@@ -346,7 +357,8 @@ class ConstellationView(QWidget):
         self._sld_offset.valueChanged.connect(self._on_offset_slider)
         self._spin_offset.valueChanged.connect(self._on_offset_spin)
 
-        cl.addWidget(grp_timing, stretch=2)
+        grp_timing.setMinimumWidth(180)
+        ctrl.addWidget(grp_timing)
 
         # ── 2. Carrier Phase Group ──────────────────────────────────────────
         grp_phase = QGroupBox("Carrier Phase")
@@ -380,7 +392,7 @@ class ConstellationView(QWidget):
         fl_phase.addRow("Fine:", row_pf)
 
         self._btn_reset_phase = QPushButton("Reset 0°")
-        self._btn_reset_phase.setFixedWidth(85)
+        self._btn_reset_phase.setMinimumWidth(85)
         self._btn_reset_phase.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self._btn_reset_phase.clicked.connect(self._on_reset_phase)
         fl_phase.addRow("", self._btn_reset_phase)
@@ -390,7 +402,8 @@ class ConstellationView(QWidget):
         self._sld_p_fine.valueChanged.connect(self._on_phase_fine_slider)
         self._spin_p_fine.valueChanged.connect(self._on_phase_fine_spin)
 
-        cl.addWidget(grp_phase, stretch=2)
+        grp_phase.setMinimumWidth(190)
+        ctrl.addWidget(grp_phase)
 
         # ── 3. Frequency Offset Group (Dynamically Scaled with fs) ─────────
         grp_freq = QGroupBox("Frequency Offset")
@@ -448,7 +461,7 @@ class ConstellationView(QWidget):
         fl_freq.addRow("Fine:", row_ff)
 
         self._btn_reset_freq = QPushButton("Reset 0 Hz")
-        self._btn_reset_freq.setFixedWidth(105)
+        self._btn_reset_freq.setMinimumWidth(105)
         self._btn_reset_freq.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self._btn_reset_freq.clicked.connect(self._on_reset_freq)
         fl_freq.addRow("", self._btn_reset_freq)
@@ -460,7 +473,8 @@ class ConstellationView(QWidget):
         self._sld_f_fine.valueChanged.connect(self._on_freq_fine_slider)
         self._spin_f_fine.valueChanged.connect(self._on_freq_fine_spin)
 
-        cl.addWidget(grp_freq, stretch=3)
+        grp_freq.setMinimumWidth(220)
+        ctrl.addWidget(grp_freq)
 
         # ── 4. Signal Info Panel ────────────────────────────────────────────
         info_grp = QGroupBox("Signal Info")
@@ -489,7 +503,9 @@ class ConstellationView(QWidget):
         il.addRow("Total Freq:",   self._lbl_tot_f)
         il.addRow("Symbols:",      self._lbl_symbols)
 
-        cl.addWidget(info_grp, stretch=1)
+        info_grp.setMinimumWidth(180)
+        ctrl.addWidget(info_grp)
+        configure_splitter(ctrl, sizes=[220, 220, 310, 200], stretch_factors=[2, 2, 3, 1])
         parent_layout.addWidget(ctrl)
 
         self._update_info_panel()

@@ -204,7 +204,30 @@ def get_main_stylesheet(theme_name):
             border: 1px solid {p.border};
         }}
 
+        {get_splitter_stylesheet(p)}
         {get_scrollbar_stylesheet(p)}
+    """
+
+def get_splitter_stylesheet(p):
+    return f"""
+        QSplitter::handle {{
+            background-color: {p.border};
+            border-radius: 2px;
+        }}
+        QSplitter::handle:horizontal {{
+            width: 5px;
+            margin: 2px 1px;
+        }}
+        QSplitter::handle:vertical {{
+            height: 5px;
+            margin: 1px 2px;
+        }}
+        QSplitter::handle:hover {{
+            background-color: {p.accent};
+        }}
+        QSplitter::handle:pressed {{
+            background-color: {p.accent};
+        }}
     """
 
 def get_scrollbar_stylesheet(p):

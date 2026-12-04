@@ -24,6 +24,7 @@ from PyQt6.QtWidgets import (
     QDialogButtonBox,
     QDoubleSpinBox,
     QFormLayout,
+    QFrame,
     QGroupBox,
     QHBoxLayout,
     QHeaderView,
@@ -35,6 +36,7 @@ from PyQt6.QtWidgets import (
     QSizePolicy,
     QSlider,
     QSpinBox,
+    QSplitter,
     QStackedWidget,
     QTableWidget,
     QTableWidgetItem,
@@ -42,7 +44,9 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from .dialog_utils import auto_fit_dialog, configure_splitter, enable_resizable_dialog
 from .overlay import Overlay, OverlayShape, SHAPE_LABELS, TAG_POSITIONS
+from .themes import get_main_stylesheet
 
 
 # Reverse map: OverlayShape → human label
@@ -70,19 +74,19 @@ class OverlayDialog(QDialog):
         self._editing = overlay is not None
         self._overlay = overlay if overlay is not None else Overlay()
 
-        self.setWindowFlags(
-            Qt.WindowType.Dialog
-            | Qt.WindowType.CustomizeWindowHint
-            | Qt.WindowType.WindowTitleHint
-            | Qt.WindowType.WindowCloseButtonHint
-        )
+        enable_resizable_dialog(self)
 
         self.setWindowTitle("Edit Overlay" if self._editing else "Add Overlay")
-        self.setMinimumWidth(420)
         self.setModal(True)
+
+        theme = "Dark"
+        if self.parent_window is not None and hasattr(self.parent_window, "settings_mgr"):
+            theme = self.parent_window.settings_mgr.get("ui/theme", "Dark")
+        self.setStyleSheet(get_main_stylesheet(theme))
 
         self._build_ui()
         self._populate_from_overlay(self._overlay)
+        auto_fit_dialog(self, preferred_size=(540, 680), min_size=(460, 480))
 
     def changeEvent(self, event) -> None:
         from PyQt6.QtCore import QEvent
@@ -96,6 +100,7 @@ class OverlayDialog(QDialog):
 
     def _build_ui(self) -> None:
         root = QVBoxLayout(self)
+        root.setContentsMargins(12, 12, 12, 12)
         root.setSpacing(8)
 
         # ── 1. Shape selector ──────────────────────────────────────────
@@ -106,6 +111,17 @@ class OverlayDialog(QDialog):
             self.cb_shape.addItem(label)
         shape_row.addWidget(self.cb_shape, 1)
         root.addLayout(shape_row)
+
+        # Resizable vertical splitter: Top = Geometry + Style, Bottom = Annotation + Advanced
+        self.main_splitter = QSplitter(Qt.Orientation.Vertical, self)
+
+        top_scroll = QScrollArea()
+        top_scroll.setWidgetResizable(True)
+        top_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        top_container = QWidget()
+        top_lay = QVBoxLayout(top_container)
+        top_lay.setContentsMargins(0, 0, 4, 4)
+        top_lay.setSpacing(8)
 
         # ── 2. Geometry ────────────────────────────────────────────────
         geo_grp = QGroupBox("Geometry")
@@ -126,7 +142,7 @@ class OverlayDialog(QDialog):
             self._geo_stack.addWidget(pane)
 
         geo_lay.addWidget(self._geo_stack)
-        root.addWidget(geo_grp)
+        top_lay.addWidget(geo_grp, 1)
 
         # Connect shape selector → switch pane
         self.cb_shape.currentIndexChanged.connect(self._on_shape_changed)
@@ -134,12 +150,12 @@ class OverlayDialog(QDialog):
         # ── 3. Style ───────────────────────────────────────────────────
         style_grp = QGroupBox("Style")
         style_form = QFormLayout(style_grp)
-        style_form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapAllRows)
+        style_form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
 
         # Fill colour
         self._fill_color = "#00aaff"
         self.btn_color = QPushButton()
-        self.btn_color.setFixedHeight(24)
+        self.btn_color.setMinimumHeight(28)
         self._update_color_btn(self.btn_color, self._fill_color)
         self.btn_color.clicked.connect(lambda: self._pick_color('fill'))
         style_form.addRow("Fill Colour:", self.btn_color)
@@ -150,9 +166,10 @@ class OverlayDialog(QDialog):
         self.sld_alpha.setRange(0, 100)
         self.sld_alpha.setValue(25)
         self.lbl_alpha = QLabel("25%")
+        self.lbl_alpha.setMinimumWidth(36)
         self.sld_alpha.valueChanged.connect(
             lambda v: self.lbl_alpha.setText(f"{v}%"))
-        alpha_row.addWidget(self.sld_alpha)
+        alpha_row.addWidget(self.sld_alpha, 1)
         alpha_row.addWidget(self.lbl_alpha)
         style_form.addRow("Fill Opacity:", alpha_row)
 
@@ -166,14 +183,14 @@ class OverlayDialog(QDialog):
         border_color_row = QHBoxLayout()
         self._border_color = ""
         self.btn_border_color = QPushButton()
-        self.btn_border_color.setFixedHeight(24)
+        self.btn_border_color.setMinimumHeight(28)
         self._update_color_btn(self.btn_border_color, self._fill_color)
         self.btn_border_color.clicked.connect(lambda: self._pick_color('border'))
         self.chk_border_auto = QCheckBox("Same as fill")
         self.chk_border_auto.setChecked(True)
         self.chk_border_auto.toggled.connect(self._on_border_auto_toggled)
         self.btn_border_color.setEnabled(False)
-        border_color_row.addWidget(self.btn_border_color)
+        border_color_row.addWidget(self.btn_border_color, 1)
         border_color_row.addWidget(self.chk_border_auto)
         style_form.addRow("Border Colour:", border_color_row)
 
@@ -183,18 +200,31 @@ class OverlayDialog(QDialog):
             self.cb_border_style.addItem(s.capitalize(), s)
         style_form.addRow("Border Style:", self.cb_border_style)
 
-        root.addWidget(style_grp)
+        top_lay.addWidget(style_grp)
+        top_scroll.setWidget(top_container)
+        top_scroll.setMinimumHeight(200)
+        self.main_splitter.addWidget(top_scroll)
+
+        bottom_scroll = QScrollArea()
+        bottom_scroll.setWidgetResizable(True)
+        bottom_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        bottom_container = QWidget()
+        bottom_lay = QVBoxLayout(bottom_container)
+        bottom_lay.setContentsMargins(0, 4, 4, 0)
+        bottom_lay.setSpacing(8)
 
         # ── 4. Annotation ──────────────────────────────────────────────
         ann_grp = QGroupBox("Annotation")
         ann_form = QFormLayout(ann_grp)
+        ann_form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
 
         self.le_display = QLineEdit()
         self.le_display.setPlaceholderText("Short tag shown on overlay…")
         ann_form.addRow("Display tag:", self.le_display)
 
         self.te_hover = QPlainTextEdit()
-        self.te_hover.setFixedHeight(60)
+        self.te_hover.setMinimumHeight(72)
+        self.te_hover.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.te_hover.setPlaceholderText("Longer text shown on mouse hover…")
         ann_form.addRow("Hover text:", self.te_hover)
 
@@ -203,11 +233,12 @@ class OverlayDialog(QDialog):
             self.cb_tag_pos.addItem(pos.replace("-", " ").title(), pos)
         ann_form.addRow("Tag position:", self.cb_tag_pos)
 
-        root.addWidget(ann_grp)
+        bottom_lay.addWidget(ann_grp, 1)
 
         # ── 5. Advanced ────────────────────────────────────────────────
         adv_grp = QGroupBox("Advanced")
         adv_form = QFormLayout(adv_grp)
+        adv_form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
 
         self.sp_z_order = QSpinBox()
         self.sp_z_order.setRange(0, 100)
@@ -219,7 +250,13 @@ class OverlayDialog(QDialog):
         self.le_source.setText("user")
         adv_form.addRow("Source:", self.le_source)
 
-        root.addWidget(adv_grp)
+        bottom_lay.addWidget(adv_grp)
+        bottom_scroll.setWidget(bottom_container)
+        bottom_scroll.setMinimumHeight(160)
+        self.main_splitter.addWidget(bottom_scroll)
+
+        configure_splitter(self.main_splitter, sizes=[370, 250], stretch_factors=[3, 2])
+        root.addWidget(self.main_splitter, 1)
 
         # ── Dialog buttons ─────────────────────────────────────────────
         buttons = QDialogButtonBox(
@@ -255,8 +292,8 @@ class OverlayDialog(QDialog):
         self.poly_table.setHorizontalHeaderLabels(["Time (s)", "Freq (Hz)"])
         self.poly_table.horizontalHeader().setSectionResizeMode(
             QHeaderView.ResizeMode.Stretch)
-        self.poly_table.setFixedHeight(130)
-        lay.addWidget(self.poly_table)
+        self.poly_table.setMinimumHeight(110)
+        lay.addWidget(self.poly_table, 1)
 
         btn_row = QHBoxLayout()
         btn_add = QPushButton("+ Add point")

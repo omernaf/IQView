@@ -3,9 +3,10 @@ from PyQt6.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QStackedWidget,
                              QFormLayout, QDialogButtonBox, QKeySequenceEdit, QCheckBox,
                              QColorDialog, QSlider, QSpinBox, QDoubleSpinBox, QListWidget, QListWidgetItem,
                              QAbstractItemView, QTableWidget, QTableWidgetItem, QHeaderView,
-                             QScrollArea, QFrame, QApplication)
+                             QScrollArea, QFrame, QApplication, QSplitter)
 from PyQt6.QtCore import Qt, pyqtSignal, QSize, QEvent, QTimer
 from PyQt6.QtGui import QKeySequence, QIcon, QPixmap, QPainter, QLinearGradient, QColor, QPalette
+from .dialog_utils import auto_fit_dialog, configure_splitter, enable_resizable_dialog
 from .widgets import KeyBindEdit
 from .themes import get_palette
 from iqview.utils.helpers import debug_print
@@ -59,7 +60,7 @@ class PlotItemWidget(QWidget):
             self.spin.setRange(1, 101)
             self.spin.setSingleStep(2)
             self.spin.setValue(filter_len)
-            self.spin.setFixedWidth(60)
+            self.spin.setMinimumWidth(72)
             self.layout.addWidget(self.spin)
             
         if "power spectrum density" in text.lower():
@@ -83,7 +84,7 @@ class SettingsDialog(QDialog):
         super().__init__(parent)
         self.mgr = settings_manager
         self.setWindowTitle("Settings")
-        self.setMinimumSize(730, 560)
+        enable_resizable_dialog(self)
         
         self._themed_viewports = []
         self._themed_widgets = []
@@ -93,6 +94,7 @@ class SettingsDialog(QDialog):
         current_theme = self.mgr.get("ui/theme", "Dark")
         self._update_dialog_style(current_theme)
         self._apply_theme_to_subwidgets(current_theme)
+        auto_fit_dialog(self, preferred_size=(840, 620), min_size=(700, 520))
 
     def _update_dialog_style(self, theme_text):
         from .themes import get_main_stylesheet
@@ -129,6 +131,7 @@ class SettingsDialog(QDialog):
         reset_btn.setToolTip("Reset to default")
         reset_btn.setFixedWidth(30)
         reset_btn.setFixedHeight(30)
+        reset_btn.setStyleSheet("padding: 0px;")
         # Use a property for specific styling if needed, but let it inherit from QPushButton global style
         reset_btn.setProperty("is_reset", True)
         reset_btn.setFlat(True) # Make it subtly integrate better into the row layout
@@ -183,8 +186,12 @@ class SettingsDialog(QDialog):
         
         self.stacked_widget.addWidget(scroll)
         item = QListWidgetItem(title)
-        item.setSizeHint(QSize(110, 32))
+        fm = self.side_menu.fontMetrics()
+        item_w = max(130, fm.horizontalAdvance(title) + 32)
+        item.setSizeHint(QSize(item_w, 34))
         self.side_menu.addItem(item)
+        if self.side_menu.minimumWidth() < item_w + 12:
+            self.side_menu.setMinimumWidth(item_w + 12)
 
     def setup_ui(self):
         # Fetch palette once for all sub-components
@@ -192,18 +199,22 @@ class SettingsDialog(QDialog):
         self.p = get_palette(theme_name)
         
         self.layout = QVBoxLayout(self)
-        
-        self.main_content = QHBoxLayout()
+        self.layout.setContentsMargins(10, 10, 10, 10)
+        self.layout.setSpacing(8)
+
+        # Resizable horizontal splitter: Side Navigation | Settings Content
+        self.main_splitter = QSplitter(Qt.Orientation.Horizontal, self)
         self.side_menu = QListWidget()
-        self.side_menu.setFixedWidth(130)
-        
-        # Style applied dynamically in _update_sidebar_style
-        
+        self.side_menu.setMinimumWidth(155)
+        self.side_menu.setMaximumWidth(320)
+
         self.stacked_widget = QStackedWidget()
         self.stacked_widget.setAutoFillBackground(True)
-        self.main_content.addWidget(self.side_menu)
-        self.main_content.addWidget(self.stacked_widget, 1)
-        self.layout.addLayout(self.main_content)
+        self.stacked_widget.setMinimumWidth(460)
+        self.main_splitter.addWidget(self.side_menu)
+        self.main_splitter.addWidget(self.stacked_widget)
+        configure_splitter(self.main_splitter, sizes=[175, 640], stretch_factors=[0, 1])
+        self.layout.addWidget(self.main_splitter, 1)
         
         self.side_menu.currentRowChanged.connect(self.stacked_widget.setCurrentIndex)
         

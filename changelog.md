@@ -10,6 +10,20 @@
   - **Spectrogram Context Menu** (`CustomViewBox`): Right-clicking an overlay with bits offers **Open in OrBit** directly in the context menu.
 - **Built-in `Open in OrBit` Plugin (`open_in_orbit`)**: Added a built-in **Export & Integration** plugin (`PLUGIN_NEEDS_WIDEBAND_IQ = False`) that exports demodulated burst bitstreams (`metadata["bits"]`) from overlays in the active scope directly into OrBit. Works both **standalone** and as a non-destructive sink step at the end of a `PluginChain` (e.g. `Channelizer Energy Detector -> FSK Demodulator -> Open in OrBit`), with configurable dataset naming, single multi-segment vs. per-burst tabs, optional pre-sync bit export with `Sync`/`Payload` overlays, RF property attachment, wrap width, new-window launch (`-N`), and custom OrBit executable path override.
 
+### Changed
+- **Auto-Fitted Popup Dialogs & Resizable Sub-Windows (`iqview/ui/dialog_utils.py`)**:
+  - Added shared dialog ergonomics utilities (`auto_fit_dialog`, `ensure_button_fits`, `ensure_all_buttons_fit`, `configure_splitter`, `enable_resizable_dialog`) and theme-adaptive `QSplitter` handle styling (`get_splitter_stylesheet`) in `themes.py`.
+  - All popup dialogs now automatically measure their full layout, tabs, stacked pages, dropdowns, and button text metrics (including dynamic toggle labels like `"✓ Copied"`, `"★ Favorited"`, `"Show Formatted"`, and `"Copied!"`) so text and buttons never clip, while clamping cleanly to the active screen's available geometry with maximize support and bottom-right size grips.
+  - Upgraded internal sub-windows across popups and analysis views to non-collapsible, live-draggable `QSplitter` panes:
+    - **`OverlayInspectorDialog`**: Vertical splitter across Geometry, Hover Summary / Decoded Text (removing the 280 px cap), and Metadata Fields; auto-sized metadata key column and clean 2-row footer layout.
+    - **`OverlayDialog`**: App-themed layout with a vertical splitter between scrollable Geometry/Style and Annotation/Advanced panes, expanding polygon vertex table and hover text editor, and compact 2-column Style form.
+    - **`ExportDialog`**: Vertical splitter on the Image tab separating Scope, Preview, and Format/Actions so the preview scales freely, plus expanding Metadata text box.
+    - **`PluginStudioDialog`**: Non-collapsible horizontal and vertical splitters across all 3 tabs (*Manage & Run*, *Chain Builder*, *+ Create Plugin*), 2×2 step-reorder button grid, 2-row bottom action bar in Chain Builder, 2-row scaffold form, and interactive resizable parameter table columns.
+    - **`SettingsDialog`**: Resizable horizontal splitter between the navigation sidebar (auto-measured width so `"Frequency Plots"` never clips) and settings content stack across all 7 tabs.
+    - **`PluginConfigDialog` & `PluginDocDialog`**: Unified theme styling, always-scrollable expanding parameter form, and auto-fitted dimensions for long labels, presets, and multi-step chains.
+    - **`LogViewerDialog`**: Auto-fitted minimum width to accommodate the full top filter and action bar without clipping.
+    - **`EyeDiagramView` & `ConstellationView`**: Vertical splitters across Main Plot, Mini Overview, and Controls, plus horizontal splitters across control groups and Signal Info.
+
 ## [0.7.3] - 2026-10-25
 
 ### Added

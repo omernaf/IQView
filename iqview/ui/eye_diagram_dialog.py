@@ -198,6 +198,12 @@ class EyeDiagramView(QWidget):
         # ── Signal-type toolbar ─────────────────────────────────────────────
         self._build_mode_toolbar(root)
 
+        # ── Main eye diagram plot + Mini overview + Controls in vertical splitter ──
+        from PyQt6.QtWidgets import QSplitter
+        from .dialog_utils import configure_splitter, ensure_button_fits
+
+        self._main_splitter = QSplitter(Qt.Orientation.Vertical, self)
+
         # ── Main eye diagram plot ───────────────────────────────────────────
         self._eye_plot_widget = pg.PlotWidget()
         self._eye_plot_item = self._eye_plot_widget.getPlotItem()
@@ -208,13 +214,18 @@ class EyeDiagramView(QWidget):
         self._eye_plot_item.setLabel('left', 'Amplitude')
         self._eye_data_item = pg.PlotDataItem(connect='pairs')
         self._eye_plot_item.addItem(self._eye_data_item)
-        root.addWidget(self._eye_plot_widget, stretch=3)
+        self._eye_plot_widget.setMinimumHeight(140)
+        self._main_splitter.addWidget(self._eye_plot_widget)
 
         # ── Mini overview plot ──────────────────────────────────────────────
-        self._build_mini_overview(root)
+        self._build_mini_overview(self._main_splitter)
 
         # ── Control sliders + info panel ────────────────────────────────────
-        self._build_controls(root)
+        self._build_controls(self._main_splitter)
+
+        configure_splitter(self._main_splitter, sizes=[440, 95, 175], stretch_factors=[4, 1, 0])
+        root.addWidget(self._main_splitter, stretch=1)
+        ensure_button_fits(self._btn_cycle_mode, alt_texts=("⇄ Baud Rate", "⇄ SPS"))
 
         # ── Initial render ──────────────────────────────────────────────────
         self.refresh_theme()
@@ -321,16 +332,17 @@ class EyeDiagramView(QWidget):
         self._handle1.sigPositionChanged.connect(self._on_handle_moved)
         self._handle2.sigPositionChanged.connect(self._on_handle_moved)
 
-        self._mini_widget.setFixedHeight(90)
+        self._mini_widget.setMinimumHeight(55)
         parent_layout.addWidget(self._mini_widget)
 
     # ── Controls ──────────────────────────────────────────────────────────────
 
     def _build_controls(self, parent_layout):
-        ctrl = QWidget()
-        cl = QHBoxLayout(ctrl)
-        cl.setContentsMargins(0, 0, 0, 0)
-        cl.setSpacing(10)
+        from PyQt6.QtWidgets import QSplitter
+        from .dialog_utils import configure_splitter
+
+        ctrl = QSplitter(Qt.Orientation.Horizontal, self)
+        self._ctrl_splitter = ctrl
 
         # ── Slider grid (left side) ────────────────────────────────────────
         slider_grp = QGroupBox("Symbol Timing")
@@ -386,7 +398,7 @@ class EyeDiagramView(QWidget):
             "Switch between cycling by Samples-Per-Symbol (SPS) "
             "or by Baud Rate (Hz)"
         )
-        self._btn_cycle_mode.setFixedWidth(110)
+        self._btn_cycle_mode.setMinimumWidth(110)
         self._btn_cycle_mode.toggled.connect(self._on_cycle_mode_toggled)
 
         # Main row: slider + spinbox + mode toggle
@@ -407,7 +419,8 @@ class EyeDiagramView(QWidget):
         self._sld_offset.valueChanged.connect(self._on_offset_slider)
         self._spin_nsps.editingFinished.connect(self._on_spin_nsps)
 
-        cl.addWidget(slider_grp, stretch=3)
+        slider_grp.setMinimumWidth(260)
+        ctrl.addWidget(slider_grp)
 
         # ── Info panel (right side) ────────────────────────────────────────
         info_grp = QGroupBox("Signal Info")
@@ -439,7 +452,9 @@ class EyeDiagramView(QWidget):
         self._lbl_sps_key.setVisible(False)
         self._lbl_sps.setVisible(False)
 
-        cl.addWidget(info_grp, stretch=1)
+        info_grp.setMinimumWidth(190)
+        ctrl.addWidget(info_grp)
+        configure_splitter(ctrl, sizes=[620, 240], stretch_factors=[3, 1])
 
         parent_layout.addWidget(ctrl)
 

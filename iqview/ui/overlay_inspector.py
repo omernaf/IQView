@@ -31,13 +31,20 @@ from PyQt6.QtWidgets import (
     QPlainTextEdit,
     QPushButton,
     QScrollArea,
+    QSplitter,
     QTextBrowser,
     QVBoxLayout,
     QWidget,
 )
 
+from .dialog_utils import (
+    auto_fit_dialog,
+    configure_splitter,
+    enable_resizable_dialog,
+    ensure_button_fits,
+)
 from .overlay import Overlay, OverlayShape
-from .themes import get_palette
+from .themes import get_palette, get_scrollbar_stylesheet, get_splitter_stylesheet
 from iqview.utils.orbit_bridge import OrbitNotFoundError, open_overlays_in_orbit, overlay_has_bits
 
 
@@ -81,19 +88,13 @@ class OverlayInspectorDialog(QDialog):
         self.overlay = overlay
         self.parent_window = parent_window
 
-        self.setWindowFlags(
-            Qt.WindowType.Dialog
-            | Qt.WindowType.CustomizeWindowHint
-            | Qt.WindowType.WindowTitleHint
-            | Qt.WindowType.WindowCloseButtonHint
-        )
+        enable_resizable_dialog(self)
 
         title_tag = f" — {overlay.display_str}" if overlay.display_str else ""
         self.setWindowTitle(f"Overlay Inspector ({overlay.shape.value}){title_tag}")
-        self.setMinimumSize(680, 560)
-        self.resize(760, 660)
 
         self._setup_ui()
+        auto_fit_dialog(self, preferred_size=(800, 680), min_size=(580, 460))
 
     def changeEvent(self, event) -> None:
         from PyQt6.QtCore import QEvent
@@ -210,6 +211,8 @@ class OverlayInspectorDialog(QDialog):
                 color: {"#5b21b6" if p.bg_main == "#f5f5f5" else "#e9d5ff"};
                 background-color: rgba(168, 85, 247, 0.16);
             }}
+            {get_splitter_stylesheet(p)}
+            {get_scrollbar_stylesheet(p)}
         """)
 
         root = QVBoxLayout(self)
@@ -266,6 +269,10 @@ class OverlayInspectorDialog(QDialog):
 
         root.addWidget(header_card)
 
+        # Resizable vertical splitter hosting Geometry, Hover Summary, and Metadata cards
+        self.content_splitter = QSplitter(Qt.Orientation.Vertical, self)
+        splitter_sizes = []
+
         # ── 2. Geometry Section ──────────────────────────────────────────
         geom_card = QFrame()
         geom_card.setObjectName("card")
@@ -280,7 +287,6 @@ class OverlayInspectorDialog(QDialog):
         geom_hdr.addStretch()
 
         btn_copy_geom = QPushButton("Copy Geometry JSON")
-        btn_copy_geom.setFixedHeight(24)
         geom_dict = {
             "shape": o.shape.value,
             "t_start": o.t_start,
@@ -297,6 +303,7 @@ class OverlayInspectorDialog(QDialog):
                 json.dumps(geom_dict, indent=2), btn_copy_geom, "Copy Geometry JSON"
             )
         )
+        ensure_button_fits(btn_copy_geom, alt_texts=("✓ Copied",))
         geom_hdr.addWidget(btn_copy_geom)
         gl_outer.addLayout(geom_hdr)
 
@@ -325,7 +332,9 @@ class OverlayInspectorDialog(QDialog):
             grid.addWidget(e2, r_idx, 3)
 
         gl_outer.addLayout(grid)
-        root.addWidget(geom_card)
+        geom_card.setMinimumHeight(140)
+        self.content_splitter.addWidget(geom_card)
+        splitter_sizes.append(165)
 
         # ── 3. Full Hover Text (`hover_str`) ─────────────────────────────
         if o.hover_str:
@@ -345,16 +354,16 @@ class OverlayInspectorDialog(QDialog):
 
             if markup_type in ("markdown", "html"):
                 btn_toggle_raw = QPushButton("Show Raw")
-                btn_toggle_raw.setFixedHeight(24)
+                ensure_button_fits(btn_toggle_raw, alt_texts=("Show Raw", "Show Formatted"))
                 h_hdr.addWidget(btn_toggle_raw)
             else:
                 btn_toggle_raw = None
 
             btn_copy_hover = QPushButton("Copy Text")
-            btn_copy_hover.setFixedHeight(24)
             btn_copy_hover.clicked.connect(
                 lambda: self._copy_with_feedback(o.hover_str, btn_copy_hover, "Copy Text")
             )
+            ensure_button_fits(btn_copy_hover, alt_texts=("✓ Copied",))
             h_hdr.addWidget(btn_copy_hover)
             hl_vbox.addLayout(h_hdr)
 
@@ -362,8 +371,7 @@ class OverlayInspectorDialog(QDialog):
             hover_edit.setObjectName("hover_browser")
             hover_edit.setReadOnly(True)
             hover_edit.setOpenExternalLinks(True)
-            hover_edit.setMinimumHeight(140)
-            hover_edit.setMaximumHeight(280)
+            hover_edit.setMinimumHeight(90)
 
             showing_raw = False
 
@@ -413,8 +421,10 @@ class OverlayInspectorDialog(QDialog):
                 btn_toggle_raw.clicked.connect(_toggle_raw)
 
             _render_hover_content()
-            hl_vbox.addWidget(hover_edit)
-            root.addWidget(hover_card)
+            hl_vbox.addWidget(hover_edit, 1)
+            hover_card.setMinimumHeight(130)
+            self.content_splitter.addWidget(hover_card)
+            splitter_sizes.append(220)
 
         # ── 4. Visual Metadata Inspector (`o.metadata`) ──────────────────
         meta_card = QFrame()
@@ -431,12 +441,12 @@ class OverlayInspectorDialog(QDialog):
 
         if o.metadata:
             btn_copy_all_meta = QPushButton("Copy All Metadata (JSON)")
-            btn_copy_all_meta.setFixedHeight(24)
             btn_copy_all_meta.clicked.connect(
                 lambda: self._copy_with_feedback(
                     self._serialize_metadata(), btn_copy_all_meta, "Copy All Metadata (JSON)"
                 )
             )
+            ensure_button_fits(btn_copy_all_meta, alt_texts=("✓ Copied",))
             m_hdr.addWidget(btn_copy_all_meta)
 
         ml_vbox.addLayout(m_hdr)
@@ -456,6 +466,14 @@ class OverlayInspectorDialog(QDialog):
             content_layout.setContentsMargins(0, 0, 4, 0)
             content_layout.setSpacing(6)
 
+            key_font = QFont("Consolas", 10, QFont.Weight.Bold)
+            fm_key = self.fontMetrics()
+            max_key_w = max(
+                (fm_key.horizontalAdvance(str(k)) for k in o.metadata.keys()),
+                default=100,
+            )
+            key_col_w = max(120, min(230, max_key_w + 28))
+
             for key, val in o.metadata.items():
                 row_w = QWidget()
                 row_l = QHBoxLayout(row_w)
@@ -463,7 +481,11 @@ class OverlayInspectorDialog(QDialog):
                 row_l.setSpacing(8)
 
                 key_lbl = QLabel(str(key))
-                key_lbl.setFixedWidth(130)
+                key_lbl.setFont(key_font)
+                key_lbl.setMinimumWidth(key_col_w)
+                key_lbl.setMaximumWidth(key_col_w)
+                key_lbl.setWordWrap(True)
+                key_lbl.setToolTip(str(key))
                 key_lbl.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
                 key_lbl.setStyleSheet(
                     f"color: {p.accent}; font-family: 'Consolas', monospace; "
@@ -476,7 +498,8 @@ class OverlayInspectorDialog(QDialog):
                     val_widget = QPlainTextEdit()
                     val_widget.setReadOnly(True)
                     val_widget.setPlainText(val_str)
-                    val_widget.setFixedHeight(min(95, max(48, 22 * (1 + len(val_str) // 70))))
+                    val_widget.setMinimumHeight(min(95, max(48, 22 * (1 + len(val_str) // 70))))
+                    val_widget.setMaximumHeight(140)
                     row_l.addWidget(val_widget, 1)
                 else:
                     val_widget = QLineEdit(val_str)
@@ -484,8 +507,7 @@ class OverlayInspectorDialog(QDialog):
                     row_l.addWidget(val_widget, 1)
 
                 btn_cp = QPushButton("Copy")
-                btn_cp.setFixedWidth(72)
-                btn_cp.setFixedHeight(26)
+                ensure_button_fits(btn_cp, alt_texts=("Copy", "✓ Copied"))
                 btn_cp.clicked.connect(
                     lambda _checked=False, s=val_str, b=btn_cp: self._copy_with_feedback(
                         s, b, "Copy"
@@ -499,56 +521,65 @@ class OverlayInspectorDialog(QDialog):
             scroll.setWidget(content)
             ml_vbox.addWidget(scroll, 1)
 
-        root.addWidget(meta_card, 1)
+        meta_card.setMinimumHeight(120)
+        self.content_splitter.addWidget(meta_card)
+        splitter_sizes.append(240)
 
-        # ── 5. Footer: Analyze in Native Tabs & Close ────────────────────
-        footer = QHBoxLayout()
-        footer.setSpacing(8)
+        configure_splitter(self.content_splitter, sizes=splitter_sizes)
+        root.addWidget(self.content_splitter, 1)
 
+        # ── 5. Footer: Burst Actions & Dialog Controls ───────────────────
         can_analyze = (
             self.parent_window is not None
             and hasattr(self.parent_window, "analyze_overlay_in_tab")
             and o.duration > 0
         )
-        if can_analyze:
-            lbl_an = QLabel("Analyze Burst in:")
-            lbl_an.setObjectName("field_label")
-            footer.addWidget(lbl_an)
+        has_bits = overlay_has_bits(o)
 
-            for label, mode_key in [
-                ("Time Domain", "time"),
-                ("Freq Domain", "freq"),
-                ("Eye Diagram", "eye"),
-                ("Scatter Plot", "constellation"),
-            ]:
-                btn_an = QPushButton(label)
-                btn_an.setObjectName("accent_btn")
-                btn_an.setFixedHeight(28)
-                btn_an.clicked.connect(
-                    lambda _c=False, m=mode_key: self._on_analyze_clicked(m)
+        if can_analyze or has_bits:
+            actions_row = QHBoxLayout()
+            actions_row.setSpacing(8)
+            if can_analyze:
+                lbl_an = QLabel("Analyze Burst in:")
+                lbl_an.setObjectName("field_label")
+                actions_row.addWidget(lbl_an)
+
+                for label, mode_key in [
+                    ("Time Domain", "time"),
+                    ("Freq Domain", "freq"),
+                    ("Eye Diagram", "eye"),
+                    ("Scatter Plot", "constellation"),
+                ]:
+                    btn_an = QPushButton(label)
+                    btn_an.setObjectName("accent_btn")
+                    btn_an.clicked.connect(
+                        lambda _c=False, m=mode_key: self._on_analyze_clicked(m)
+                    )
+                    actions_row.addWidget(btn_an)
+
+            if has_bits:
+                btn_orbit = QPushButton("Open in OrBit")
+                btn_orbit.setObjectName("orbit_btn")
+                btn_orbit.setToolTip(
+                    "Open this overlay's demodulated bits (metadata['bits']) in OrBit"
                 )
-                footer.addWidget(btn_an)
+                btn_orbit.clicked.connect(self._on_open_in_orbit)
+                actions_row.addWidget(btn_orbit)
 
-        if overlay_has_bits(o):
-            btn_orbit = QPushButton("Open in OrBit")
-            btn_orbit.setObjectName("orbit_btn")
-            btn_orbit.setFixedHeight(28)
-            btn_orbit.setToolTip(
-                "Open this overlay's demodulated bits (metadata['bits']) in OrBit"
-            )
-            btn_orbit.clicked.connect(self._on_open_in_orbit)
-            footer.addWidget(btn_orbit)
+            actions_row.addStretch()
+            root.addLayout(actions_row)
 
-        footer.addStretch()
+        footer = QHBoxLayout()
+        footer.setSpacing(8)
 
         if self.parent_window is not None and hasattr(self.parent_window, "marker_panel"):
             btn_edit = QPushButton("Edit Style / Geometry…")
-            btn_edit.setFixedHeight(28)
             btn_edit.clicked.connect(self._on_edit_overlay)
             footer.addWidget(btn_edit)
 
+        footer.addStretch()
+
         btn_close = QPushButton("Close")
-        btn_close.setFixedHeight(28)
         btn_close.clicked.connect(self.accept)
         footer.addWidget(btn_close)
 
