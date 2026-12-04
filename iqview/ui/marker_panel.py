@@ -1687,7 +1687,7 @@ class PluginDocDialog(QDialog):
         from .dialog_utils import auto_fit_dialog, enable_resizable_dialog
         enable_resizable_dialog(self)
         self._build_ui()
-        auto_fit_dialog(self, preferred_size=(760, 620), min_size=(540, 420))
+        auto_fit_dialog(self, preferred_size=(620, 480), min_size=(440, 340))
 
     def changeEvent(self, event):
         if event.type() == QEvent.Type.WindowStateChange and self.isMinimized():
@@ -1944,12 +1944,12 @@ class PluginConfigDialog(QDialog):
         
     def setup_ui(self, params_spec, current_params):
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(12, 12, 12, 12)
-        layout.setSpacing(10)
+        layout.setContentsMargins(8, 8, 8, 8)
+        layout.setSpacing(6)
         form_container = QWidget()
         form_layout = QFormLayout(form_container)
-        form_layout.setContentsMargins(4, 4, 8, 4)
-        form_layout.setSpacing(8)
+        form_layout.setContentsMargins(4, 4, 6, 4)
+        form_layout.setSpacing(6)
         form_layout.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
         
         theme = "Dark"
@@ -2077,12 +2077,14 @@ class PluginConfigDialog(QDialog):
         bottom_row.addWidget(buttons)
         layout.addLayout(bottom_row)
 
-        from .dialog_utils import auto_fit_dialog
-        form_container.adjustSize()
-        form_hint = form_container.sizeHint()
-        pref_w = max(480, form_hint.width() + 56)
-        pref_h = max(240, min(form_hint.height() + 92, 680))
-        auto_fit_dialog(self, preferred_size=(pref_w, pref_h), min_size=(460, min(pref_h, 360)))
+        from .dialog_utils import apply_compact_dialog_density, auto_fit_dialog
+        apply_compact_dialog_density(self)
+        self.ensurePolished()
+        form_layout.activate()
+        form_hint = form_layout.sizeHint()
+        pref_w = max(380, min(form_hint.width() + 48, 560))
+        pref_h = max(180, min(form_hint.height() + 72, 520))
+        auto_fit_dialog(self, preferred_size=(pref_w, pref_h), min_size=(340, min(pref_h, 260)))
 
     def _on_docs_clicked(self):
         dlg = PluginDocDialog(self.plugin_name, self.plugin_info, parent=self)

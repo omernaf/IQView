@@ -230,6 +230,46 @@ def get_splitter_stylesheet(p):
         }}
     """
 
+def get_compact_dialog_stylesheet():
+    """Compact tool-window typography and padding scoped strictly to QDialog popups."""
+    return """
+        /* iqview-compact-dialog */
+        QDialog {
+            font-size: 11px;
+        }
+        QDialog QLabel, QDialog QCheckBox, QDialog QRadioButton {
+            font-size: 11px;
+        }
+        QDialog QPushButton {
+            font-size: 11px;
+            padding: 3px 8px;
+        }
+        QDialog QLineEdit, QDialog QSpinBox, QDialog QDoubleSpinBox, QDialog QComboBox {
+            font-size: 11px;
+            padding: 2px 6px;
+        }
+        QDialog QPlainTextEdit, QDialog QTextEdit, QDialog QTextBrowser {
+            font-size: 11px;
+        }
+        QDialog QTabBar::tab {
+            font-size: 11px;
+            padding: 5px 12px;
+        }
+        QDialog QGroupBox {
+            font-size: 11px;
+            margin-top: 10px;
+            padding-top: 8px;
+        }
+        QDialog QListWidget::item, QDialog QTableWidget::item {
+            font-size: 11px;
+            padding: 2px 6px;
+        }
+        QDialog QHeaderView::section {
+            font-size: 11px;
+            padding: 3px 6px;
+        }
+    """
+
 def get_scrollbar_stylesheet(p):
     return f"""
         QScrollBar:horizontal {{

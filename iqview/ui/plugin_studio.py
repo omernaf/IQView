@@ -113,7 +113,7 @@ class PluginStudioDialog(QDialog):
             self.tabs.setCurrentIndex(int(initial_tab))
         if edit_source:
             self.manage_subtabs.setCurrentWidget(self.source_page)
-        auto_fit_dialog(self, preferred_size=(1240, 760), min_size=(920, 600))
+        auto_fit_dialog(self, preferred_size=(960, 600), min_size=(760, 480))
 
     def changeEvent(self, event) -> None:
         if event.type() == QEvent.Type.WindowStateChange and self.isMinimized():
@@ -150,8 +150,8 @@ class PluginStudioDialog(QDialog):
         )
 
         root_layout = QVBoxLayout(self)
-        root_layout.setContentsMargins(10, 10, 10, 10)
-        root_layout.setSpacing(8)
+        root_layout.setContentsMargins(8, 8, 8, 8)
+        root_layout.setSpacing(6)
 
         self.tabs = QTabWidget(self)
         self.tab_manage = QWidget()
@@ -325,7 +325,7 @@ class PluginStudioDialog(QDialog):
 
         # Resizable vertical splitter on right pane: Header Card vs Sub-tabs
         self.manage_right_splitter = QSplitter(Qt.Orientation.Vertical, right_widget)
-        hdr_frame.setMinimumHeight(115)
+        hdr_frame.setMinimumHeight(96)
         self.manage_right_splitter.addWidget(hdr_frame)
 
         # Sub-tabs for Parameters vs Documentation
@@ -405,16 +405,16 @@ class PluginStudioDialog(QDialog):
         source_layout.addLayout(source_btns)
 
         self.manage_subtabs.addTab(self.source_page, "Source (.py)")
-        self.manage_subtabs.setMinimumHeight(200)
+        self.manage_subtabs.setMinimumHeight(160)
         self.manage_right_splitter.addWidget(self.manage_subtabs)
-        configure_splitter(self.manage_right_splitter, sizes=[145, 520], stretch_factors=[0, 1])
+        configure_splitter(self.manage_right_splitter, sizes=[120, 410], stretch_factors=[0, 1])
         right_layout.addWidget(self.manage_right_splitter, 1)
 
-        left_widget.setMinimumWidth(260)
-        right_widget.setMinimumWidth(520)
+        left_widget.setMinimumWidth(210)
+        right_widget.setMinimumWidth(440)
         splitter.addWidget(right_widget)
         self.manage_splitter = splitter
-        configure_splitter(splitter, sizes=[320, 880], stretch_factors=[2, 5])
+        configure_splitter(splitter, sizes=[245, 690], stretch_factors=[2, 5])
         layout.addWidget(splitter, 1)
 
     # ==================================================================
@@ -442,21 +442,25 @@ class PluginStudioDialog(QDialog):
         )
         status_row.addWidget(self.lbl_editing_chain_status)
 
-        btn_new_blank = QPushButton("New Blank Chain")
+        btn_new_blank = QPushButton("New Blank")
         btn_new_blank.setToolTip("Reset the pipeline builder to create a fresh new chain")
         btn_new_blank.clicked.connect(self._on_new_blank_chain_clicked)
         status_row.addWidget(btn_new_blank)
 
-        btn_open_chain_file = QPushButton("Open Chain .py…")
+        btn_open_chain_file = QPushButton("Open .py…")
         btn_open_chain_file.setToolTip("Browse and load an existing chain .py file into the builder")
         btn_open_chain_file.clicked.connect(self._on_open_chain_py_file)
         status_row.addWidget(btn_open_chain_file)
 
         status_row.addStretch(1)
 
-        status_row.addWidget(QLabel("Load Preexisting Chain:"))
+        status_row.addWidget(QLabel("Load Chain:"))
         self.cb_load_existing_chain = QComboBox()
-        self.cb_load_existing_chain.setMinimumWidth(180)
+        self.cb_load_existing_chain.setSizeAdjustPolicy(
+            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
+        )
+        self.cb_load_existing_chain.setMinimumContentsLength(16)
+        self.cb_load_existing_chain.setMinimumWidth(140)
         self.cb_load_existing_chain.currentIndexChanged.connect(self._on_select_existing_chain_to_edit)
         status_row.addWidget(self.cb_load_existing_chain)
         meta_vbox.addLayout(status_row)
@@ -480,7 +484,7 @@ class PluginStudioDialog(QDialog):
 
         # Vertical splitter between Chain Metadata bar and 3-column Chain Builder
         self.chain_v_splitter = QSplitter(Qt.Orientation.Vertical, self.tab_chain)
-        meta_group.setMinimumHeight(96)
+        meta_group.setMinimumHeight(82)
         self.chain_v_splitter.addWidget(meta_group)
 
         # 3-Column Splitter: Available Plugins | Pipeline Steps | Step Default Parameters
@@ -488,7 +492,7 @@ class PluginStudioDialog(QDialog):
 
         # Col 1: Available Plugins
         col1 = QGroupBox("1. Available Plugins (Double-click to add)")
-        col1.setMinimumWidth(220)
+        col1.setMinimumWidth(185)
         col1_layout = QVBoxLayout(col1)
         self.list_available_for_chain = QListWidget()
         self.list_available_for_chain.itemDoubleClicked.connect(lambda _: self._on_add_step_to_chain())
@@ -501,7 +505,7 @@ class PluginStudioDialog(QDialog):
 
         # Col 2: Ordered Pipeline Steps
         col2 = QGroupBox("2. Ordered Pipeline Steps")
-        col2.setMinimumWidth(220)
+        col2.setMinimumWidth(185)
         col2_layout = QVBoxLayout(col2)
         self.list_chain_steps = QListWidget()
         self.list_chain_steps.currentRowChanged.connect(self._on_chain_step_selected)
@@ -527,7 +531,7 @@ class PluginStudioDialog(QDialog):
 
         # Col 3: Selected Step Default Parameters
         col3 = QGroupBox("3. Selected Step Default Parameters")
-        col3.setMinimumWidth(260)
+        col3.setMinimumWidth(215)
         col3_layout = QVBoxLayout(col3)
 
         step_hdr_row = QHBoxLayout()
@@ -554,10 +558,10 @@ class PluginStudioDialog(QDialog):
 
         chain_splitter.addWidget(col3)
         self.chain_splitter = chain_splitter
-        configure_splitter(chain_splitter, sizes=[330, 320, 490], stretch_factors=[3, 3, 4])
-        chain_splitter.setMinimumHeight(220)
+        configure_splitter(chain_splitter, sizes=[255, 240, 415], stretch_factors=[3, 3, 4])
+        chain_splitter.setMinimumHeight(175)
         self.chain_v_splitter.addWidget(chain_splitter)
-        configure_splitter(self.chain_v_splitter, sizes=[115, 480], stretch_factors=[0, 1])
+        configure_splitter(self.chain_v_splitter, sizes=[95, 385], stretch_factors=[0, 1])
         layout.addWidget(self.chain_v_splitter, 1)
 
         # Bottom Action Area (clean 2-row layout so buttons never clip)
@@ -571,9 +575,9 @@ class PluginStudioDialog(QDialog):
         bottom_bar.setSpacing(8)
         bottom_bar.addStretch(1)
 
-        self.btn_save_or_update_chain = QPushButton("Save / Update Chain")
+        self.btn_save_or_update_chain = QPushButton("Save / Update")
         self.btn_save_or_update_chain.setStyleSheet(
-            f"QPushButton {{ background-color: {p.accent_dim}; color: {p.text_header}; font-weight: bold; padding: 6px 14px; }}"
+            f"QPushButton {{ background-color: {p.accent_dim}; color: {p.text_header}; font-weight: bold; padding: 4px 10px; }}"
             f"QPushButton:hover {{ border-color: {p.accent}; }}"
         )
         self.btn_save_or_update_chain.setToolTip(
@@ -582,16 +586,17 @@ class PluginStudioDialog(QDialog):
         self.btn_save_or_update_chain.clicked.connect(self._on_save_or_update_existing_chain)
         bottom_bar.addWidget(self.btn_save_or_update_chain)
 
-        btn_reg_session = QPushButton("Register Chain in Session")
+        btn_reg_session = QPushButton("Register in Session")
         btn_reg_session.setToolTip("Register or update this chain immediately in IQView without requiring a .py file")
         btn_reg_session.clicked.connect(self._on_register_chain_in_session)
         bottom_bar.addWidget(btn_reg_session)
 
-        btn_run_chain_now = QPushButton("Register && Run Chain Now")
+        btn_run_chain_now = QPushButton("Register && Run")
+        btn_run_chain_now.setToolTip("Register this chain in the session and execute it immediately")
         btn_run_chain_now.clicked.connect(self._on_register_and_run_chain)
         bottom_bar.addWidget(btn_run_chain_now)
 
-        btn_save_chain_py = QPushButton("Save Chain as .py…")
+        btn_save_chain_py = QPushButton("Save as .py…")
         btn_save_chain_py.setToolTip("Export this chain into a new or chosen .py file")
         btn_save_chain_py.clicked.connect(self._on_save_chain_as_py)
         bottom_bar.addWidget(btn_save_chain_py)
@@ -615,6 +620,10 @@ class PluginStudioDialog(QDialog):
 
         top_form.addWidget(QLabel("Template:"), 0, 0)
         self.cb_template_type = QComboBox()
+        self.cb_template_type.setSizeAdjustPolicy(
+            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
+        )
+        self.cb_template_type.setMinimumContentsLength(22)
         self.cb_template_type.addItem("1. Custom Plot (Base1DPlotView + Regions)", userData="plot_1d")
         self.cb_template_type.addItem("2. Batch Wideband Detector (Rect + o.iq)", userData="batch_detector")
         self.cb_template_type.addItem("3. Overlay Processor / Demodulator", userData="overlay_processor")
@@ -642,7 +651,7 @@ class PluginStudioDialog(QDialog):
         top_form.setColumnStretch(3, 3)
 
         self.create_v_splitter = QSplitter(Qt.Orientation.Vertical, self.tab_create)
-        top_group.setMinimumHeight(94)
+        top_group.setMinimumHeight(80)
         self.create_v_splitter.addWidget(top_group)
 
         # 3-Pane Splitter: Parameters Table | Python Code Preview (Editable) | Live Doc Preview
@@ -650,7 +659,7 @@ class PluginStudioDialog(QDialog):
 
         # Left: Visual Parameter Table
         param_group = QGroupBox("1. Parameters (PLUGIN_PARAMS)")
-        param_group.setMinimumWidth(240)
+        param_group.setMinimumWidth(200)
         param_layout = QVBoxLayout(param_group)
 
         self.tbl_tpl_params = QTableWidget(0, 5)
@@ -674,7 +683,7 @@ class PluginStudioDialog(QDialog):
 
         # Middle: Live Python Code Preview (Editable)
         code_group = QGroupBox("2. Python Code Preview (Editable)")
-        code_group.setMinimumWidth(300)
+        code_group.setMinimumWidth(245)
         code_layout = QVBoxLayout(code_group)
         self.ed_tpl_code = QPlainTextEdit()
         mono = QFont("Consolas", 10)
@@ -703,7 +712,7 @@ class PluginStudioDialog(QDialog):
 
         # Right: Live Documentation Preview
         doc_group = QGroupBox("3. Live Documentation Preview")
-        doc_group.setMinimumWidth(260)
+        doc_group.setMinimumWidth(210)
         doc_layout = QVBoxLayout(doc_group)
         self.tpl_doc_preview = QTextBrowser()
         self.tpl_doc_preview.setOpenExternalLinks(True)
@@ -719,10 +728,10 @@ class PluginStudioDialog(QDialog):
 
         mid_splitter.addWidget(doc_group)
         self.create_splitter = mid_splitter
-        configure_splitter(mid_splitter, sizes=[340, 440, 400], stretch_factors=[2, 3, 3])
-        mid_splitter.setMinimumHeight(240)
+        configure_splitter(mid_splitter, sizes=[255, 360, 315], stretch_factors=[2, 3, 3])
+        mid_splitter.setMinimumHeight(185)
         self.create_v_splitter.addWidget(mid_splitter)
-        configure_splitter(self.create_v_splitter, sizes=[105, 520], stretch_factors=[0, 1])
+        configure_splitter(self.create_v_splitter, sizes=[88, 415], stretch_factors=[0, 1])
         layout.addWidget(self.create_v_splitter, 1)
 
         # Initialize default template preset

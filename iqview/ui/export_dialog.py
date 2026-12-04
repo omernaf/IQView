@@ -24,10 +24,10 @@ class PreviewLabel(QtWidgets.QLabel):
         super().setText(text)
 
     def sizeHint(self):
-        return QtCore.QSize(480, 220)
+        return QtCore.QSize(360, 170)
 
     def minimumSizeHint(self):
-        return QtCore.QSize(200, 150)
+        return QtCore.QSize(160, 100)
 
     def paintEvent(self, event):
         super().paintEvent(event)
@@ -56,8 +56,8 @@ class ExportDialog(QtWidgets.QDialog):
         enable_resizable_dialog(self)
         
         self.layout = QtWidgets.QVBoxLayout(self)
-        self.layout.setContentsMargins(10, 10, 10, 10)
-        self.layout.setSpacing(8)
+        self.layout.setContentsMargins(8, 8, 8, 8)
+        self.layout.setSpacing(6)
         
         # Tabs
         self.tabs = QtWidgets.QTabWidget()
@@ -76,7 +76,7 @@ class ExportDialog(QtWidgets.QDialog):
         self.layout.addLayout(self.btn_layout)
         
         self.refresh_theme()
-        auto_fit_dialog(self, preferred_size=(580, 700), min_size=(480, 520))
+        auto_fit_dialog(self, preferred_size=(460, 540), min_size=(380, 420))
         # Cache the window snapshot once so the preview doesn't capture the dialog
         self._window_snapshot = None
         QtCore.QTimer.singleShot(50, self._cache_window_snapshot)
@@ -150,7 +150,7 @@ class ExportDialog(QtWidgets.QDialog):
         bottom_lay.addWidget(actions_group)
 
         self.image_splitter.addWidget(bottom_pane)
-        configure_splitter(self.image_splitter, sizes=[125, 290, 175], stretch_factors=[0, 3, 0])
+        configure_splitter(self.image_splitter, sizes=[98, 210, 138], stretch_factors=[0, 3, 0])
         layout.addWidget(self.image_splitter, 1)
         self.tabs.addTab(tab, "Image")
 
@@ -770,23 +770,28 @@ class ExportDialog(QtWidgets.QDialog):
             QtWidgets.QMessageBox.critical(self, "Export Error", f"Failed to save metadata: {str(e)}")
 
     def refresh_theme(self):
-        from .themes import get_palette, get_scrollbar_stylesheet, get_splitter_stylesheet
+        from .themes import (
+            get_compact_dialog_stylesheet,
+            get_palette,
+            get_scrollbar_stylesheet,
+            get_splitter_stylesheet,
+        )
         theme = self.ui_controller.settings_mgr.get("ui/theme", "Dark")
         p = get_palette(theme)
         
         self.setStyleSheet(f"""
             QDialog {{ background-color: {p.bg_main}; color: {p.text_main}; }}
             QTabWidget::pane {{ border: 1px solid {p.border}; background: {p.bg_sidebar}; }}
-            QTabBar::tab {{ background: {p.bg_main}; color: {p.text_dim}; padding: 8px 14px; border: 1px solid {p.border}; }}
+            QTabBar::tab {{ background: {p.bg_main}; color: {p.text_dim}; padding: 5px 12px; border: 1px solid {p.border}; }}
             QTabBar::tab:selected {{ background: {p.bg_sidebar}; color: {p.text_main}; border-bottom-color: {p.bg_sidebar}; }}
-            QGroupBox {{ font-weight: bold; border: 1px solid {p.border}; margin-top: 15px; padding: 12px; color: {p.text_header}; }}
-            QGroupBox::title {{ subcontrol-origin: margin; left: 10px; padding: 0 3px 0 3px; }}
+            QGroupBox {{ font-weight: bold; border: 1px solid {p.border}; margin-top: 10px; padding: 8px; color: {p.text_header}; }}
+            QGroupBox::title {{ subcontrol-origin: margin; left: 8px; padding: 0 3px 0 3px; }}
             QLabel {{ color: {p.text_main}; }}
-            QPushButton {{ background-color: {p.bg_main}; border: 1px solid {p.border}; padding: 6px 12px; border-radius: 4px; color: {p.text_main}; }}
+            QPushButton {{ background-color: {p.bg_main}; border: 1px solid {p.border}; padding: 3px 10px; border-radius: 4px; color: {p.text_main}; }}
             QPushButton:hover {{ background-color: {p.accent_dim}; border-color: {p.accent}; }}
-            QComboBox, QLineEdit, QTextEdit {{ background-color: {p.bg_main}; color: {p.text_main}; border: 1px solid {p.border}; padding: 4px 8px; border-radius: 4px; }}
+            QComboBox, QLineEdit, QTextEdit {{ background-color: {p.bg_main}; color: {p.text_main}; border: 1px solid {p.border}; padding: 2px 6px; border-radius: 4px; }}
             QRadioButton {{ color: {p.text_main}; spacing: 5px; }}
-            QRadioButton::indicator {{ width: 14px; height: 14px; }}
+            QRadioButton::indicator {{ width: 13px; height: 13px; }}
             QLabel#previewLabel {{
                 background-color: {p.bg_main};
                 border: 1px solid {p.border};
@@ -803,5 +808,6 @@ class ExportDialog(QtWidgets.QDialog):
             }}
             {get_splitter_stylesheet(p)}
             {get_scrollbar_stylesheet(p)}
+            {get_compact_dialog_stylesheet()}
         """)
 

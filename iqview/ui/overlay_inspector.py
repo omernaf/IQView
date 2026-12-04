@@ -94,7 +94,7 @@ class OverlayInspectorDialog(QDialog):
         self.setWindowTitle(f"Overlay Inspector ({overlay.shape.value}){title_tag}")
 
         self._setup_ui()
-        auto_fit_dialog(self, preferred_size=(800, 680), min_size=(580, 460))
+        auto_fit_dialog(self, preferred_size=(640, 520), min_size=(480, 360))
 
     def changeEvent(self, event) -> None:
         from PyQt6.QtCore import QEvent
@@ -216,15 +216,15 @@ class OverlayInspectorDialog(QDialog):
         """)
 
         root = QVBoxLayout(self)
-        root.setContentsMargins(14, 14, 14, 14)
-        root.setSpacing(10)
+        root.setContentsMargins(10, 10, 10, 10)
+        root.setSpacing(6)
 
         # ── 1. Header Banner ─────────────────────────────────────────────
         header_card = QFrame()
         header_card.setObjectName("card")
         hl = QHBoxLayout(header_card)
-        hl.setContentsMargins(12, 10, 12, 10)
-        hl.setSpacing(10)
+        hl.setContentsMargins(10, 6, 10, 6)
+        hl.setSpacing(8)
 
         swatch = QLabel()
         swatch.setFixedSize(18, 18)
@@ -332,9 +332,9 @@ class OverlayInspectorDialog(QDialog):
             grid.addWidget(e2, r_idx, 3)
 
         gl_outer.addLayout(grid)
-        geom_card.setMinimumHeight(140)
+        geom_card.setMinimumHeight(108)
         self.content_splitter.addWidget(geom_card)
-        splitter_sizes.append(165)
+        splitter_sizes.append(125)
 
         # ── 3. Full Hover Text (`hover_str`) ─────────────────────────────
         if o.hover_str:
@@ -371,7 +371,7 @@ class OverlayInspectorDialog(QDialog):
             hover_edit.setObjectName("hover_browser")
             hover_edit.setReadOnly(True)
             hover_edit.setOpenExternalLinks(True)
-            hover_edit.setMinimumHeight(90)
+            hover_edit.setMinimumHeight(64)
 
             showing_raw = False
 
@@ -422,9 +422,9 @@ class OverlayInspectorDialog(QDialog):
 
             _render_hover_content()
             hl_vbox.addWidget(hover_edit, 1)
-            hover_card.setMinimumHeight(130)
+            hover_card.setMinimumHeight(96)
             self.content_splitter.addWidget(hover_card)
-            splitter_sizes.append(220)
+            splitter_sizes.append(155)
 
         # ── 4. Visual Metadata Inspector (`o.metadata`) ──────────────────
         meta_card = QFrame()
@@ -521,9 +521,9 @@ class OverlayInspectorDialog(QDialog):
             scroll.setWidget(content)
             ml_vbox.addWidget(scroll, 1)
 
-        meta_card.setMinimumHeight(120)
+        meta_card.setMinimumHeight(96)
         self.content_splitter.addWidget(meta_card)
-        splitter_sizes.append(240)
+        splitter_sizes.append(170)
 
         configure_splitter(self.content_splitter, sizes=splitter_sizes)
         root.addWidget(self.content_splitter, 1)
@@ -536,41 +536,40 @@ class OverlayInspectorDialog(QDialog):
         )
         has_bits = overlay_has_bits(o)
 
-        if can_analyze or has_bits:
+        if can_analyze:
             actions_row = QHBoxLayout()
-            actions_row.setSpacing(8)
-            if can_analyze:
-                lbl_an = QLabel("Analyze Burst in:")
-                lbl_an.setObjectName("field_label")
-                actions_row.addWidget(lbl_an)
+            actions_row.setSpacing(6)
+            lbl_an = QLabel("Analyze in:")
+            lbl_an.setObjectName("field_label")
+            actions_row.addWidget(lbl_an)
 
-                for label, mode_key in [
-                    ("Time Domain", "time"),
-                    ("Freq Domain", "freq"),
-                    ("Eye Diagram", "eye"),
-                    ("Scatter Plot", "constellation"),
-                ]:
-                    btn_an = QPushButton(label)
-                    btn_an.setObjectName("accent_btn")
-                    btn_an.clicked.connect(
-                        lambda _c=False, m=mode_key: self._on_analyze_clicked(m)
-                    )
-                    actions_row.addWidget(btn_an)
-
-            if has_bits:
-                btn_orbit = QPushButton("Open in OrBit")
-                btn_orbit.setObjectName("orbit_btn")
-                btn_orbit.setToolTip(
-                    "Open this overlay's demodulated bits (metadata['bits']) in OrBit"
+            for label, mode_key in [
+                ("Time Domain", "time"),
+                ("Freq Domain", "freq"),
+                ("Eye Diagram", "eye"),
+                ("Scatter Plot", "constellation"),
+            ]:
+                btn_an = QPushButton(label)
+                btn_an.setObjectName("accent_btn")
+                btn_an.clicked.connect(
+                    lambda _c=False, m=mode_key: self._on_analyze_clicked(m)
                 )
-                btn_orbit.clicked.connect(self._on_open_in_orbit)
-                actions_row.addWidget(btn_orbit)
+                actions_row.addWidget(btn_an)
 
             actions_row.addStretch()
             root.addLayout(actions_row)
 
         footer = QHBoxLayout()
-        footer.setSpacing(8)
+        footer.setSpacing(6)
+
+        if has_bits:
+            btn_orbit = QPushButton("Open in OrBit")
+            btn_orbit.setObjectName("orbit_btn")
+            btn_orbit.setToolTip(
+                "Open this overlay's demodulated bits (metadata['bits']) in OrBit"
+            )
+            btn_orbit.clicked.connect(self._on_open_in_orbit)
+            footer.addWidget(btn_orbit)
 
         if self.parent_window is not None and hasattr(self.parent_window, "marker_panel"):
             btn_edit = QPushButton("Edit Style / Geometry…")

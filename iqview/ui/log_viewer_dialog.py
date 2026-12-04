@@ -38,7 +38,7 @@ from PyQt6.QtWidgets import (
 )
 
 from ..utils.log_manager import LogEntry, LogManager
-from .dialog_utils import auto_fit_dialog, ensure_button_fits
+from .dialog_utils import apply_compact_dialog_density, auto_fit_dialog, ensure_button_fits
 from .themes import get_main_stylesheet, get_palette
 
 
@@ -128,7 +128,7 @@ class LogViewerDialog(QDialog):
         self._build_ui()
         self.apply_theme()
         ensure_button_fits(self.copy_btn, alt_texts=("Copy All", "Copied!"))
-        auto_fit_dialog(self, preferred_size=(920, 580), min_size=(720, 420))
+        auto_fit_dialog(self, preferred_size=(720, 440), min_size=(580, 320))
         self._populate_logs()
 
         # Connect live log streaming
@@ -137,12 +137,12 @@ class LogViewerDialog(QDialog):
 
     def _build_ui(self) -> None:
         root_lyt = QVBoxLayout(self)
-        root_lyt.setContentsMargins(12, 12, 12, 12)
-        root_lyt.setSpacing(8)
+        root_lyt.setContentsMargins(8, 8, 8, 8)
+        root_lyt.setSpacing(6)
 
         # --- Top Filter & Control Bar ---
         top_bar = QHBoxLayout()
-        top_bar.setSpacing(8)
+        top_bar.setSpacing(6)
 
         # Search filter
         top_bar.addWidget(QLabel("Filter:"))
@@ -175,29 +175,6 @@ class LogViewerDialog(QDialog):
         self.stream_combo.currentIndexChanged.connect(self._on_filter_changed)
         top_bar.addWidget(self.stream_combo)
 
-        # Auto-scroll checkbox
-        self.auto_scroll_chk = QCheckBox("Auto-scroll")
-        self.auto_scroll_chk.setChecked(True)
-        top_bar.addWidget(self.auto_scroll_chk)
-
-        top_bar.addSpacing(6)
-
-        # Action buttons
-        self.clear_btn = QPushButton("Clear")
-        self.clear_btn.setToolTip("Clear the in-memory log buffer")
-        self.clear_btn.clicked.connect(self._on_clear_clicked)
-        top_bar.addWidget(self.clear_btn)
-
-        self.copy_btn = QPushButton("Copy All")
-        self.copy_btn.setToolTip("Copy visible logs to clipboard")
-        self.copy_btn.clicked.connect(self._on_copy_clicked)
-        top_bar.addWidget(self.copy_btn)
-
-        self.save_btn = QPushButton("Save...")
-        self.save_btn.setToolTip("Save visible logs to a text file")
-        self.save_btn.clicked.connect(self._on_save_clicked)
-        top_bar.addWidget(self.save_btn)
-
         root_lyt.addLayout(top_bar)
 
         # --- Central Text Area ---
@@ -207,7 +184,7 @@ class LogViewerDialog(QDialog):
 
         # Monospace font
         fixed_font = QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont)
-        fixed_font.setPointSize(10)
+        fixed_font.setPointSize(9)
         self.text_edit.setFont(fixed_font)
 
         # Syntax highlighter
@@ -216,14 +193,33 @@ class LogViewerDialog(QDialog):
 
         root_lyt.addWidget(self.text_edit, stretch=1)
 
-        # --- Bottom Status Bar ---
+        # --- Bottom Status & Action Bar ---
         bottom_bar = QHBoxLayout()
-        bottom_bar.setSpacing(8)
+        bottom_bar.setSpacing(6)
 
         self.status_lbl = QLabel("0 log entries")
         bottom_bar.addWidget(self.status_lbl)
 
+        self.auto_scroll_chk = QCheckBox("Auto-scroll")
+        self.auto_scroll_chk.setChecked(True)
+        bottom_bar.addWidget(self.auto_scroll_chk)
+
         bottom_bar.addStretch()
+
+        self.clear_btn = QPushButton("Clear")
+        self.clear_btn.setToolTip("Clear the in-memory log buffer")
+        self.clear_btn.clicked.connect(self._on_clear_clicked)
+        bottom_bar.addWidget(self.clear_btn)
+
+        self.copy_btn = QPushButton("Copy All")
+        self.copy_btn.setToolTip("Copy visible logs to clipboard")
+        self.copy_btn.clicked.connect(self._on_copy_clicked)
+        bottom_bar.addWidget(self.copy_btn)
+
+        self.save_btn = QPushButton("Save...")
+        self.save_btn.setToolTip("Save visible logs to a text file")
+        self.save_btn.clicked.connect(self._on_save_clicked)
+        bottom_bar.addWidget(self.save_btn)
 
         self.close_btn = QPushButton("Close")
         self.close_btn.clicked.connect(self.close)
@@ -240,6 +236,7 @@ class LogViewerDialog(QDialog):
             theme_name = self._get_active_theme()
 
         self.setStyleSheet(get_main_stylesheet(theme_name))
+        apply_compact_dialog_density(self)
         p = get_palette(theme_name)
 
         self.text_edit.setStyleSheet(f"""

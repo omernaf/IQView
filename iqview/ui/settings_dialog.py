@@ -6,7 +6,12 @@ from PyQt6.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QStackedWidget,
                              QScrollArea, QFrame, QApplication, QSplitter)
 from PyQt6.QtCore import Qt, pyqtSignal, QSize, QEvent, QTimer
 from PyQt6.QtGui import QKeySequence, QIcon, QPixmap, QPainter, QLinearGradient, QColor, QPalette
-from .dialog_utils import auto_fit_dialog, configure_splitter, enable_resizable_dialog
+from .dialog_utils import (
+    apply_compact_dialog_density,
+    auto_fit_dialog,
+    configure_splitter,
+    enable_resizable_dialog,
+)
 from .widgets import KeyBindEdit
 from .themes import get_palette
 from iqview.utils.helpers import debug_print
@@ -94,11 +99,12 @@ class SettingsDialog(QDialog):
         current_theme = self.mgr.get("ui/theme", "Dark")
         self._update_dialog_style(current_theme)
         self._apply_theme_to_subwidgets(current_theme)
-        auto_fit_dialog(self, preferred_size=(840, 620), min_size=(700, 520))
+        auto_fit_dialog(self, preferred_size=(680, 500), min_size=(560, 400))
 
     def _update_dialog_style(self, theme_text):
         from .themes import get_main_stylesheet
         self.setStyleSheet(get_main_stylesheet(theme_text))
+        apply_compact_dialog_density(self)
 
     def _make_colormap_icon(self, cmap_name):
         from pyqtgraph.graphicsItems.GradientPresets import Gradients
@@ -187,11 +193,11 @@ class SettingsDialog(QDialog):
         self.stacked_widget.addWidget(scroll)
         item = QListWidgetItem(title)
         fm = self.side_menu.fontMetrics()
-        item_w = max(130, fm.horizontalAdvance(title) + 32)
-        item.setSizeHint(QSize(item_w, 34))
+        item_w = max(115, fm.horizontalAdvance(title) + 24)
+        item.setSizeHint(QSize(item_w, 28))
         self.side_menu.addItem(item)
-        if self.side_menu.minimumWidth() < item_w + 12:
-            self.side_menu.setMinimumWidth(item_w + 12)
+        if self.side_menu.minimumWidth() < item_w + 10:
+            self.side_menu.setMinimumWidth(item_w + 10)
 
     def setup_ui(self):
         # Fetch palette once for all sub-components
@@ -199,21 +205,21 @@ class SettingsDialog(QDialog):
         self.p = get_palette(theme_name)
         
         self.layout = QVBoxLayout(self)
-        self.layout.setContentsMargins(10, 10, 10, 10)
-        self.layout.setSpacing(8)
+        self.layout.setContentsMargins(8, 8, 8, 8)
+        self.layout.setSpacing(6)
 
         # Resizable horizontal splitter: Side Navigation | Settings Content
         self.main_splitter = QSplitter(Qt.Orientation.Horizontal, self)
         self.side_menu = QListWidget()
-        self.side_menu.setMinimumWidth(155)
-        self.side_menu.setMaximumWidth(320)
+        self.side_menu.setMinimumWidth(130)
+        self.side_menu.setMaximumWidth(280)
 
         self.stacked_widget = QStackedWidget()
         self.stacked_widget.setAutoFillBackground(True)
-        self.stacked_widget.setMinimumWidth(460)
+        self.stacked_widget.setMinimumWidth(360)
         self.main_splitter.addWidget(self.side_menu)
         self.main_splitter.addWidget(self.stacked_widget)
-        configure_splitter(self.main_splitter, sizes=[175, 640], stretch_factors=[0, 1])
+        configure_splitter(self.main_splitter, sizes=[145, 515], stretch_factors=[0, 1])
         self.layout.addWidget(self.main_splitter, 1)
         
         self.side_menu.currentRowChanged.connect(self.stacked_widget.setCurrentIndex)
@@ -268,9 +274,9 @@ class SettingsDialog(QDialog):
             content_widget = QWidget()
             form_layout = QFormLayout(content_widget)
             
-            # Use refined spacing for better density while maintaining an airy feel
-            form_layout.setSpacing(18)
-            form_layout.setContentsMargins(30, 25, 30, 25)
+            # Compact spacing for clean density without crowding
+            form_layout.setSpacing(10)
+            form_layout.setContentsMargins(16, 14, 16, 14)
             form_layout.setLabelAlignment(Qt.AlignmentFlag.AlignLeft)
             form_layout.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
             

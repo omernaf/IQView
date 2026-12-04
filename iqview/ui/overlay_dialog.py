@@ -86,7 +86,7 @@ class OverlayDialog(QDialog):
 
         self._build_ui()
         self._populate_from_overlay(self._overlay)
-        auto_fit_dialog(self, preferred_size=(540, 680), min_size=(460, 480))
+        auto_fit_dialog(self, preferred_size=(440, 520), min_size=(360, 380))
 
     def changeEvent(self, event) -> None:
         from PyQt6.QtCore import QEvent
@@ -100,8 +100,8 @@ class OverlayDialog(QDialog):
 
     def _build_ui(self) -> None:
         root = QVBoxLayout(self)
-        root.setContentsMargins(12, 12, 12, 12)
-        root.setSpacing(8)
+        root.setContentsMargins(8, 8, 8, 8)
+        root.setSpacing(6)
 
         # ── 1. Shape selector ──────────────────────────────────────────
         shape_row = QHBoxLayout()
@@ -202,7 +202,7 @@ class OverlayDialog(QDialog):
 
         top_lay.addWidget(style_grp)
         top_scroll.setWidget(top_container)
-        top_scroll.setMinimumHeight(200)
+        top_scroll.setMinimumHeight(150)
         self.main_splitter.addWidget(top_scroll)
 
         bottom_scroll = QScrollArea()
@@ -223,7 +223,7 @@ class OverlayDialog(QDialog):
         ann_form.addRow("Display tag:", self.le_display)
 
         self.te_hover = QPlainTextEdit()
-        self.te_hover.setMinimumHeight(72)
+        self.te_hover.setMinimumHeight(52)
         self.te_hover.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.te_hover.setPlaceholderText("Longer text shown on mouse hover…")
         ann_form.addRow("Hover text:", self.te_hover)
@@ -252,10 +252,10 @@ class OverlayDialog(QDialog):
 
         bottom_lay.addWidget(adv_grp)
         bottom_scroll.setWidget(bottom_container)
-        bottom_scroll.setMinimumHeight(160)
+        bottom_scroll.setMinimumHeight(115)
         self.main_splitter.addWidget(bottom_scroll)
 
-        configure_splitter(self.main_splitter, sizes=[370, 250], stretch_factors=[3, 2])
+        configure_splitter(self.main_splitter, sizes=[270, 175], stretch_factors=[3, 2])
         root.addWidget(self.main_splitter, 1)
 
         # ── Dialog buttons ─────────────────────────────────────────────
@@ -292,7 +292,7 @@ class OverlayDialog(QDialog):
         self.poly_table.setHorizontalHeaderLabels(["Time (s)", "Freq (Hz)"])
         self.poly_table.horizontalHeader().setSectionResizeMode(
             QHeaderView.ResizeMode.Stretch)
-        self.poly_table.setMinimumHeight(110)
+        self.poly_table.setMinimumHeight(88)
         lay.addWidget(self.poly_table, 1)
 
         btn_row = QHBoxLayout()

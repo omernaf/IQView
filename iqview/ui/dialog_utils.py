@@ -1,7 +1,7 @@
 """iqview/ui/dialog_utils.py
 
-Shared sizing, anti-clipping, and resizable sub-pane utilities for all IQView
-popup dialogs.
+Shared compact sizing, anti-clipping, and resizable sub-pane utilities for all
+IQView popup dialogs.
 """
 
 from __future__ import annotations
@@ -20,6 +20,21 @@ from PyQt6.QtWidgets import (
     QTabWidget,
     QWidget,
 )
+
+from .themes import get_compact_dialog_stylesheet
+
+
+_COMPACT_SENTINEL = "/* iqview-compact-dialog */"
+
+
+def apply_compact_dialog_density(dialog: QDialog) -> None:
+    """
+    Append compact tool-window density CSS (font-size 11px, tight padding) to
+    *dialog* once, without disturbing its theme colors.
+    """
+    existing = dialog.styleSheet() or ""
+    if _COMPACT_SENTINEL not in existing:
+        dialog.setStyleSheet(existing + "\n" + get_compact_dialog_stylesheet())
 
 
 def enable_resizable_dialog(
@@ -51,7 +66,7 @@ def configure_splitter(
     sizes: Optional[Sequence[int]] = None,
     *,
     stretch_factors: Optional[Sequence[int]] = None,
-    handle_width: int = 7,
+    handle_width: int = 6,
     collapsible: bool = False,
 ) -> QSplitter:
     """
@@ -77,12 +92,12 @@ def ensure_button_fits(
     btn: QPushButton,
     *,
     alt_texts: Iterable[str] = (),
-    extra_horizontal_px: int = 24,
-    extra_vertical_px: int = 10,
+    extra_horizontal_px: int = 16,
+    extra_vertical_px: int = 6,
 ) -> None:
     """
     Guarantee a text ``QPushButton`` never clips its label (or alternate state
-    labels such as ``'✓ Copied'`` / ``'★ Favorited'``).
+    labels such as ``'✓ Copied'`` / ``'★ Favorited'``), while staying compact.
 
     Skips pure icon/color-swatch buttons (empty text or ``is_reset`` property).
     """
@@ -95,17 +110,17 @@ def ensure_button_fits(
     if not texts:
         return
 
+    btn.ensurePolished()
     fm = btn.fontMetrics()
-    # Strip Qt mnemonic ampersands ('&&' -> '&', single '&' removed)
+
     def _display_text(raw: str) -> str:
         return raw.replace("&&", "\x00").replace("&", "").replace("\x00", "&")
 
     max_text_w = max(fm.horizontalAdvance(_display_text(t)) for t in texts)
-    icon_w = (btn.iconSize().width() + 6) if not btn.icon().isNull() else 0
+    icon_w = (btn.iconSize().width() + 4) if not btn.icon().isNull() else 0
     needed_w = max_text_w + icon_w + extra_horizontal_px
-    needed_h = max(26, fm.height() + extra_vertical_px)
+    needed_h = max(22, fm.height() + extra_vertical_px)
 
-    # Clear restrictive fixed widths/heights that would clip text
     if btn.maximumWidth() < needed_w:
         btn.setMaximumWidth(16777215)
     if btn.maximumHeight() < needed_h:
@@ -128,9 +143,11 @@ def ensure_all_buttons_fit(root: QWidget) -> None:
         ensure_button_fits(btn)
 
     for cb in root.findChildren(QComboBox):
-        cb.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
+        cb.ensurePolished()
+        if cb.sizeAdjustPolicy() != QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon:
+            cb.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
         fm = cb.fontMetrics()
-        min_h = max(26, fm.height() + 10)
+        min_h = max(22, fm.height() + 6)
         if cb.maximumHeight() < min_h:
             cb.setMaximumHeight(16777215)
         cb.setMinimumHeight(max(cb.minimumHeight(), min_h))
@@ -156,9 +173,9 @@ def _activate_widget_layout(widget: QWidget) -> None:
 
 def _measure_container_hint(dialog: QDialog) -> Tuple[QSize, QSize]:
     """
-    Compute the true ``(sizeHint, minimumSizeHint)`` of *dialog*, taking into
-    account every page of any child ``QTabWidget`` or ``QStackedWidget`` so
-    switching tabs never causes clipped buttons or cramped controls.
+    Compute ``(sizeHint, minimumSizeHint)`` of *dialog* across every page of
+    any child ``QTabWidget`` or ``QStackedWidget`` without adding bloated
+    padding, ensuring zero clipping when switching tabs.
     """
     _activate_widget_layout(dialog)
 
@@ -171,19 +188,15 @@ def _measure_container_hint(dialog: QDialog) -> Tuple[QSize, QSize]:
     min_h = min_hint.height()
 
     for tab_w in dialog.findChildren(QTabWidget):
-        tab_bar_w = tab_w.tabBar().sizeHint().width() + 24
-        max_w = max(max_w, tab_bar_w + 40)
+        tab_bar_w = tab_w.tabBar().sizeHint().width() + 20
+        min_w = max(min_w, tab_bar_w + 16)
         for i in range(tab_w.count()):
             page = tab_w.widget(i)
             if page is None:
                 continue
             _activate_widget_layout(page)
-            ph = page.sizeHint()
             pm = page.minimumSizeHint()
-            max_w = max(max_w, ph.width() + 48)
-            min_w = max(min_w, pm.width() + 36)
-            # Only grow height from pages that are not purely scroll-heavy
-            max_h = max(max_h, min(ph.height() + 110, 860))
+            min_w = max(min_w, pm.width() + 20)
 
     for stack_w in dialog.findChildren(QStackedWidget):
         for i in range(stack_w.count()):
@@ -192,7 +205,7 @@ def _measure_container_hint(dialog: QDialog) -> Tuple[QSize, QSize]:
                 continue
             _activate_widget_layout(page)
             pm = page.minimumSizeHint()
-            min_w = max(min_w, pm.width() + 36)
+            min_w = max(min_w, pm.width() + 20)
 
     return QSize(max_w, max_h), QSize(min_w, min_h)
 
@@ -202,35 +215,40 @@ def auto_fit_dialog(
     *,
     preferred_size: Optional[Tuple[int, int]] = None,
     min_size: Optional[Tuple[int, int]] = None,
-    max_screen_ratio: float = 0.88,
-    min_screen_ratio: float = 0.80,
+    compact: bool = True,
+    max_screen_ratio: float = 0.78,
+    min_screen_ratio: float = 0.72,
 ) -> QSize:
     """
-    Auto-fit *dialog* to its true layout and button requirements without ever
-    overflowing the user's screen.
-
-    Call this after the dialog's widgets, styles, and initial data have been
-    populated.
+    Apply compact dialog density, measure true button/layout minimums so
+    nothing clips, and size *dialog* snugly to *preferred_size* (grown only if
+    the layout's true minimum requires more room) clamped to screen bounds.
     """
-    ensure_all_buttons_fit(dialog)
+    if compact:
+        apply_compact_dialog_density(dialog)
+
+    # Polish BEFORE measuring buttons so fontMetrics reflects the compact font
     dialog.ensurePolished()
+    ensure_all_buttons_fit(dialog)
 
     hint, min_hint = _measure_container_hint(dialog)
     avail = _available_screen_rect(dialog)
-    cap_w = max(480, int(avail.width() * max_screen_ratio))
-    cap_h = max(360, int(avail.height() * max_screen_ratio))
-    min_cap_w = max(400, int(avail.width() * min_screen_ratio))
-    min_cap_h = max(300, int(avail.height() * min_screen_ratio))
+    cap_w = max(420, int(avail.width() * max_screen_ratio))
+    cap_h = max(300, int(avail.height() * max_screen_ratio))
+    min_cap_w = max(360, int(avail.width() * min_screen_ratio))
+    min_cap_h = max(260, int(avail.height() * min_screen_ratio))
 
     req_min_w = max(min_hint.width(), min_size[0] if min_size else 0)
     req_min_h = max(min_hint.height(), min_size[1] if min_size else 0)
     final_min_w = min(req_min_w, min_cap_w)
     final_min_h = min(req_min_h, min_cap_h)
 
-    pref_w = preferred_size[0] if preferred_size else 0
-    pref_h = preferred_size[1] if preferred_size else 0
-    target_w = min(max(hint.width() + 20, pref_w, final_min_w), cap_w)
-    target_h = min(max(hint.height() + 16, pref_h, final_min_h), cap_h)
+    if preferred_size is not None:
+        target_w = min(max(preferred_size[0], final_min_w), cap_w)
+        target_h = min(max(preferred_size[1], final_min_h), cap_h)
+    else:
+        target_w = min(max(hint.width() + 10, final_min_w), cap_w)
+        target_h = min(max(hint.height() + 10, final_min_h), cap_h)
 
     dialog.setMinimumSize(final_min_w, final_min_h)
     dialog.resize(target_w, target_h)
