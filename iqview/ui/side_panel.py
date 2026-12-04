@@ -247,7 +247,7 @@ class SidePanel(QFrame):
                 from importlib.metadata import version
                 ver = version('iqview')
             except Exception:
-                ver = "0.7.3"
+                ver = "0.8.0"
 
         self.current_version = ver
         version_lbl = QLabel(f"v{ver}")

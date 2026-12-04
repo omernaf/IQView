@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.8.0] - 2026-12-04
+
+### Added
+- **OrBit Integration Bridge (`iqview/utils/orbit_bridge.py`)**: Added an out-of-process JSON/CLI bridge between IQView and **OrBit** (`orbitw` / `orbit` / `python -m orbit`) using OrBit's `--load-json <tmp> --delete-file` single-instance IPC workflow. Normalizes `overlay.metadata["bits"]` (strings, lists, NumPy arrays, or bytes) into OrBit tri-state bitstreams (`0`, `1`, `?`), preserves missing/erasure markers (`?`, `x`, `*`, `NaN`), attaches RF geometry and scalar demodulation metadata (`t_start_s`, `t_end_s`, `f_center_hz`, `bandwidth_hz`, `baud_rate`, `cfo_hz`, etc.) as OrBit segment properties, and supports automatic `Sync` / `Payload` OrBit overlays when `bits_pre_sync` and `uw_sync` metadata are present.
+- **"Open in OrBit" Overlay Actions**: Overlays containing a valid `metadata["bits"]` field now automatically expose **Open in OrBit** buttons and actions across the UI:
+  - **Overlays Panel** (`MarkerPanel`): Per-row **Open in OrBit** button next to **Inspect** (shown only for overlays with demodulated bits).
+  - **Overlay Inspector Dialog** (`OverlayInspectorDialog`): **Open in OrBit** action button in the footer alongside the native burst analysis tabs.
+  - **Spectrogram Context Menu** (`CustomViewBox`): Right-clicking an overlay with bits offers **Open in OrBit** directly in the context menu.
+- **Built-in `Open in OrBit` Plugin (`open_in_orbit`)**: Added a built-in **Export & Integration** plugin (`PLUGIN_NEEDS_WIDEBAND_IQ = False`) that exports demodulated burst bitstreams (`metadata["bits"]`) from overlays in the active scope directly into OrBit. Works both **standalone** and as a non-destructive sink step at the end of a `PluginChain` (e.g. `Channelizer Energy Detector -> FSK Demodulator -> Open in OrBit`), with configurable dataset naming, single multi-segment vs. per-burst tabs, optional pre-sync bit export with `Sync`/`Payload` overlays, RF property attachment, wrap width, new-window launch (`-N`), and custom OrBit executable path override.
+
 ## [0.7.3] - 2026-10-25
 
 ### Added
