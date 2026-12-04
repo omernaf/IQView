@@ -23,6 +23,7 @@
     - **`PluginConfigDialog` & `PluginDocDialog`**: Unified theme styling, always-scrollable expanding parameter form, and auto-fitted dimensions for long labels, presets, and multi-step chains.
     - **`LogViewerDialog`**: Auto-fitted minimum width to accommodate the full top filter and action bar without clipping.
     - **`EyeDiagramView` & `ConstellationView`**: Vertical splitters across Main Plot, Mini Overview, and Controls, plus horizontal splitters across control groups and Signal Info.
+- **Descending FFT Size Dropdown Ordering**: Reversed the FFT Size dropdown lists in both the main sidebar (`SidePanel`) and Settings dialog (`SettingsDialog`) to order from largest to smallest (`65536` down to `32`), so scrolling up over the dropdown increases FFT size and scrolling down decreases it.
 
 ## [0.7.3] - 2026-10-25
 

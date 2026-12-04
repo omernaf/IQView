@@ -338,7 +338,7 @@ class SidePanel(QFrame):
 
         lyt.addWidget(QLabel("FFT Size (bins)"))
         self.fft_combo = QComboBox()
-        powers = [2**i for i in range(5, 17)]
+        powers = [2**i for i in range(16, 4, -1)]
         self.fft_combo.addItems([str(p) for p in powers])
         idx = self.fft_combo.findText(str(self.fft_size))
         if idx >= 0:

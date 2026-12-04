@@ -287,7 +287,7 @@ class SettingsDialog(QDialog):
         self.type_combo.setCurrentText(str(self.mgr.get("core/type", "complex64")))
         
         self.fft_combo = QComboBox()
-        powers = [2**i for i in range(5, 17)]
+        powers = [2**i for i in range(16, 4, -1)]
         self.fft_combo.addItems([str(p) for p in powers])
         self.fft_combo.setCurrentText(str(self.mgr.get("core/fft_size")))
 
