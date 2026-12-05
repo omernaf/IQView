@@ -78,9 +78,16 @@ class ExportDialog(QtWidgets.QDialog):
         
         self.refresh_theme()
         auto_fit_dialog(self, preferred_size=(460, 540), min_size=(380, 420))
-        # Cache the window snapshot once so the preview doesn't capture the dialog
+        # Cache the window snapshot once using a parented timer so closing early cancels it safely
         self._window_snapshot = None
-        QtCore.QTimer.singleShot(50, self._cache_window_snapshot)
+        self._snapshot_timer = QtCore.QTimer(self)
+        self._snapshot_timer.setSingleShot(True)
+        self._snapshot_timer.timeout.connect(self._cache_window_snapshot)
+        self._snapshot_timer.start(50)
+
+        self._copy_reset_timer = QtCore.QTimer(self)
+        self._copy_reset_timer.setSingleShot(True)
+        self._copy_reset_timer.timeout.connect(self._reset_copy_btn_text)
 
     def setup_image_tab(self):
         tab = QtWidgets.QWidget()
@@ -507,12 +514,17 @@ class ExportDialog(QtWidgets.QDialog):
                 path += f".{fmt}"
             img.save(path)
 
+    def _reset_copy_btn_text(self):
+        try:
+            self.btn_copy_img.setText("Copy to Clipboard")
+        except RuntimeError:
+            pass
+
     def export_image_clipboard(self):
         img = self._capture_with_hidden_dialog()
         QtWidgets.QApplication.clipboard().setImage(img)
-        # Maybe a small temporary tooltip or status bar message?
         self.btn_copy_img.setText("Copied!")
-        QtCore.QTimer.singleShot(2000, lambda: self.btn_copy_img.setText("Copy to Clipboard"))
+        self._copy_reset_timer.start(2000)
 
     def export_data(self):
         s = self.ui_controller
