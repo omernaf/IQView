@@ -112,8 +112,9 @@ def detect_params_from_filename(filename):
     # Start and end boundaries to replace \b
     # Numbers should not be preceded by other letters/digits/dots
     sb = r'(?<![a-zA-Z0-9.])'
-    # Units should not be immediately followed by another letter (e.g. hzds)
-    eb = r'(?![a-zA-Z])'
+    # Units/numbers should not be immediately followed by another letter or digit
+    # (prevents regex backtracking from truncating '1000foo' to '100')
+    eb = r'(?![a-zA-Z0-9])'
 
     # Matches: "fs_10M", "rate=500k", "sr-2.4G", "samp2m"
     fs_pattern = sb + r'(?:fs|sr|rate|samp)' + sep + r'(\d+(?:\.\d+)?)\s*([kKmMgG]?)(?:sps|hz|Hz)?' + eb

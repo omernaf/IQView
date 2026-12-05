@@ -30,6 +30,7 @@
 - **Descending FFT Size Dropdown Ordering**: Reversed the FFT Size dropdown lists in both the main sidebar (`SidePanel`) and Settings dialog (`SettingsDialog`) to order from largest to smallest (`65536` down to `32`), so scrolling up over the dropdown increases FFT size and scrolling down decreases it.
 
 ### Fixed
+- **Filename Parameter Regex Backtracking (`iqview/utils/helpers.py`)**: Tightened the end boundary in `detect_params_from_filename()` to `(?![a-zA-Z0-9])` so trailing letters/units (e.g. `fs_1000ms`, `fs_1000foo`) no longer trigger backtracking truncation of digits.
 - **CLI Byte-Offset Parsing Validation (`iqview/main.py`)**: Supported signed hex (`+0x`/`-0x`), rejected non-finite floats (`inf`/`nan`/`1e500`) in `parse_byte_value()`, and caught `ValueError`/`OverflowError` in `main()` so malformed byte offsets exit cleanly with an error message instead of an unhandled traceback.
 - **CLI Empty Byte-Range Validation (`iqview/main.py`)**: Validated `stop_byte <= sb` (where `sb = start_byte or 0`) so `--stop-byte 0` and `--bytes :0` are rejected cleanly instead of passing empty byte slices.
 - **CLI `.mat` and `.r3f` Element `dtype` Resolution (`iqview/main.py`)**: Reset internal `dtype` to match the loaded format (`np.float32` / `np.float64`) in the `.mat` and `.r3f` CLI branches so non-default `core/type` settings (e.g. `int16`) or `-t` flags no longer scramble loaded samples.
