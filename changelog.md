@@ -30,6 +30,7 @@
 - **Descending FFT Size Dropdown Ordering**: Reversed the FFT Size dropdown lists in both the main sidebar (`SidePanel`) and Settings dialog (`SettingsDialog`) to order from largest to smallest (`65536` down to `32`), so scrolling up over the dropdown increases FFT size and scrolling down decreases it.
 
 ### Fixed
+- **Atomic `SettingsDialog.save_settings()` Commit (`iqview/ui/settings_dialog.py`)**: Staged all parsed settings before writing to `SettingsManager` so any validation error aborts cleanly with zero partial mutations persisted to disk.
 - **Sidebar Multi-Row `Inf`/`NaN` Overflow & Revert (`iqview/ui/side_panel.py`)**: Validated finite numeric inputs, caught `OverflowError`, and reverted invalid text in `SidePanel.on_multirow_edit_finished()`.
 - **Sidebar Overlap Input Validation & Rounding (`iqview/ui/side_panel.py`)**: Removed the loose `text.startswith("100")` check (which accepted `"100abc"` as `MAX`), formatted high overlaps (`> 99.9%`) to 2 decimal places so `99.96` never rounds to `100.0`/`MAX`, and guarded `update_derived_values()` against non-finite overlap values.
 - **`FocusLineEdit` Enter Key Commit & Double-Emit Prevention (`iqview/ui/side_panel.py`)**: Committed parsed frequency on Return/Enter before `editingFinished` fires, prevented double-emission on focus-out, and rejected non-finite (`NaN`/`Inf`) inputs in `_parse_hz()`.

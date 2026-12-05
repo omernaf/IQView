@@ -762,68 +762,71 @@ class SettingsDialog(QDialog):
 
     def save_settings(self):
         try:
-            self.mgr.set("core/fs", float(self.fs_edit.text()))
-            self.mgr.set("core/fc", float(self.fc_edit.text()))
-            self.mgr.set("core/type", self.type_combo.currentText())
-            self.mgr.set("core/fft_size", int(self.fft_combo.currentText()))
+            # Stage all parsed values before writing anything to QSettings so a
+            # validation failure never commits partial mutations to disk.
+            pending = []
+            pending.append(("core/fs", float(self.fs_edit.text())))
+            pending.append(("core/fc", float(self.fc_edit.text())))
+            pending.append(("core/type", self.type_combo.currentText()))
+            pending.append(("core/fft_size", int(self.fft_combo.currentText())))
             ov_text = self.overlap_edit.text().strip()
-            if ov_text.upper() == "MAX" or ov_text in ("100", "100.0", "100%") or ov_text.startswith("100"):
-                self.mgr.set("core/overlap", 100.0)
+            if ov_text.upper() == "MAX" or ov_text in ("100", "100.0", "100%"):
+                pending.append(("core/overlap", 100.0))
             else:
                 try:
-                    ov_val = float(ov_text.replace("%", "").strip())
+                    clean_ov = ov_text[:-1].strip() if ov_text.endswith("%") else ov_text
+                    ov_val = float(clean_ov)
                     if ov_val < 0.0:
                         ov_val = 0.0
                     elif ov_val > 100.0:
                         ov_val = 100.0
-                    self.mgr.set("core/overlap", ov_val)
+                    pending.append(("core/overlap", ov_val))
                 except ValueError:
-                    self.mgr.set("core/overlap", 100.0)
-            self.mgr.set("core/window_type", self.window_combo.currentText())
-            self.mgr.set("ui/theme", self.theme_combo.currentText())
-            self.mgr.set("ui/colormap", self.cmap_combo.currentText())
-            self.mgr.set("ui/colormap_reversed", self.cmap_reverse_cb.isChecked())
-            self.mgr.set("ui/waterfall", self.waterfall_cb.isChecked())
+                    pending.append(("core/overlap", 100.0))
+            pending.append(("core/window_type", self.window_combo.currentText()))
+            pending.append(("ui/theme", self.theme_combo.currentText()))
+            pending.append(("ui/colormap", self.cmap_combo.currentText()))
+            pending.append(("ui/colormap_reversed", self.cmap_reverse_cb.isChecked()))
+            pending.append(("ui/waterfall", self.waterfall_cb.isChecked()))
             
             # Save theme-specific styles for the CURRENTLY SELECTED theme in the dialog
             theme = self.theme_combo.currentText().lower()
-            self.mgr.set(f"ui/{theme}/time_marker_color", self.time_color_btn.color())
-            self.mgr.set(f"ui/{theme}/time_marker_style", self.time_style_combo.currentText())
-            self.mgr.set(f"ui/{theme}/freq_marker_color", self.freq_color_btn.color())
-            self.mgr.set(f"ui/{theme}/freq_marker_style", self.freq_style_combo.currentText())
-            self.mgr.set(f"ui/{theme}/zoom_box_color", self.zoom_color_btn.color())
-            self.mgr.set(f"ui/{theme}/zoom_box_style", self.zoom_style_combo.currentText())
+            pending.append((f"ui/{theme}/time_marker_color", self.time_color_btn.color()))
+            pending.append((f"ui/{theme}/time_marker_style", self.time_style_combo.currentText()))
+            pending.append((f"ui/{theme}/freq_marker_color", self.freq_color_btn.color()))
+            pending.append((f"ui/{theme}/freq_marker_style", self.freq_style_combo.currentText()))
+            pending.append((f"ui/{theme}/zoom_box_color", self.zoom_color_btn.color()))
+            pending.append((f"ui/{theme}/zoom_box_style", self.zoom_style_combo.currentText()))
 
             # Grid Settings
-            self.mgr.set("ui/grid_enabled", self.grid_enabled_cb.isChecked())
-            self.mgr.set("ui/grid_alpha", self.grid_alpha_slider.value())
-            self.mgr.set(f"ui/{theme}/grid_color", self.grid_color_btn.color())
-            self.mgr.set(f"ui/{theme}/grid_style", self.grid_style_combo.currentText())
+            pending.append(("ui/grid_enabled", self.grid_enabled_cb.isChecked()))
+            pending.append(("ui/grid_alpha", self.grid_alpha_slider.value()))
+            pending.append((f"ui/{theme}/grid_color", self.grid_color_btn.color()))
+            pending.append((f"ui/{theme}/grid_style", self.grid_style_combo.currentText()))
 
             # Marker Grid Settings
-            self.mgr.set("ui/marker_grid_alpha", self.marker_grid_alpha_slider.value())
-            self.mgr.set("ui/marker_grid_width", self.marker_grid_width_spin.value())
-            self.mgr.set(f"ui/{theme}/marker_grid_color", self.marker_grid_color_btn.color())
-            self.mgr.set(f"ui/{theme}/marker_grid_style", self.marker_grid_style_combo.currentText())
+            pending.append(("ui/marker_grid_alpha", self.marker_grid_alpha_slider.value()))
+            pending.append(("ui/marker_grid_width", self.marker_grid_width_spin.value()))
+            pending.append((f"ui/{theme}/marker_grid_color", self.marker_grid_color_btn.color()))
+            pending.append((f"ui/{theme}/marker_grid_style", self.marker_grid_style_combo.currentText()))
 
-            
             # Font & Scaling
-            self.mgr.set("ui/axis_font_size", self.axis_font_spin.value())
-            self.mgr.set("ui/label_precision", self.precision_spin.value())
-            self.mgr.set("ui/show_inv_time", (self.show_inv_combo.currentText() == "On"))
+            pending.append(("ui/axis_font_size", self.axis_font_spin.value()))
+            pending.append(("ui/label_precision", self.precision_spin.value()))
+            pending.append(("ui/show_inv_time", (self.show_inv_combo.currentText() == "On")))
 
             for skey, edit_w in self.keybind_edits.items():
-                self.mgr.set(skey, edit_w.text().strip())
+                pending.append((skey, edit_w.text().strip()))
 
             # Filter Settings
-            self.mgr.set("core/filter_type", self.filter_type_combo.currentText())
-            self.mgr.set("core/filter_order", self.filter_order_spin.value())
-            self.mgr.set("core/filter_ripple", float(self.filter_ripple_edit.text()))
-            self.mgr.set("core/filter_stopband", float(self.filter_stopband_edit.text()))
-            self.mgr.set("core/filter_taps", self.filter_taps_spin.value())
-            self.mgr.set("core/fir_window", self.fir_window_combo.currentText())
-            self.mgr.set("core/filter_bessel_norm", self.filter_bessel_norm_combo.currentText())
-            self.mgr.set("core/lazy_rendering", self.lazy_rendering_cb.isChecked())
+            pending.append(("core/filter_type", self.filter_type_combo.currentText()))
+            pending.append(("core/filter_order", self.filter_order_spin.value()))
+            pending.append(("core/filter_ripple", float(self.filter_ripple_edit.text())))
+            pending.append(("core/filter_stopband", float(self.filter_stopband_edit.text())))
+            pending.append(("core/filter_taps", self.filter_taps_spin.value()))
+            pending.append(("core/fir_window", self.fir_window_combo.currentText()))
+            pending.append(("core/filter_bessel_norm", self.filter_bessel_norm_combo.currentText()))
+            pending.append(("core/lazy_rendering", self.lazy_rendering_cb.isChecked()))
             
             # Save Plots
             active_plots = []
@@ -837,15 +840,15 @@ class SettingsDialog(QDialog):
                     if widget.cb.isChecked():
                         active_plots.append(widget.text)
                         if widget.spin:
-                            self.mgr.set("core/inst_freq_filter_len", widget.spin.value())
+                            pending.append(("core/inst_freq_filter_len", widget.spin.value()))
                 # Fallback: read from persistent dictionary
                 elif isinstance(data, dict):
                     if data.get("checked"):
                         plot_name = data.get("text")
                         active_plots.append(plot_name)
                         if plot_name == "instant frequency":
-                            self.mgr.set("core/inst_freq_filter_len", data.get("filter_len", 7))
-            self.mgr.set("core/time_plots", active_plots)
+                            pending.append(("core/inst_freq_filter_len", data.get("filter_len", 7)))
+            pending.append(("core/time_plots", active_plots))
 
             active_freq_plots = []
             for i in range(self.freq_plots_list.count()):
@@ -857,14 +860,14 @@ class SettingsDialog(QDialog):
                     if widget.cb.isChecked():
                         active_freq_plots.append(widget.text)
                         if widget.psd_combo:
-                            self.mgr.set("core/psd_algorithm", widget.psd_combo.currentText())
+                            pending.append(("core/psd_algorithm", widget.psd_combo.currentText()))
                 elif isinstance(data, dict):
                     if data.get("checked"):
                         plot_name = data.get("text")
                         active_freq_plots.append(plot_name)
                         if "PSD" in plot_name:
-                            self.mgr.set("core/psd_algorithm", data.get("psd_algo", "Welch"))
-            self.mgr.set("core/frequency_plots", active_freq_plots)
+                            pending.append(("core/psd_algorithm", data.get("psd_algo", "Welch")))
+            pending.append(("core/frequency_plots", active_freq_plots))
             
             # Save Extension Mappings
             focus = QApplication.focusWidget()
@@ -895,7 +898,12 @@ class SettingsDialog(QDialog):
                     skipped.append(f"row {row} empty {ext_item.text()!r}")
                     continue
                 ext_map[ext_text] = type_widget.currentText()
-            self.mgr.set("core/extension_mapping", ext_map)
+            pending.append(("core/extension_mapping", ext_map))
+
+            # Commit all validated settings atomically
+            for skey, sval in pending:
+                self.mgr.set(skey, sval)
+
             self._log_file_types(
                 f"wrote {ext_map}"
                 + (f" skipped: {', '.join(skipped)}" if skipped else "")
