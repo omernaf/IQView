@@ -411,46 +411,56 @@ def load_r3f_file(path):
         R3FFileFormatError: if the file is invalid, too short, or corrupted.
     """
     import struct
+    from scipy import signal as sp_signal
 
     if not os.path.isfile(path):
         raise R3FFileFormatError(f"File not found: '{path}'")
 
     file_size = os.path.getsize(path)
-    RSA_FRAME_BYTES = 16384  # 2^14 bytes per frame
+    RSA_HEADER_BYTES = 16384  # 2^14 bytes header frame
 
-    if file_size < RSA_FRAME_BYTES:
+    if file_size < RSA_HEADER_BYTES:
         raise R3FFileFormatError(
             f"File '{os.path.basename(path)}' is too small to be a valid Tektronix .r3f file.",
-            detail=f"File size is {file_size:,} bytes (minimum is {RSA_FRAME_BYTES:,} bytes for header frame)."
-        )
-
-    num_blocks = file_size // RSA_FRAME_BYTES
-    num_data_blocks = num_blocks - 1
-
-    if num_data_blocks <= 0:
-        raise R3FFileFormatError(
-            f"File '{os.path.basename(path)}' contains only header information and no data frames.",
-            detail="At least one data block (16,384 bytes) after the header is required."
+            detail=f"File size is {file_size:,} bytes (minimum is {RSA_HEADER_BYTES:,} bytes for header frame)."
         )
 
     try:
         with open(path, 'rb') as f:
-            # ── 1. Read Header Frame (Block 0: 0..16383) ─────────────────────
-            header_bytes = f.read(RSA_FRAME_BYTES)
+            # ── 1. Read & Validate Header Frame (Block 0: 0..16383) ─────────
+            header_bytes = f.read(RSA_HEADER_BYTES)
 
-            # Endianness check at offset 512 (int32)
-            endian_chk = struct.unpack_from('<i', header_bytes, 512)[0]
-            endian_prefix = '<'
-            if endian_chk == 0x78563412:
+            # Tektronix RSA magic string at offset 0 (e.g. "Tektronix RSA300 Data File")
+            magic = header_bytes[:13]
+            if magic != b"Tektronix RSA":
+                raise R3FFileFormatError(
+                    f"File '{os.path.basename(path)}' is not a valid Tektronix .r3f file.",
+                    detail="Missing expected 'Tektronix RSA' file header identifier at byte offset 0."
+                )
+
+            # Endianness check at offset 512 (uint32: 0x12345678 LE or 0x78563412 BE)
+            endian_chk = struct.unpack_from('<I', header_bytes, 512)[0]
+            if endian_chk == 0x12345678:
+                endian_prefix = '<'
+            elif endian_chk == 0x78563412:
                 endian_prefix = '>'
+            else:
+                raise R3FFileFormatError(
+                    f"File '{os.path.basename(path)}' has an invalid Tektronix .r3f endianness marker.",
+                    detail=f"Expected 0x12345678 or 0x78563412 at offset 512, got 0x{endian_chk:08X}."
+                )
 
             # Instrument state at offset 1024 (1 KB)
             # Offset 1032: Center Frequency Fc (double)
             fc = struct.unpack_from(f'{endian_prefix}d', header_bytes, 1032)[0]
 
             # Data format at offset 2048 (2 KB)
+            # Offset 2056: Frame size in bytes (int32, default 16384)
+            # Offset 2064: Sample payload size in bytes (int32, default 16356)
             # Offset 2076: Fc_IF (double)
             # Offset 2084: Fs_real (double)
+            hdr_frame_size = struct.unpack_from(f'{endian_prefix}i', header_bytes, 2056)[0]
+            hdr_sample_size = struct.unpack_from(f'{endian_prefix}i', header_bytes, 2064)[0]
             fc_if, fs_real = struct.unpack_from(f'{endian_prefix}dd', header_bytes, 2076)
 
             # Signal path at offset 3072 (3 KB)
@@ -467,49 +477,53 @@ def load_r3f_file(path):
             if not np.isfinite(gain_factor) or gain_factor == 0:
                 gain_factor = 1.0 / 32768.0
 
+            # Resolve frame geometry from header with safe Tektronix defaults
+            frame_bytes = hdr_frame_size if (64 <= hdr_frame_size <= max(RSA_HEADER_BYTES, file_size)) else 16384
+            sample_bytes = hdr_sample_size if (2 <= hdr_sample_size <= frame_bytes and hdr_sample_size % 2 == 0) else (frame_bytes - 28)
+            real_samples_per_block = sample_bytes // 2
+
+            num_data_blocks = (file_size - RSA_HEADER_BYTES) // frame_bytes
+            if num_data_blocks <= 0:
+                raise R3FFileFormatError(
+                    f"File '{os.path.basename(path)}' contains only header information and no data frames.",
+                    detail=f"At least one data block ({frame_bytes:,} bytes) after the header is required."
+                )
+
             # ── 2. Read Data Blocks ──────────────────────────────────────────
-            # Each data block has 16,356 data bytes (8,178 int16) + 28 footer bytes
-            FOOTER_BYTES = 28
-            REAL_SAMPLES_PER_BLOCK = (RSA_FRAME_BYTES - FOOTER_BYTES) // 2  # 8178 int16s
+            raw_data_bytes = f.read(num_data_blocks * frame_bytes)
 
-            raw_data_bytes = f.read(num_data_blocks * RSA_FRAME_BYTES)
+        # Reshape all data blocks into 2D array (num_data_blocks, frame_bytes)
+        # Then extract sample payload as int16 (num_data_blocks, real_samples_per_block)
+        byte_array = np.frombuffer(raw_data_bytes[:num_data_blocks * frame_bytes], dtype=np.uint8)
+        blocks = byte_array.reshape(num_data_blocks, frame_bytes)
+        data_int16 = blocks[:, :real_samples_per_block * 2].view(np.dtype(f'{endian_prefix}i2'))
 
+        # ── 3. Vectorized Digital Down-Conversion (DDC) & Anti-Alias Decimation ──
+        k = np.arange(real_samples_per_block, dtype=np.float64)
+        ddc_block = np.exp(-1j * (2.0 * np.pi * fc_if / fs_real) * k).astype(np.complex64)
+
+        idx = np.arange(num_data_blocks, dtype=np.float64)
+        block_phases = np.exp(-1j * (2.0 * np.pi * fc_if / fs_real * real_samples_per_block) * idx).astype(np.complex64)
+
+        shifted = ((data_int16.astype(np.float32) * ddc_block[None, :]) * block_phases[:, None]).ravel()
+
+        # Polyphase anti-alias FIR decimation by 2 (unity DC gain, >70 dB image rejection)
+        decimated = sp_signal.resample_poly(shifted, up=1, down=2).astype(np.complex64)
+
+        # Apply voltage gain factor
+        if gain_factor != 1.0:
+            decimated *= np.float32(gain_factor)
+
+        complex_samples = np.ascontiguousarray(decimated, dtype=np.complex64)
+        complex_fs = fs_real / 2.0
+
+    except R3FFileFormatError:
+        raise
     except Exception as exc:
         raise R3FFileFormatError(
-            f"Error reading header from '{os.path.basename(path)}': {exc}",
+            f"Error decoding Tektronix .r3f file '{os.path.basename(path)}': {exc}",
             detail=str(exc)
         ) from exc
-
-    # Reshape all data blocks into 2D array (num_data_blocks, 16384)
-    # Then take the data part [:16356] as int16 (num_data_blocks, 8178)
-    byte_array = np.frombuffer(raw_data_bytes[:num_data_blocks * RSA_FRAME_BYTES], dtype=np.uint8)
-    blocks = byte_array.reshape(num_data_blocks, RSA_FRAME_BYTES)
-    data_int16 = blocks[:, :REAL_SAMPLES_PER_BLOCK * 2].view(np.dtype(f'{endian_prefix}i2'))
-
-    # ── 3. High-Performance Vectorized Digital Down-Conversion (DDC) ────────
-    # DDC mixing vector within a block: exp(-j * 2 * pi * Fc_IF / Fs_real * k)
-    k = np.arange(REAL_SAMPLES_PER_BLOCK, dtype=np.float64)
-    ddc_block = np.exp(-1j * (2.0 * np.pi * fc_if / fs_real) * k).astype(np.complex64)
-
-    # Continuous block phase correction: exp(-j * 2 * pi * Fc_IF / Fs_real * (K * idx))
-    idx = np.arange(num_data_blocks, dtype=np.float64)
-    block_phases = np.exp(-1j * (2.0 * np.pi * fc_if / fs_real * REAL_SAMPLES_PER_BLOCK) * idx).astype(np.complex64)
-
-    # Mixed complex samples for all blocks: (num_data_blocks, 8178)
-    shifted = (data_int16.astype(np.float32) * ddc_block[None, :]) * block_phases[:, None]
-
-    # Decimate by 2 with 2-tap moving sum: (num_data_blocks, 4089)
-    # y[m] = shifted[2m] + shifted[2m+1]
-    decimated = shifted[:, 0::2] + shifted[:, 1::2]
-
-    # Apply voltage gain factor
-    if gain_factor != 1.0:
-        decimated *= np.float32(gain_factor)
-
-    # Flatten to contiguous 1D complex64 array
-    complex_samples = np.ascontiguousarray(decimated.ravel(), dtype=np.complex64)
-
-    complex_fs = fs_real / 2.0
 
     print(f"Successfully loaded Tektronix .r3f file: {len(complex_samples):,} IQ samples, "
           f"Fs={complex_fs/1e6:g} MHz (real ADC Fs={fs_real/1e6:g} MHz), Fc={fc/1e6:g} MHz, "
