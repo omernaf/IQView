@@ -809,7 +809,11 @@ class FrequencyDomainView(Base1DPlotView):
         return True
 
     def update_marker_info(self):
-        if self.interaction_mode == 'FILTER':
+        display_mode = self.interaction_mode
+        if display_mode in ['ZOOM', 'MOVE', 'STATS']:
+            display_mode = getattr(self.marker_panel, 'last_marker_mode', 'FREQ')
+
+        if display_mode == 'FILTER':
             # Show filter bounds in the marker table
             prec = int(self.settings_mgr.get("ui/label_precision", 9))
             sorted_bounds = sorted(self.filter_bounds)
@@ -852,10 +856,10 @@ class FrequencyDomainView(Base1DPlotView):
             self.update_grid('MAG')
             return
 
-        is_freq = 'FREQ' in self.interaction_mode
-        if 'ENDLESS' in self.interaction_mode:
+        is_freq = 'FREQ' in display_mode
+        if 'ENDLESS' in display_mode:
             active_markers = self.markers_freq_endless if is_freq else self.markers_y_endless_dict.get(self.y_label_text, [])
-            self.marker_panel.update_endless_list(active_markers, self.interaction_mode)
+            self.marker_panel.update_endless_list(active_markers, display_mode)
         else:
             active_markers = self.markers_freq if is_freq else self.markers_y_dict.get(self.y_label_text, [])
             sorted_markers = sorted(active_markers, key=lambda m: m.value())
@@ -907,7 +911,7 @@ class FrequencyDomainView(Base1DPlotView):
                 self.marker_panel.center_v1.setText("")
                 self.marker_panel.center_v2.setText("")
         
-        if not 'ENDLESS' in self.interaction_mode:
+        if 'ENDLESS' not in display_mode:
             m1_p, m2_p = (len(active_markers) >= 1), (len(active_markers) >= 2)
             self.marker_panel.set_locks_enabled(m1_p, m2_p)
             
