@@ -349,6 +349,18 @@ class OverlayManagerMixin:
         Create or recreate the graphics item for *overlay*.
         Removes any existing item first so changes to shape/geometry are reflected.
         """
+        # Preserve endless-marker list membership & position across item recreation
+        old_item = self._overlay_items.get(overlay.id)
+        endless_list_attr = None
+        endless_idx = None
+        if old_item is not None:
+            for attr in ('markers_time_endless', 'markers_freq_endless'):
+                lst = getattr(self, attr, None)
+                if isinstance(lst, list) and old_item in lst:
+                    endless_list_attr = attr
+                    endless_idx = lst.index(old_item)
+                    break
+
         # Remove existing item if present
         if overlay.id in self._overlay_items:
             self._remove_graphics_item(overlay.id, overlay)
@@ -366,6 +378,14 @@ class OverlayManagerMixin:
             item.setVisible(overlay.visible)
             plot_item.addItem(item, ignoreBounds=True)
             self._overlay_items[overlay.id] = item
+            if endless_list_attr is not None:
+                target_attr = 'markers_time_endless' if overlay.shape == OverlayShape.LINE else 'markers_freq_endless'
+                target_lst = getattr(self, target_attr, None)
+                if isinstance(target_lst, list) and item not in target_lst:
+                    if target_attr == endless_list_attr and endless_idx is not None:
+                        target_lst.insert(min(endless_idx, len(target_lst)), item)
+                    else:
+                        target_lst.append(item)
         elif overlay.shape in (OverlayShape.X_REGION, OverlayShape.Y_REGION):
             item = self._create_region_item(overlay)
             if item is None:
