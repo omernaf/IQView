@@ -300,12 +300,15 @@ class FrequencyDomainView(Base1DPlotView):
             self.range_label.setText(f"Samples: {len(samples)}  |  Fs: {self.rate:g} Hz")
         self._first_plot = True
         self.zoom_y_dict.clear()
-        self.compute_fft()
-        saved_mode = getattr(self, '_current_plot_mode_key', 'magnitude')
-        available = getattr(self, 'available_modes', {})
-        target = saved_mode if saved_mode in available else 'magnitude'
-        if target in available:
-            available[target]()
+        if self.filter_mode in ('bpf', 'bsf') and len(self.filter_bounds) == 2:
+            self._apply_filter_and_replot()
+        else:
+            self.compute_fft()
+            saved_mode = getattr(self, '_current_plot_mode_key', 'magnitude')
+            available = getattr(self, 'available_modes', {})
+            target = saved_mode if saved_mode in available else 'magnitude'
+            if target in available:
+                available[target]()
 
     def compute_fft(self):
         """Perform FFT processing on the sample segment using signal length N."""
