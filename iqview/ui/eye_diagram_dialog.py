@@ -644,15 +644,18 @@ class EyeDiagramView(QWidget):
         self._updating = True
         try:
             if self._cycle_mode == 'baud':
-                # baud_raw is the baud rate value the user dialled
-                baud = baud_raw if baud_raw is not None else (self._rate / nsps)
+                # Clamp displayed baud rate to Nyquist (fs / 2) so spinbox/sliders stay in sync with nsps >= 2
+                max_baud = self._rate / 2.0 if self._rate > 0 else float('inf')
+                baud = min(baud_raw, max_baud) if baud_raw is not None else (self._rate / nsps)
                 self._spin_nsps.setValue(baud)
 
                 if source == 'spinbox':
                     # Re-center main slider on new baud value and reset coarse/fine
                     half = max(baud * 0.5, 1.0)
                     lo = max(1e-6, baud - half)
-                    hi = baud + half
+                    hi = min(baud + half, max_baud) if np.isfinite(max_baud) else (baud + half)
+                    if hi <= lo:
+                        lo = max(1e-6, hi * 0.5)
                     self._sld_main._lo = lo
                     self._sld_main._hi = hi
                     coarse_range = max(baud * 0.02, 1.0)
@@ -661,6 +664,11 @@ class EyeDiagramView(QWidget):
                     self._sld_coarse._hi =  coarse_range
                     self._sld_fine._lo   = -fine_range
                     self._sld_fine._hi   =  fine_range
+                    self._set_main(baud)
+                    self._set_coarse(0.0)
+                    self._set_fine(0.0)
+                elif baud_raw is not None and baud_raw > max_baud:
+                    # Slider dragged past Nyquist — pull slider back to clamped baud
                     self._set_main(baud)
                     self._set_coarse(0.0)
                     self._set_fine(0.0)
