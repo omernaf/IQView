@@ -88,8 +88,10 @@ class FileReaderThread(QThread):
         
         # We want to cover the whole file. 
         # Calculate how many rows would be needed with requested step_size
-        if self.complex_samples > self.window_size:
+        if self.complex_samples >= self.window_size:
             requested_rows = (self.complex_samples - self.window_size) // req_step_size + 1
+        elif self.complex_samples > 0:
+            requested_rows = 1
         else:
             requested_rows = 0
             
@@ -234,11 +236,15 @@ class FileReaderThread(QThread):
                 total_time = time.time() - start_time
                 if self.running:
                     actual_rows = row_idx
-                    actual_t_start = (self.window_size / 2 - self.step_size / 2) / self.sample_rate
-                    if actual_rows > 0:
-                        actual_t_end = (self.window_size / 2 - self.step_size / 2 + actual_rows * self.step_size) / self.sample_rate
+                    if self.complex_samples < self.window_size and actual_rows > 0:
+                        actual_t_start = 0.0
+                        actual_t_end = self.complex_samples / self.sample_rate
                     else:
-                        actual_t_end = actual_t_start
+                        actual_t_start = (self.window_size / 2 - self.step_size / 2) / self.sample_rate
+                        if actual_rows > 0:
+                            actual_t_end = (self.window_size / 2 - self.step_size / 2 + actual_rows * self.step_size) / self.sample_rate
+                        else:
+                            actual_t_end = actual_t_start
                     
                     io_time = seek_time + read_time
                     other_time = total_time - (io_time + dsp_time + overhead_time)
