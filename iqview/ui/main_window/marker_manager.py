@@ -105,19 +105,7 @@ class MarkerManagerMixin:
                     self.active_drag_filter_bound_idx = 0 if val < center else 1
 
                 self.filter_marker_order = list(self.filter_bounds)
-                if not self.filter_region:
-                    self.filter_region = pg.LinearRegionItem(
-                        values=self.filter_bounds, orientation=filter_orient,
-                        brush=pg.mkBrush(255, 100, 0, 40), pen=pg.mkPen('#ff6400', width=2),
-                        movable=False
-                    )
-                    self.filter_region.setZValue(9)
-                    self.filter_region.sigRegionChanged.connect(self.on_filter_region_changed)
-                    self.filter_region.sigRegionChangeFinished.connect(self.on_filter_region_finished)
-                    if self.filter_region not in self.spectrogram_view.plot_item.items:
-                        self.spectrogram_view.plot_item.addItem(self.filter_region)
-                self.filter_region.setRegion(self.filter_bounds)
-                self.filter_region.show()
+                self._ensure_filter_region(self.filter_bounds, waterfall)
                 if self.filter_line: self.filter_line.hide()
                 self.sync_multi_row_markers()
                 self.update_marker_info()
@@ -171,36 +159,10 @@ class MarkerManagerMixin:
             self.active_drag_filter_bound_idx = self.filter_bounds.index(val)
             
             if len(self.filter_bounds) == 1:
-                if not self.filter_line:
-                    # In waterfall mode the single-bound preview is a vertical line
-                    filter_line_angle = 90 if waterfall else 0
-                    self.filter_line = pg.InfiniteLine(angle=filter_line_angle, pen=pg.mkPen('#ff6400', width=2, style=Qt.PenStyle.DashLine))
-                    self.filter_line.setZValue(10)
-                if self.filter_line not in self.spectrogram_view.plot_item.items:
-                    self.spectrogram_view.plot_item.addItem(self.filter_line)
-                self.filter_line.setPos(val)
-                self.filter_line.show()
+                self._ensure_filter_line(val, waterfall)
             else:
                 if self.filter_line: self.filter_line.hide()
-                f1 = self.filter_bounds[0]
-                f2 = self.filter_bounds[1]
-                if not self.filter_region:
-                    # Lazily create the region with the correct orientation
-                    self.filter_region = pg.LinearRegionItem(
-                        values=[f1, f2], orientation=filter_orient,
-                        brush=pg.mkBrush(255, 100, 0, 40), pen=pg.mkPen('#ff6400', width=2),
-                        movable=False
-                    )
-                    self.filter_region.setZValue(9)
-                    self.filter_region.sigRegionChanged.connect(self.on_filter_region_changed)
-                    self.filter_region.sigRegionChangeFinished.connect(self.on_filter_region_finished)
-
-                if self.filter_region not in self.spectrogram_view.plot_item.items:
-                    self.spectrogram_view.plot_item.addItem(self.filter_region)
-                else:
-                    self.filter_region.setRegion(self.filter_bounds)
-                    self.filter_region.show()
-                
+                self._ensure_filter_region(self.filter_bounds, waterfall)
                 self.filter_placed = True
             if hasattr(self.marker_panel, 'cb_bpf'):
                 self.marker_panel.cb_bpf.setEnabled(True)
@@ -1112,48 +1074,56 @@ class MarkerManagerMixin:
                 filter_line_pos=filter_line_pos
             )
 
+    def _ensure_filter_line(self, val, waterfall):
+        """Ensure `self.filter_line` exists with the angle matching `waterfall`, is attached, and shown at `val`."""
+        filter_line_angle = 90 if waterfall else 0
+        if not getattr(self, 'filter_line', None):
+            self.filter_line = pg.InfiniteLine(
+                angle=filter_line_angle,
+                pen=pg.mkPen('#ff6400', width=2, style=Qt.PenStyle.DashLine),
+            )
+            self.filter_line.setZValue(10)
+        else:
+            self.filter_line.setAngle(filter_line_angle)
+        if self.filter_line not in self.spectrogram_view.plot_item.items:
+            self.spectrogram_view.plot_item.addItem(self.filter_line)
+        self.filter_line.setPos(val)
+        self.filter_line.show()
+
+    def _ensure_filter_region(self, bounds, waterfall):
+        """Ensure `self.filter_region` exists with the orientation matching `waterfall`, is attached, and shown."""
+        filter_orient = 'vertical' if waterfall else 'horizontal'
+        sorted_bounds = sorted(bounds)
+        if getattr(self, 'filter_region', None) is not None:
+            if getattr(self.filter_region, 'orientation', None) != filter_orient:
+                if self.filter_region in self.spectrogram_view.plot_item.items:
+                    self.spectrogram_view.plot_item.removeItem(self.filter_region)
+                self.filter_region = None
+
+        if not getattr(self, 'filter_region', None):
+            self.filter_region = pg.LinearRegionItem(
+                values=sorted_bounds, orientation=filter_orient,
+                brush=pg.mkBrush(255, 100, 0, 40), pen=pg.mkPen('#ff6400', width=2),
+                movable=False
+            )
+            self.filter_region.setZValue(9)
+            self.filter_region.sigRegionChanged.connect(self.on_filter_region_changed)
+            self.filter_region.sigRegionChangeFinished.connect(self.on_filter_region_finished)
+        if self.filter_region not in self.spectrogram_view.plot_item.items:
+            self.spectrogram_view.plot_item.addItem(self.filter_region)
+        self.filter_region.setRegion(sorted_bounds)
+        self.filter_region.show()
+
     def restore_1row_filter_ui(self):
         """Ensure 1-row filter_region and filter_line items are attached and visible on 1-row spectrogram_view."""
         bounds = getattr(self, 'filter_bounds', None) or []
         waterfall = self.spectrogram_view.is_waterfall
-        filter_orient = 'vertical' if waterfall else 'horizontal'
 
         if len(bounds) == 1:
-            val = bounds[0]
-            filter_line_angle = 90 if waterfall else 0
-            if not getattr(self, 'filter_line', None):
-                self.filter_line = pg.InfiniteLine(angle=filter_line_angle, pen=pg.mkPen('#ff6400', width=2, style=Qt.PenStyle.DashLine))
-                self.filter_line.setZValue(10)
-            else:
-                self.filter_line.setAngle(filter_line_angle)
-            if self.filter_line not in self.spectrogram_view.plot_item.items:
-                self.spectrogram_view.plot_item.addItem(self.filter_line)
-            self.filter_line.setPos(val)
-            self.filter_line.show()
+            self._ensure_filter_line(bounds[0], waterfall)
             if getattr(self, 'filter_region', None):
                 self.filter_region.hide()
         elif len(bounds) == 2:
-            f1, f2 = bounds[0], bounds[1]
             if getattr(self, 'filter_line', None):
                 self.filter_line.hide()
-
-            # Recreate filter_region if orientation changed
-            if getattr(self, 'filter_region', None) is not None:
-                if self.filter_region.orientation != filter_orient:
-                    if self.filter_region in self.spectrogram_view.plot_item.items:
-                        self.spectrogram_view.plot_item.removeItem(self.filter_region)
-                    self.filter_region = None
-
-            if not getattr(self, 'filter_region', None):
-                self.filter_region = pg.LinearRegionItem(
-                    values=[f1, f2], orientation=filter_orient,
-                    brush=pg.mkBrush(255, 100, 0, 40), pen=pg.mkPen('#ff6400', width=2),
-                    movable=False
-                )
-                self.filter_region.setZValue(9)
-                self.filter_region.sigRegionChanged.connect(self.on_filter_region_changed)
-                self.filter_region.sigRegionChangeFinished.connect(self.on_filter_region_finished)
-            if self.filter_region not in self.spectrogram_view.plot_item.items:
-                self.spectrogram_view.plot_item.addItem(self.filter_region)
-            self.filter_region.setRegion(sorted(bounds))
-            self.filter_region.show()
+            self._ensure_filter_region(bounds, waterfall)
