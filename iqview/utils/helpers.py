@@ -108,6 +108,9 @@ def detect_params_from_filename(filename):
 
     # Common separators between the keyword and the number
     sep = r'[-_=]*'
+    # For fc/freq/center, consume at most one '-' separator so a following '-'
+    # (e.g. fc_-10MHz, fc=-10MHz, fc--10MHz) is preserved as a negative sign.
+    fc_sep = r'(?:[_=]+|-)?'
 
     # Start and end boundaries to replace \b
     # Numbers should not be preceded by other letters/digits/dots
@@ -119,14 +122,14 @@ def detect_params_from_filename(filename):
     # Matches: "fs_10M", "rate=500k", "sr-2.4G", "samp2m"
     fs_pattern = sb + r'(?:fs|sr|rate|samp)' + sep + r'(\d+(?:\.\d+)?)\s*([kKmMgG]?)(?:sps|hz|Hz)?' + eb
 
-    # Matches: "fc_915M", "freq=433k", "center-2.4G"
-    fc_pattern = sb + r'(?:fc|freq|center)' + sep + r'(\d+(?:\.\d+)?)\s*([kKmMgG]?)(?:sps|hz|Hz)?' + eb
+    # Matches: "fc_915M", "freq=433k", "center-2.4G", "fc_-10MHz", "fc=-10MHz", "fc--10MHz"
+    fc_pattern = sb + r'(?:fc|freq|center)' + fc_sep + r'(-?\d+(?:\.\d+)?)\s*([kKmMgG]?)(?:sps|hz|Hz)?' + eb
 
     # Matches: "10Msps", "500ksps"
     sps_pattern = sb + r'(\d+(?:\.\d+)?)\s*([kKmMgG]?)sps' + eb
 
-    # Matches: "915MHz", "2.4GHz"
-    hz_pattern = sb + r'(\d+(?:\.\d+)?)\s*([kKmMgG]?)hz' + eb
+    # Matches: "915MHz", "2.4GHz", "_-10MHz", "--10MHz", "-10MHz"
+    hz_pattern = r'((?:(?<=^)|(?<=[_=\s-]))-\d+(?:\.\d+)?|' + sb + r'\d+(?:\.\d+)?)\s*([kKmMgG]?)hz' + eb
 
     fs = None
     fc = None
