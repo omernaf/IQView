@@ -114,8 +114,7 @@ def _eye_segments(x: np.ndarray, nsps: float, offset: float = 0.0):
     x2 = x2.copy()
 
     invalid = t1 > t2
-    invalid[-1] = False          # force last entry valid (matches MATLAB)
-    t1[invalid] -= nsps          # shift wrap-around segments back one period
+    t1[invalid] -= nsps          # shift all wrap-around segments (including final pair) back one period
 
     # Normalise time axis to [-0.5, 0.5]
     t1 = (t1 / nsps - 0.5).astype(np.float32)
