@@ -30,6 +30,7 @@
 - **Descending FFT Size Dropdown Ordering**: Reversed the FFT Size dropdown lists in both the main sidebar (`SidePanel`) and Settings dialog (`SettingsDialog`) to order from largest to smallest (`65536` down to `32`), so scrolling up over the dropdown increases FFT size and scrolling down decreases it.
 
 ### Fixed
+- **CLI Empty Byte-Range Validation (`iqview/main.py`)**: Validated `stop_byte <= sb` (where `sb = start_byte or 0`) so `--stop-byte 0` and `--bytes :0` are rejected cleanly instead of passing empty byte slices.
 - **CLI `.mat` and `.r3f` Element `dtype` Resolution (`iqview/main.py`)**: Reset internal `dtype` to match the loaded format (`np.float32` / `np.float64`) in the `.mat` and `.r3f` CLI branches so non-default `core/type` settings (e.g. `int16`) or `-t` flags no longer scramble loaded samples.
 - **CLI `--rate=` / `--fc=` / `-r<val>` / `-c<val>` Override Priority (`iqview/main.py`)**: Defaulted `-r`/`--rate` and `-c`/`--fc` to `None` in `parse_args()` instead of scanning `sys.argv` for bare flags, so all flag syntaxes reliably take priority over filename and `.mat`/`.r3f`/audio auto-detection.
 - **Python API Custom Audio Extension Mapping (`iqview/__init__.py`)**: Checked `detect_type_from_ext(file_path)` before branching into the audio loader in `iqview.view()` so custom file extensions mapped to `'audio'` or `'caudio'` in Settings load cleanly instead of raising `ValueError`.

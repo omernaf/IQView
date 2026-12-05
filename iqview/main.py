@@ -239,12 +239,13 @@ def main():
         print(f"Error: Stop byte must be non-negative (got {stop_byte}).", file=sys.stderr)
         sys.exit(1)
 
-    if start_byte is not None and stop_byte is not None and stop_byte <= start_byte:
-        print(f"Error: Stop byte ({stop_byte}) must be greater than start byte ({start_byte}).", file=sys.stderr)
+    sb = start_byte if start_byte is not None else 0
+
+    if stop_byte is not None and stop_byte <= sb:
+        print(f"Error: Stop byte ({stop_byte}) must be greater than start byte ({sb}).", file=sys.stderr)
         sys.exit(1)
 
     has_byte_slice = (start_byte is not None and start_byte > 0) or (stop_byte is not None)
-    sb = start_byte if start_byte is not None else 0
 
     startup_error = None
 
