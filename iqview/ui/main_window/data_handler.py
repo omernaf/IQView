@@ -1,7 +1,7 @@
 import io
 import os
 import numpy as np
-from PyQt6.QtCore import pyqtSlot, QTimer
+from PyQt6.QtCore import pyqtSlot, QObject, QTimer
 from iqview.dsp import FileReaderThread, ViewportAwareReader, MultiRowProcessor
 
 _ZOOM_RERENDER_THRESHOLD = 0.5   # re-render when viewing <= 50% of the file
@@ -141,14 +141,20 @@ class DataHandlerMixin:
             self.lazy_worker.stop()
         if hasattr(self, '_multirow_worker') and self._multirow_worker.isRunning():
             self._multirow_worker.stop()
-        # Cancel any pending zoom re-render
-        if hasattr(self, '_zoom_rerender_timer') and self._zoom_rerender_timer.isActive():
-            self._zoom_rerender_timer.stop()
+        # Cancel all pending debounced re-render timers
+        for timer_attr in ('_zoom_rerender_timer', '_lazy_timer', '_multirow_rerender_timer'):
+            t = getattr(self, timer_attr, None)
+            if t is not None:
+                try:
+                    if t.isActive():
+                        t.stop()
+                except RuntimeError:
+                    pass
 
     def _get_lazy_debounce_timer(self):
         """Return (creating if needed) the debounce timer for lazy renders."""
         if not hasattr(self, '_lazy_timer'):
-            self._lazy_timer = QTimer()
+            self._lazy_timer = QTimer(self if isinstance(self, QObject) else None)
             self._lazy_timer.setSingleShot(True)
             self._lazy_timer.timeout.connect(self._do_lazy_render)
         return self._lazy_timer
@@ -202,7 +208,7 @@ class DataHandlerMixin:
     def _schedule_multirow_rerender(self, delay_ms=250):
         """Debounced high-res re-render for multi-row view when time-zoomed."""
         if not hasattr(self, '_multirow_rerender_timer'):
-            self._multirow_rerender_timer = QTimer()
+            self._multirow_rerender_timer = QTimer(self if isinstance(self, QObject) else None)
             self._multirow_rerender_timer.setSingleShot(True)
             self._multirow_rerender_timer.timeout.connect(self._do_multirow_rerender)
         if self._multirow_rerender_timer.isActive():
@@ -287,7 +293,7 @@ class DataHandlerMixin:
     def _schedule_zoom_rerender(self, delay_ms=80):
         """Debounced zoom-aware re-render for full mode."""
         if not hasattr(self, '_zoom_rerender_timer'):
-            self._zoom_rerender_timer = QTimer()
+            self._zoom_rerender_timer = QTimer(self if isinstance(self, QObject) else None)
             self._zoom_rerender_timer.setSingleShot(True)
             self._zoom_rerender_timer.timeout.connect(self._do_zoom_rerender)
         if self._zoom_rerender_timer.isActive():
