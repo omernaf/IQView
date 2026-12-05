@@ -767,7 +767,7 @@ class Base1DPlotView(QWidget):
                 target.setValue(val)
                 if (val > other.value() and target_idx == 0) or (val < other.value() and target_idx == 1):
                     active_markers[0], active_markers[1] = active_markers[1], active_markers[0]
-                    self.marker_panel.flip_m_lock(self.interaction_mode)
+                    self.marker_panel.flip_m_lock(self.primary_mode if is_primary else "MAG")
 
             if not drag_mode:
                 self._marker_age[target] = self._marker_age_counter
@@ -893,7 +893,7 @@ class Base1DPlotView(QWidget):
 
                     if active_markers[0].value() > active_markers[1].value():
                         active_markers[0], active_markers[1] = active_markers[1], active_markers[0]
-                        self.marker_panel.flip_m_lock(self.interaction_mode)
+                        self.marker_panel.flip_m_lock(self.primary_mode if is_primary else "MAG")
                 except ZeroDivisionError:
                     pass
 
@@ -986,7 +986,7 @@ class Base1DPlotView(QWidget):
                 self.active_drag_marker.setValue(val)
                 if (val > other.value() and target_idx == 0) or (val < other.value() and target_idx == 1):
                     active_markers[0], active_markers[1] = active_markers[1], active_markers[0]
-                    self.marker_panel.flip_m_lock(self.interaction_mode)
+                    self.marker_panel.flip_m_lock(self.primary_mode if is_primary else "MAG")
         else:
             self.active_drag_marker.setValue(val)
         self.update_marker_info()

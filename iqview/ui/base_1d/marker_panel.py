@@ -362,6 +362,8 @@ class Base1DMarkerPanel(QFrame):
         pass
 
     def _resolve_base_mode(self, mode):
+        if mode in ('ZOOM', 'MOVE'):
+            mode = getattr(self, 'last_marker_mode', self.primary_mode)
         if mode in [self.primary_endless_mode, 'MAG_ENDLESS']:
             return self.primary_mode if self.primary_mode in mode else 'MAG'
         return mode
@@ -502,6 +504,8 @@ class Base1DMarkerPanel(QFrame):
     def flip_m_lock(self, mode):
         """Silently swap the m1/m2 lock buttons when markers cross each other."""
         base_mode = self._resolve_base_mode(mode)
+        if base_mode not in self.lock_states:
+            return
 
         m1 = self.lock_states[base_mode]['m1']
         m2 = self.lock_states[base_mode]['m2']
