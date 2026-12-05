@@ -198,22 +198,48 @@ def _simplify_closed_polygon(
     f_span = max(float(np.ptp(arr[:, 1])), 1e-12)
     norm = np.column_stack([(arr[:, 0] - arr[0, 0]) / t_span, (arr[:, 1] - arr[0, 1]) / f_span])
 
-    # Split at the temporally farthest vertex from vertex 0 so both halves simplify cleanly
-    mid_idx = int(np.argmax(np.hypot(norm[:, 0], norm[:, 1])))
-    if mid_idx <= 0 or mid_idx >= len(norm) - 1:
-        mid_idx = len(norm) // 2
+    # Detect standard two-edge ribbon layout: upper forward [0..M-1] + lower reverse [M..2M-1]
+    # Simplifying each edge independently guarantees linear/narrow chirps simplify to an exact
+    # 4-corner parallelogram rather than collapsing the lower edge onto the upper edge.
+    n_pts = len(norm)
+    half = n_pts // 2
+    is_ribbon = (
+        n_pts >= 8
+        and n_pts % 2 == 0
+        and abs(float(norm[half - 1, 0] - norm[half, 0])) <= 1e-6
+        and abs(float(norm[0, 0] - norm[-1, 0])) <= 1e-6
+    )
 
     tol = float(rel_tol)
-    for _ in range(6):
-        h1 = _rdp_simplify(norm[: mid_idx + 1], tol)
-        h2 = _rdp_simplify(np.vstack([norm[mid_idx:], norm[0:1]]), tol)
-        merged_idx_pts = np.vstack([h1[:-1], h2[:-1]])
-        if len(merged_idx_pts) <= max_vertices:
-            break
-        tol *= 1.45
+    merged_idx_pts = np.empty((0, 2), dtype=np.float64)
+    if is_ribbon:
+        upper_norm = norm[:half]
+        lower_norm = norm[half:]
+        for _ in range(8):
+            u_simp = _rdp_simplify(upper_norm, tol)
+            l_simp = _rdp_simplify(lower_norm, tol)
+            merged_idx_pts = np.vstack([u_simp, l_simp])
+            if len(merged_idx_pts) <= max_vertices:
+                break
+            tol *= 1.45
+    else:
+        # Split at the temporally farthest vertex from vertex 0 so both halves simplify cleanly
+        mid_idx = int(np.argmax(np.hypot(norm[:, 0], norm[:, 1])))
+        if mid_idx <= 0 or mid_idx >= n_pts - 1:
+            mid_idx = half
+        for _ in range(8):
+            h1 = _rdp_simplify(norm[: mid_idx + 1], tol)
+            h2 = _rdp_simplify(np.vstack([norm[mid_idx:], norm[0:1]]), tol)
+            merged_idx_pts = np.vstack([h1[:-1], h2[:-1]])
+            if len(merged_idx_pts) <= max_vertices:
+                break
+            tol *= 1.45
 
     if len(merged_idx_pts) < 4:
-        return [(float(t), float(f)) for t, f in vertices[:max_vertices]]
+        # Fallback: sample uniformly around the ENTIRE closed perimeter (never truncate prefix)
+        k = min(n_pts, max(4, int(max_vertices)))
+        idxs = np.linspace(0, n_pts - 1, k, dtype=int)
+        return [(float(arr[i, 0]), float(arr[i, 1])) for i in idxs]
 
     out_t = merged_idx_pts[:, 0] * t_span + arr[0, 0]
     out_f = merged_idx_pts[:, 1] * f_span + arr[0, 1]
