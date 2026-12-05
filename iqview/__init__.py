@@ -139,8 +139,9 @@ def view(
         startup_error = None
         type_str = None
 
-        if os.path.splitext(file_path)[1].lower() in AUDIO_EXTENSIONS or dtype in ('aud', 'audio', 'caud', 'caudio'):
-            is_caudio = dtype in ('caud', 'caudio')
+        auto_type = detect_type_from_ext(file_path)
+        if os.path.splitext(file_path)[1].lower() in AUDIO_EXTENSIONS or dtype in ('aud', 'audio', 'caud', 'caudio') or auto_type in ('aud', 'audio', 'caud', 'caudio'):
+            is_caudio = (dtype in ('caud', 'caudio')) or (dtype not in ('aud', 'audio') and auto_type in ('caud', 'caudio'))
             data_bytes, err_or_type, loaded_fs, loaded_fc, is_complex = load_audio_file(
                 file_path, complex_iq=is_caudio
             )
