@@ -313,15 +313,25 @@ def _rasterize_polygon_mask(
 
 
 def _smooth_2d_mask(mask_bool: np.ndarray, feather_bins: int) -> np.ndarray:
-    """Apply smooth 2D B-spline Gabor feathering to a binary mask in [0.0, 1.0]."""
+    """
+    Apply outward-only 2D raised-cosine feathering to a binary mask in [0.0, 1.0].
+
+    Preserves exact unity (1.0) strictly everywhere inside `mask_bool` so narrow
+    polygons (1-3 STFT bins wide, e.g. CW tones or steep chirps) suffer zero
+    interior erosion in Isolate mode and achieve full attenuation in Notch mode,
+    while tapering smoothly to 0.0 across `feather_bins` outside the boundary to
+    suppress inverse-STFT Gibbs ringing.
+    """
     m_float = mask_bool.astype(np.float64)
-    if feather_bins <= 0:
+    if feather_bins <= 0 or not np.any(mask_bool) or np.all(mask_bool):
         return m_float
-    size = 2 * int(feather_bins) + 1
-    # Two passes of uniform_filter produce a smooth C1 tent/quadratic B-spline taper
-    smoothed = ndimage.uniform_filter(m_float, size=size, mode="nearest")
-    smoothed = ndimage.uniform_filter(smoothed, size=max(3, feather_bins + 1), mode="nearest")
-    return np.clip(smoothed, 0.0, 1.0)
+    radius = float(int(feather_bins)) + 1.0
+    dist = ndimage.distance_transform_edt(~mask_bool)
+    taper = np.zeros_like(m_float)
+    in_band = dist < radius
+    taper[in_band] = 0.5 * (1.0 + np.cos(np.pi * (dist[in_band] / radius)))
+    taper[mask_bool] = 1.0
+    return np.clip(taper, 0.0, 1.0)
 
 
 def _extract_iq_slice(
