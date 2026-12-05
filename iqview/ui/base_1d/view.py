@@ -667,20 +667,16 @@ class Base1DPlotView(QWidget):
                 self.marker_panel.btn_lock_delta.isChecked() or self.marker_panel.btn_lock_center.isChecked()
             ):
                 old_v = found_marker.value()
-                shift = val - old_v
                 other = active_markers[0] if active_markers[1] == found_marker else active_markers[1]
 
                 if self.marker_panel.btn_lock_delta.isChecked():
-                    new_o = other.value() + shift
-                    if c_min <= val <= c_max and c_min <= new_o <= c_max:
-                        found_marker.setValue(val)
-                        other.setValue(new_o)
+                    new_v, new_o = self._clamp_delta_pair(old_v, other.value(), val, c_min, c_max)
+                    found_marker.setValue(new_v)
+                    other.setValue(new_o)
                 elif self.marker_panel.btn_lock_center.isChecked():
-                    ct = (old_v + other.value()) / 2
-                    new_o = 2 * ct - val
-                    if c_min <= val <= c_max and c_min <= new_o <= c_max:
-                        found_marker.setValue(val)
-                        other.setValue(new_o)
+                    new_v, new_o = self._clamp_center_pair(old_v, other.value(), val, c_min, c_max)
+                    found_marker.setValue(new_v)
+                    other.setValue(new_o)
             else:
                 found_marker.setValue(val)
 
@@ -759,18 +755,14 @@ class Base1DPlotView(QWidget):
                 if not (lock_delta or lock_center):
                     return
 
-            shift = val - target.value()
             if lock_delta:
-                new_t, new_o = val, other.value() + shift
-                if c_min <= new_t <= c_max and c_min <= new_o <= c_max:
-                    target.setValue(new_t)
-                    other.setValue(new_o)
+                new_t, new_o = self._clamp_delta_pair(target.value(), other.value(), val, c_min, c_max)
+                target.setValue(new_t)
+                other.setValue(new_o)
             elif lock_center:
-                ct = (m1_pos + m2_pos) / 2
-                new_o = 2 * ct - val
-                if c_min <= val <= c_max and c_min <= new_o <= c_max:
-                    target.setValue(val)
-                    other.setValue(new_o)
+                new_t, new_o = self._clamp_center_pair(target.value(), other.value(), val, c_min, c_max)
+                target.setValue(new_t)
+                other.setValue(new_o)
             else:
                 target.setValue(val)
                 if (val > other.value() and target_idx == 0) or (val < other.value() and target_idx == 1):
@@ -1097,18 +1089,14 @@ class Base1DPlotView(QWidget):
                     if len(sorted_fb) == 2:
                         other_idx = 1 - idx
                         old_p = sorted_fb[idx]
-                        shift = new_p - old_p
                         if self.marker_panel.btn_lock_delta.isChecked():
-                            new_o = sorted_fb[other_idx] + shift
-                            if curr_min <= new_o <= curr_max:
-                                sorted_fb[idx] = new_p
-                                sorted_fb[other_idx] = new_o
+                            sorted_fb[idx], sorted_fb[other_idx] = self._clamp_delta_pair(
+                                old_p, sorted_fb[other_idx], new_p, curr_min, curr_max
+                            )
                         elif self.marker_panel.btn_lock_center.isChecked():
-                            ct = (sorted_fb[0] + sorted_fb[1]) / 2.0
-                            new_o = 2.0 * ct - new_p
-                            if curr_min <= new_o <= curr_max:
-                                sorted_fb[idx] = new_p
-                                sorted_fb[other_idx] = new_o
+                            sorted_fb[idx], sorted_fb[other_idx] = self._clamp_center_pair(
+                                old_p, sorted_fb[other_idx], new_p, curr_min, curr_max
+                            )
                         else:
                             crossed = (
                                 (lock_m1 and idx == 1 and new_p < sorted_fb[0]) or
@@ -1187,18 +1175,20 @@ class Base1DPlotView(QWidget):
 
                 if len(sorted_markers) == 2:
                     other_idx = 1 - idx
-                    shift = new_p - sorted_markers[idx].value()
                     if self.marker_panel.btn_lock_delta.isChecked():
-                        new_o = sorted_markers[other_idx].value() + shift
-                        if curr_min <= new_o <= curr_max:
-                            sorted_markers[idx].setValue(new_p)
-                            sorted_markers[other_idx].setValue(new_o)
+                        new_v_m, new_v_o = self._clamp_delta_pair(
+                            sorted_markers[idx].value(), sorted_markers[other_idx].value(),
+                            new_p, curr_min, curr_max,
+                        )
+                        sorted_markers[idx].setValue(new_v_m)
+                        sorted_markers[other_idx].setValue(new_v_o)
                     elif self.marker_panel.btn_lock_center.isChecked():
-                        ct = (sorted_markers[0].value() + sorted_markers[1].value()) / 2
-                        new_o = 2 * ct - new_p
-                        if curr_min <= new_o <= curr_max:
-                            sorted_markers[idx].setValue(new_p)
-                            sorted_markers[other_idx].setValue(new_o)
+                        new_v_m, new_v_o = self._clamp_center_pair(
+                            sorted_markers[idx].value(), sorted_markers[other_idx].value(),
+                            new_p, curr_min, curr_max,
+                        )
+                        sorted_markers[idx].setValue(new_v_m)
+                        sorted_markers[other_idx].setValue(new_v_o)
                     else:
                         crossed = (
                             (lock_m1 and idx == 1 and new_p < sorted_markers[0].value()) or
@@ -1254,6 +1244,25 @@ class Base1DPlotView(QWidget):
             self.update_marker_info()
         except ValueError:
             self.update_marker_info()
+
+    @staticmethod
+    def _clamp_delta_pair(p_move, p_other, target, lo, hi):
+        """Adaptively clamp a Delta-locked marker pair flush against [lo, hi]."""
+        shift = target - p_move
+        shift_min = max(lo - p_move, lo - p_other)
+        shift_max = min(hi - p_move, hi - p_other)
+        if shift_min > shift_max:
+            return p_move, p_other
+        actual = float(np.clip(shift, shift_min, shift_max))
+        return p_move + actual, p_other + actual
+
+    @staticmethod
+    def _clamp_center_pair(p_move, p_other, target, lo, hi):
+        """Adaptively clamp a Center-locked marker pair flush against [lo, hi]."""
+        center = (p_move + p_other) / 2.0
+        max_half = max(0.0, min(center - lo, hi - center))
+        clamped_target = float(np.clip(target, center - max_half, center + max_half))
+        return clamped_target, 2.0 * center - clamped_target
 
     def handle_marker_clear(self, mode):
         if mode == self.primary_mode:
