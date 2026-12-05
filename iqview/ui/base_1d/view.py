@@ -634,6 +634,9 @@ class Base1DPlotView(QWidget):
         if self.interaction_mode in ["ZOOM", "MOVE"]:
             return
 
+        if not is_endless and len(active_markers) == 2 and active_markers[0].value() > active_markers[1].value():
+            active_markers.sort(key=lambda m: m.value())
+
         # 1. Hit-test existing markers
         found_marker = None
         min_dist = float("inf")
@@ -815,6 +818,8 @@ class Base1DPlotView(QWidget):
                 new_m.label = pg.InfLineLabel(new_m, text=label_text, position=0.9, color=color)
 
         active_markers.append(new_m)
+        if not is_endless:
+            active_markers.sort(key=lambda m: m.value())
         self.plot_item.addItem(new_m, ignoreBounds=True)
         if drag_mode:
             self.active_drag_marker = new_m
@@ -954,6 +959,8 @@ class Base1DPlotView(QWidget):
             )
 
         if not is_endless and len(active_markers) == 2:
+            if active_markers[0].value() > active_markers[1].value():
+                active_markers.sort(key=lambda m: m.value())
             other = active_markers[0] if active_markers[1] == self.active_drag_marker else active_markers[1]
             target_idx = 0 if self.active_drag_marker == active_markers[0] else 1
 
@@ -1088,9 +1095,15 @@ class Base1DPlotView(QWidget):
                             sorted_markers[idx].setValue(new_p)
                             sorted_markers[other_idx].setValue(new_o)
                     else:
+                        crossed = (idx == 0 and new_p > sorted_markers[1].value()) or (
+                            idx == 1 and new_p < sorted_markers[0].value()
+                        )
                         sorted_markers[idx].setValue(new_p)
+                        if crossed:
+                            self.marker_panel.flip_m_lock(eff_mode)
                 else:
                     sorted_markers[idx].setValue(new_p)
+                active_markers.sort(key=lambda m: m.value())
 
             elif len(sorted_markers) == 2:
                 p1, p2 = sorted_markers[0].value(), sorted_markers[1].value()
