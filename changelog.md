@@ -30,6 +30,7 @@
 - **Descending FFT Size Dropdown Ordering**: Reversed the FFT Size dropdown lists in both the main sidebar (`SidePanel`) and Settings dialog (`SettingsDialog`) to order from largest to smallest (`65536` down to `32`), so scrolling up over the dropdown increases FFT size and scrolling down decreases it.
 
 ### Fixed
+- **Main Marker Panel `update_headers` Lock Enablement (`iqview/ui/marker_panel.py`)**: Stopped `MarkerPanel.update_headers()` from unconditionally enabling all four lock buttons when 0 markers are placed, leaving marker-count enablement to `set_locks_enabled()`.
 - **Main Marker Panel `set_locks_enabled` Phantom Active Locks (`iqview/ui/marker_panel.py`)**: Visually unchecked disabled lock buttons inside `blockSignals(True)` and cleared their `lock_states` entries in `MarkerPanel.set_locks_enabled()` so removed markers never leave phantom checked locks.
 - **Context Menu Frequency Domain Detection (`iqview/ui/widgets.py`)**: Detected Frequency Domain views via controller `primary_mode`/class instead of `'FREQ' in interaction_mode` in `CustomViewBox.raiseContextMenu()` so Frequency Domain tabs always display `"Unzoom Freq"` and `"Frequency Grid"` across `MAG`/`ZOOM`/`MOVE`/`FILTER`/`STATS` modes.
 - **Filter Bound Hover Cursor Orientation (`iqview/ui/widgets.py`)**: Checked `is_spectrogram` and `is_waterfall` in `CustomViewBox.hoverEvent()` so `FILTER` bounds test vertically with `SizeHorCursor` in Frequency Domain and Waterfall Spectrogram modes and horizontally with `SizeVerCursor` in Standard Spectrogram mode.

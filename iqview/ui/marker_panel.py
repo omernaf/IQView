@@ -788,7 +788,7 @@ class MarkerPanel(QFrame):
         self.delta_inv.setVisible(should_show)
         self.center_inv.setVisible(should_show)
             
-        # Sync lock UI with saved state for this display mode
+        # Sync lock checked state for this display mode (enablement is governed by set_locks_enabled)
         if display_mode in self.lock_states:
             for key, btn in [
                 ('m1',     self.btn_lock_m1),
@@ -799,7 +799,6 @@ class MarkerPanel(QFrame):
                 locked = self.lock_states[display_mode].get(key, False)
                 btn.blockSignals(True)
                 btn.setChecked(locked)
-                btn.setEnabled(True)
                 btn.blockSignals(False)
         else:
             for btn in [self.btn_lock_m1, self.btn_lock_m2, self.btn_lock_delta, self.btn_lock_center]:
