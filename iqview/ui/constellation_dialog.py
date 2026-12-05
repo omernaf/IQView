@@ -255,11 +255,13 @@ class ConstellationView(QWidget):
         self._mini_item.setXRange(0, n, padding=0)
         self._mini_item.setYRange(0, 1.05, padding=0)
 
-        # Draggable handles
+        # Draggable handles (theme-adaptive so they stay visible in Light Mode)
+        theme = self.settings_mgr.get("ui/theme", "Dark") if self.settings_mgr else "Dark"
+        handle_pen = pg.mkPen(get_palette(theme).text_main, width=2)
         self._handle1 = pg.InfiniteLine(pos=0, angle=90, movable=True,
-                                        pen=pg.mkPen('#ffffff', width=2))
+                                        pen=handle_pen)
         self._handle2 = pg.InfiniteLine(pos=n, angle=90, movable=True,
-                                        pen=pg.mkPen('#ffffff', width=2))
+                                        pen=handle_pen)
         self._handle1.setBounds([0, n])
         self._handle2.setBounds([0, n])
         self._mini_item.addItem(self._handle1)
@@ -866,8 +868,13 @@ class ConstellationView(QWidget):
         if self._show_trajectory:
             self._scatter_item.setPen(pg.mkPen('#0072BD', width=0.5))
 
-        # Mini curve colour
+        # Mini curve colour & handles
         self._mini_curve.setPen(pg.mkPen('#0072BD', width=0.5))
+        handle_pen = pg.mkPen(p.text_main, width=2)
+        if hasattr(self, '_handle1') and self._handle1 is not None:
+            self._handle1.setPen(handle_pen)
+        if hasattr(self, '_handle2') and self._handle2 is not None:
+            self._handle2.setPen(handle_pen)
 
         # Axis pens
         for pi in (self._plot_item, self._mini_item):
