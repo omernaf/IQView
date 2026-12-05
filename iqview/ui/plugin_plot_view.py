@@ -296,7 +296,7 @@ class PluginPlotView(Base1DPlotView):
         self.stats_marker_order = []
         self.stats_line = None
 
-        self.stats_region = pg.LinearRegionItem(orientation="vertical")
+        self.stats_region = pg.LinearRegionItem(orientation="vertical", movable=False)
         self.stats_region.setZValue(9)
         self.stats_region.hide()
         self.plot_item.addItem(self.stats_region)
@@ -976,9 +976,6 @@ class PluginPlotView(Base1DPlotView):
             self.marker_panel.center_v1, self.marker_panel.center_v2, self.marker_panel.center_v3,
         ]:
             w.blockSignals(True); w.clear(); w.blockSignals(False)
-
-        if not sorted_m:
-            return
 
         s = self.settings_mgr
         prec1 = (
