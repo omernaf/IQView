@@ -612,12 +612,20 @@ class MarkerPanel(QFrame):
         self.btn_lock_delta.setEnabled(can_pair_lock)
         self.btn_lock_center.setEnabled(can_pair_lock)
         
-        # If a marker was removed, ensure its lock is released
-        if not m1_placed and self.btn_lock_m1.isChecked(): self.on_lock_m1_toggled(False)
-        if not m2_placed and self.btn_lock_m2.isChecked(): self.on_lock_m2_toggled(False)
-        if not can_pair_lock:
-            if self.btn_lock_delta.isChecked(): self.on_lock_delta_toggled(False)
-            if self.btn_lock_center.isChecked(): self.on_lock_center_toggled(False)
+        # If a marker was removed, visually uncheck and clear lock state without re-entrant signals
+        target_mode = self._resolve_lock_mode()
+        for allowed, key, btn in (
+            (m1_placed, 'm1', self.btn_lock_m1),
+            (m2_placed, 'm2', self.btn_lock_m2),
+            (can_pair_lock, 'delta', self.btn_lock_delta),
+            (can_pair_lock, 'center', self.btn_lock_center),
+        ):
+            if not allowed and btn.isChecked():
+                btn.blockSignals(True)
+                btn.setChecked(False)
+                btn.blockSignals(False)
+                if target_mode is not None and target_mode in self.lock_states:
+                    self.lock_states[target_mode][key] = False
 
     def _toggle_lock_key(self, key, btn, checked):
         target_mode = self._resolve_lock_mode()
