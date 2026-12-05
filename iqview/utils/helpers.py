@@ -151,26 +151,45 @@ def detect_params_from_filename(filename):
     if match_fc:
         fc = parse_value(match_fc.group(1), match_fc.group(2))
 
-    # If fc is still not found, try to find a standalone hz value
-    # But only if it wasn't already matched as fs (e.g. rate-10MHz)
-    if fc is None:
-        hz_matches = list(re.finditer(hz_pattern, basename, re.IGNORECASE))
+    # Inspect remaining standalone Hz values when either fs or fc is still missing
+    if fs is None or fc is None:
+        hz_values = []
+        for m in re.finditer(hz_pattern, basename, re.IGNORECASE):
+            if match_fs and m.start() >= match_fs.start() and m.end() <= match_fs.end():
+                continue
+            if match_fc and m.start() >= match_fc.start() and m.end() <= match_fc.end():
+                continue
+            hz_values.append(parse_value(m.group(1), m.group(2)))
 
-        if len(hz_matches) > 0:
-            # If we found exactly one Hz value and we DON'T have a sample rate yet,
-            # assume it's the sample rate based on user request.
-            if len(hz_matches) == 1 and fs is None:
-                fs = parse_value(hz_matches[0].group(1), hz_matches[0].group(2))
-            else:
-                # If we have fs already, take the first one that doesn't overlap with our fs match.
-                taken_hz = False
-                for m in hz_matches:
-                    val = parse_value(m.group(1), m.group(2))
-                    if fs is not None and val == fs and (match_fs and m.start() >= match_fs.start() and m.end() <= match_fs.end()):
-                        continue
-                    if not taken_hz:
-                        fc = val
-                        taken_hz = True
+        if hz_values:
+            if fs is None and fc is None:
+                if len(hz_values) == 1:
+                    # Single standalone Hz value -> sample rate if positive, else fc
+                    if hz_values[0] > 0:
+                        fs = hz_values[0]
+                    else:
+                        fc = hz_values[0]
+                else:
+                    # Multiple standalone Hz values (e.g. capture_2.4GHz_10MHz.cf32):
+                    # assign the larger/non-positive frequency to fc and smaller positive to fs.
+                    v1, v2 = hz_values[0], hz_values[1]
+                    if v1 <= 0:
+                        fc = v1
+                        fs = v2 if v2 > 0 else None
+                    elif v2 <= 0:
+                        fc = v2
+                        fs = v1
+                    elif v1 >= v2:
+                        fc, fs = v1, v2
+                    else:
+                        fs, fc = v1, v2
+            elif fs is None:
+                for val in hz_values:
+                    if val > 0:
+                        fs = val
+                        break
+            elif fc is None:
+                fc = hz_values[0]
 
     return {'fs': fs, 'fc': fc}
 
