@@ -625,7 +625,7 @@ class ViewControllerMixin:
                 else:
                     self.spectrogram_view.plot_item.setXRange(v_min, v_max, padding=0)
 
-    def clear_all_markers(self):
+    def clear_all_markers(self, _reprocess=True):
         # Clear time / freq markers (regular and endless)
         all_markers = self.markers_time + self.markers_freq + self.markers_time_endless + self.markers_freq_endless
         for m in all_markers:
@@ -662,7 +662,7 @@ class ViewControllerMixin:
         self.update_grid('FREQ', force=True)
         
         # Refresh processing if filter was removed
-        if self._has_data():
+        if _reprocess and self._has_data():
             self.start_processing()
 
     def toggle_grid(self, axis, enabled):
@@ -1074,9 +1074,15 @@ class ViewControllerMixin:
         if hasattr(self, 'save_overlay_sidecar'):
             self.save_overlay_sidecar()
 
-        # Clear previous user overlays
+        # Stop any active render workers and running plugins before replacing data source
+        if hasattr(self, '_stop_all_workers'):
+            self._stop_all_workers()
+        if hasattr(self, 'stop_plugin_threads'):
+            self.stop_plugin_threads()
+
+        # Clear ALL overlays (both user and plugin overlays, releasing cached o.iq)
         if hasattr(self, 'clear_overlays'):
-            self.clear_overlays(source='user')
+            self.clear_overlays(source=None)
 
         # Apply loaded parameters to state
         self.data_source = new_data_source
@@ -1087,8 +1093,12 @@ class ViewControllerMixin:
         self.data_type = new_data_type
         self.current_type_str = new_type_str
 
-        # Reset normalization factor to 0.0 by default for new files
+        # Reset normalization factor, caches, and zoom histories for the new file
         self.norm_db = 0.0
+        self.full_spectrogram_cache = None
+        self._full_spec_t_range = None
+        self.zoom_history = []
+        self.multirow_zoom_history = []
 
         # Update sidebar parameters
         if hasattr(self, 'sidebar'):
@@ -1109,10 +1119,7 @@ class ViewControllerMixin:
         # Force spectrogram auto_range and scaling to reset
         self.is_first_load = True
 
-        # Clear all markers using refactored method
-        self.clear_all_markers()
-
-        # Reset multi-row state for the new file
+        # Reset multi-row state before clearing markers and reprocessing
         self._multirow_num_rows        = 1
         self._multirow_start_sample    = 0
         self._multirow_samples_per_row = 0
@@ -1121,6 +1128,9 @@ class ViewControllerMixin:
             self.sidebar.num_rows_edit.setText('1')
         if hasattr(self, 'spectrogram_stack'):
             self.spectrogram_stack.setCurrentIndex(0)
+
+        # Clear all markers without spawning a premature duplicate worker
+        self.clear_all_markers(_reprocess=False)
 
         # Update sidebar file info
         self.update_sidebar_file_info(self.data_source or self.file_path, new_type_str)
