@@ -30,6 +30,7 @@
 - **Descending FFT Size Dropdown Ordering**: Reversed the FFT Size dropdown lists in both the main sidebar (`SidePanel`) and Settings dialog (`SettingsDialog`) to order from largest to smallest (`65536` down to `32`), so scrolling up over the dropdown increases FFT size and scrolling down decreases it.
 
 ### Fixed
+- **LoRa Demodulator Noise/Non-LoRa Rejection Gate (`iqview/plugins/builtin/lora_demodulator.py`)**: Added dechirped preamble and SFD spectral peak-to-noise-ratio validation in `_demodulate_lora_iq()` so pure AWGN, CW tones, FSK, and QPSK bursts are cleanly rejected instead of fabricating bogus LoRa symbols.
 - **GNSS Non-Coherent Block Stride Alignment (`iqview/plugins/builtin/gnss_detector.py`)**: Indexed each 1 ms PCPS integration block at `int(round(b * 1e-3 * fs_channel))` instead of `b * samples_per_ms`, eliminating multi-chip correlation smearing on non-integer-kHz sample rates.
 - **GNSS Non-Integer-kHz Sample-Count Rounding (`iqview/plugins/builtin/gnss_detector.py`)**: Clamped `usable_blocks` in `pcps_search_channel()` and padded `extract_and_ddc()` slice rounding so non-integer-kHz sample rates (e.g. `16.367667 MHz` GPS L5) no longer fail acquisition across all PRNs.
 - **GPS L5 I5 Spreading Code Generation (`iqview/plugins/builtin/gnss_detector.py`)**: Wrapped the `XB` LFSR sequence modulo its natural 8191-chip period instead of 10230 chips in `generate_gps_l5i()`, matching IS-GPS-705 chip-for-chip across all 32 PRNs.

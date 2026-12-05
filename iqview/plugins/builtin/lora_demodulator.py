@@ -548,6 +548,34 @@ def _demodulate_lora_iq(
     k_bin = int(np.argmax(np.abs(fft_pre) + np.abs(fft_prev)))
     k_cfo = k_bin if k_bin < N // 2 else k_bin - N
 
+    # Validate that both the preamble and SFD exhibit genuine dechirped spectral peaks
+    # (rejects AWGN noise, CW tones, FSK, and non-LoRa bursts).
+    sfd_ref = np.conj(sfd_chirp)
+    sfd1_seg = iq_proc[sfd_start : sfd_start + N]
+    sfd2_seg = iq_proc[sfd_start + N : sfd_start + 2 * N]
+    fft_sfd1 = np.fft.fft(sfd1_seg * sfd_ref)
+    fft_sfd2 = np.fft.fft(sfd2_seg * sfd_ref)
+
+    pre_spec = (np.abs(fft_pre) ** 2 + np.abs(fft_prev) ** 2).astype(np.float64)
+    sfd_spec = (np.abs(fft_sfd1) ** 2 + np.abs(fft_sfd2) ** 2).astype(np.float64)
+
+    def _peak_to_noise_ratio(spec: np.ndarray) -> float:
+        n_bins = len(spec)
+        if n_bins < 8:
+            return 0.0
+        pk = int(np.argmax(spec))
+        # Combine peak with strongest immediate neighbor to absorb ±0.5-bin CFO scalloping
+        pk_energy = float(spec[pk] + max(spec[(pk - 1) % n_bins], spec[(pk + 1) % n_bins]))
+        mask = np.ones(n_bins, dtype=bool)
+        for off in (-2, -1, 0, 1, 2):
+            mask[(pk + off) % n_bins] = False
+        noise_mean = float(np.mean(spec[mask])) if np.any(mask) else float(np.mean(spec))
+        return pk_energy / max(noise_mean, 1e-30)
+
+    papr_thresh = max(6.5, 1.5 * float(np.log(N)) + 3.5)
+    if _peak_to_noise_ratio(pre_spec) < papr_thresh or _peak_to_noise_ratio(sfd_spec) < papr_thresh:
+        return None
+
     if sfd_start >= 4 * N:
         dot = fft_pre[k_bin] * np.conj(fft_prev[k_bin])
         cfo_frac = float(np.angle(dot) / (2.0 * np.pi * (N / bw)))
