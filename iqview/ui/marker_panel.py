@@ -1181,12 +1181,17 @@ class MarkerPanel(QFrame):
             row_data['edit_pos'].setText(f"{val:.{prec}f}")
             row_data['edit_pos'].blockSignals(False)
             
-            # Update sub-unit
+            # Update sub-unit (guard against rate <= 0 or fft_size <= 0)
+            rate = float(getattr(self.parent_window, 'rate', 0.0) or 0.0)
+            fft_size = int(getattr(self.parent_window, 'fft_size', 0) or 0)
             if is_freq:
-                rbw = self.parent_window.rate / self.parent_window.fft_size
-                sub_val = int(round((val - (self.parent_window.fc - self.parent_window.rate/2)) / rbw)) + 1
+                rbw = (rate / fft_size) if (rate > 0 and fft_size > 0) else 0.0
+                if rbw > 0:
+                    sub_val = int(round((val - (self.parent_window.fc - rate / 2.0)) / rbw)) + 1
+                else:
+                    sub_val = 1
             else:
-                sub_val = int(round(val * self.parent_window.rate)) + 1
+                sub_val = int(round(val * rate)) + 1 if rate > 0 else 1
             
             row_data['edit_sub'].blockSignals(True)
             row_data['edit_sub'].setObjectName(f"em_{i}_bin" if is_freq else f"em_{i}_sam")
