@@ -716,7 +716,7 @@ class ViewControllerMixin:
                 else:
                     self.spectrogram_view.plot_item.setXRange(v_min, v_max, padding=0)
 
-    def clear_all_markers(self, _reprocess=True):
+    def clear_all_markers(self, _checked=False, *, _reprocess=True):
         # Clear time / freq markers (regular and endless)
         all_markers = self.markers_time + self.markers_freq + self.markers_time_endless + self.markers_freq_endless
         for m in all_markers:
@@ -727,33 +727,59 @@ class ViewControllerMixin:
         self.markers_time_endless.clear()
         self.markers_freq_endless.clear()
 
+        # Disable shadow grids when clearing all markers
+        self.grid_time_enabled = False
+        self.grid_freq_enabled = False
+
+        # Clear all marker locks across TIME, FREQ, and FILTER modes
+        if hasattr(self.marker_panel, '_clear_marker_locks'):
+            for lock_mode in ('TIME', 'FREQ', 'FILTER'):
+                self.marker_panel._clear_marker_locks(lock_mode)
+
         # Clear user overlays (includes endless markers that were backed by overlays)
         if hasattr(self, 'clear_overlays'):
             self.clear_overlays(source='user')
         
-        # Reset filter state
-        if self.filter_region:
-            self.filter_region.hide()
-        if hasattr(self, 'filter_line') and self.filter_line:
-            self.filter_line.hide()
-            
+        # Remove filter graphics items completely so stale-orientation items are not kept alive
+        if self.filter_region is not None:
+            try:
+                self.spectrogram_view.plot_item.removeItem(self.filter_region)
+            except Exception:
+                pass
+            self.filter_region = None
+        if getattr(self, 'filter_line', None) is not None:
+            try:
+                self.spectrogram_view.plot_item.removeItem(self.filter_line)
+            except Exception:
+                pass
+            self.filter_line = None
+
+        was_filtered = bool(getattr(self, 'filter_mode', None))
         self.filter_mode    = None
         self.filter_placed  = False
         self.filter_placing = False
         self.filter_bounds  = []
         self.filter_marker_order = []
         if hasattr(self.marker_panel, 'cb_bpf'):
+            self.marker_panel.cb_bpf.blockSignals(True)
+            self.marker_panel.cb_bsf.blockSignals(True)
             self.marker_panel.cb_bpf.setChecked(False)
             self.marker_panel.cb_bsf.setChecked(False)
+            self.marker_panel.cb_bpf.blockSignals(False)
+            self.marker_panel.cb_bsf.blockSignals(False)
+            self.marker_panel.cb_bpf.setEnabled(False)
+            self.marker_panel.cb_bsf.setEnabled(False)
 
-        # Update displays
+        # Update displays & Multi-Row markers
         self.marker_panel.update_headers(self.interaction_mode)
         self.update_marker_info()
         self.update_grid('TIME', force=True)
         self.update_grid('FREQ', force=True)
+        if hasattr(self, 'sync_multi_row_markers'):
+            self.sync_multi_row_markers()
         
-        # Refresh processing if filter was removed
-        if _reprocess and self._has_data():
+        # Refresh processing only if an active filter was removed
+        if _reprocess and was_filtered and self._has_data():
             self.start_processing()
 
     def toggle_grid(self, axis, enabled):
