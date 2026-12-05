@@ -682,23 +682,23 @@ class MarkerManagerMixin:
         if is_endless:
             markers = self.markers_time_endless if is_time else self.markers_freq_endless
             self.marker_panel.update_endless_list(markers, display_mode)
-            if self.interaction_mode not in ['ZOOM', 'MOVE']: return
-
+            if self.interaction_mode not in ['ZOOM', 'MOVE']:
+                self.sync_multi_row_markers()
+                return
 
         if is_filter:
-            if not getattr(self, 'filter_placed', False) and not getattr(self, 'filter_placing', False):
-                # Clear all widgets and return
-                for widgets in self.marker_panel.widgets:
-                    widgets['sec'].clear()
-                    widgets['sam'].clear()
-                self.marker_panel.delta_sec.clear()
-                self.marker_panel.delta_sam.clear()
-                self.marker_panel.center_sec.clear()
-                self.marker_panel.center_sam.clear()
-                return
-            if not self.filter_region: return
-            f1, f2 = self.filter_region.getRegion()
-            active_values = sorted([f1, f2])
+            fb = getattr(self, 'filter_bounds', []) or []
+            if len(fb) == 2:
+                active_values = sorted(fb)
+            elif getattr(self, 'filter_region', None) and self.filter_region.isVisible():
+                f1, f2 = self.filter_region.getRegion()
+                active_values = sorted([f1, f2])
+            elif len(fb) == 1:
+                active_values = [fb[0]]
+            elif getattr(self, 'filter_line', None) and self.filter_line.isVisible():
+                active_values = [self.filter_line.value()]
+            else:
+                active_values = []
         else:
             active_markers = self.markers_freq if is_freq else self.markers_time
             get_pos = lambda m: m.value()
@@ -714,8 +714,6 @@ class MarkerManagerMixin:
         self.marker_panel.center_sec.clear()
         self.marker_panel.center_sam.clear()
         self.marker_panel.center_inv.clear()
-
-        if not active_values: return
 
         for i, val in enumerate(active_values):
             if i >= 2: break
@@ -1159,8 +1157,8 @@ class MarkerManagerMixin:
                 self.spectrogram_view.is_waterfall,
                 self.settings_mgr.get("ui/theme", "Dark").lower(),
                 self.settings_mgr,
-                grid_time=self.grid_lines_time if getattr(self, 'grid_time_enabled', False) else [],
-                grid_freq=self.grid_lines_freq if getattr(self, 'grid_freq_enabled', False) else [],
+                grid_time=getattr(self, 'grid_lines_time', []) if getattr(self, 'grid_time_enabled', False) else [],
+                grid_freq=getattr(self, 'grid_lines_freq', []) if getattr(self, 'grid_freq_enabled', False) else [],
                 filter_bounds=active_filter_region_bounds,
                 filter_line_pos=filter_line_pos
             )
