@@ -1,8 +1,16 @@
 import os
+import re
 import sys
 import subprocess
 import shutil
 from typing import List
+
+_PYTHON_EXE_RE = re.compile(r"^pythonw?(?:\d+(?:\.\d+)*)?(?:\.exe)?$", re.IGNORECASE)
+
+
+def _is_python_interpreter(exe_path: str) -> bool:
+    """Return True if *exe_path* points to a Python interpreter binary (including versioned names like python3.12)."""
+    return bool(_PYTHON_EXE_RE.match(os.path.basename(exe_path or "")))
 
 
 def _get_supported_extensions():
@@ -168,8 +176,7 @@ def get_executable_path() -> str:
 
 def get_open_command(exe_path: str) -> str:
     """Returns the shell command string to open a file with IQView."""
-    basename = os.path.basename(exe_path).lower()
-    if basename in ("pythonw.exe", "python.exe", "python3", "python"):
+    if _is_python_interpreter(exe_path):
         return f'"{exe_path}" -m iqview "%1"'
     return f'"{exe_path}" "%1"'
 
@@ -283,10 +290,19 @@ def _sync_script_and_path(exe_path: str):
             else:
                 try:
                     if not os.path.exists(target_link):
-                        os.symlink(exe_path, target_link)
-                        print(f"  [OK] Created symlink at {target_link}")
+                        if _is_python_interpreter(exe_path):
+                            # Never symlink a raw python interpreter as /usr/local/bin/iqview
+                            # (running `iqview` would launch a Python REPL). Write a wrapper script.
+                            wrapper = f'#!/bin/sh\nexec "{exe_path}" -m iqview "$@"\n'
+                            with open(target_link, "w", encoding="utf-8") as wf:
+                                wf.write(wrapper)
+                            os.chmod(target_link, 0o755)
+                            print(f"  [OK] Created launcher wrapper at {target_link}")
+                        else:
+                            os.symlink(exe_path, target_link)
+                            print(f"  [OK] Created symlink at {target_link}")
                 except Exception as e:
-                    print(f"  [!] Note: Could not create symlink at {target_link}: {e}")
+                    print(f"  [!] Note: Could not create launcher at {target_link}: {e}")
         else:
             exe_dir = os.path.dirname(os.path.abspath(exe_path))
             path_dirs = [os.path.normpath(p) for p in os.environ.get("PATH", "").split(":") if p]
@@ -305,8 +321,7 @@ def _create_shortcut(exe_path, icon_path):
     os.makedirs(start_menu_dir, exist_ok=True)
     shortcut_path = os.path.join(start_menu_dir, f"{APP_NAME}.lnk")
 
-    basename = os.path.basename(exe_path).lower()
-    if basename in ("pythonw.exe", "python.exe"):
+    if _is_python_interpreter(exe_path):
         args = "-m iqview"
     else:
         args = ""
@@ -480,8 +495,7 @@ def _install_linux_desktop(exe_path, icon_path):
     os.makedirs(desktop_dir, exist_ok=True)
     desktop_file = os.path.join(desktop_dir, f"{APP_NAME.lower()}.desktop")
 
-    basename = os.path.basename(exe_path).lower()
-    if basename in ("python3", "python"):
+    if _is_python_interpreter(exe_path):
         exec_cmd = f'"{exe_path}" -m iqview %f'
     else:
         exec_cmd = f'"{exe_path}" %f'
