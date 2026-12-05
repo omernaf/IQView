@@ -467,8 +467,11 @@ class CustomViewBox(pg.ViewBox):
             return
             
         if ev.button() == Qt.MouseButton.LeftButton:
-            s = self.ui_controller.settings_mgr
-            zoom_key = s.get('keybinds/zoom_mode', 'Ctrl')
+            s = getattr(self.ui_controller, 'settings_mgr', None)
+            if s is None:
+                pw = getattr(self.ui_controller, 'parent_window', None)
+                s = getattr(pw, 'settings_mgr', None) if pw is not None else None
+            zoom_key = s.get('keybinds/zoom_mode', 'Ctrl') if s is not None else 'Ctrl'
             is_zoom_mod = (zoom_key in ("Ctrl", "Control") and bool(ev.modifiers() & Qt.KeyboardModifier.ControlModifier))
             
             if ev.isStart():
@@ -538,10 +541,10 @@ class CustomViewBox(pg.ViewBox):
                         ndy = (dy / y_span) if y_span > 1e-18 else 0.0
                         
                         path = pg.QtGui.QPainterPath()
-                        theme = str(s.get("ui/theme", "Dark")).lower()
+                        theme = str(s.get("ui/theme", "Dark") if s is not None else "Dark").lower()
                         default_box_color = "#000000" if theme == "light" else "#ffffff"
-                        box_color = s.get(f"ui/{theme}/zoom_box_color", default_box_color) or default_box_color
-                        box_style_name = s.get(f"ui/{theme}/zoom_box_style", "DashLine") or "DashLine"
+                        box_color = (s.get(f"ui/{theme}/zoom_box_color", default_box_color) if s is not None else None) or default_box_color
+                        box_style_name = (s.get(f"ui/{theme}/zoom_box_style", "DashLine") if s is not None else None) or "DashLine"
                         
                         style_map = {
                             "SolidLine": Qt.PenStyle.SolidLine,
@@ -599,9 +602,12 @@ class CustomViewBox(pg.ViewBox):
                 if ev.isStart():
                     self._overlay_drag_start = self.mapSceneToView(ev.buttonDownScenePos())
                     self._overlay_preview = pg.QtWidgets.QGraphicsPathItem()
-                    bc = self.ui_controller.settings_mgr.get(
-                        f"ui/{self.ui_controller.settings_mgr.get('ui/theme','Dark').lower()}/time_marker_color",
-                        '#008800')
+                    if s is not None:
+                        bc = s.get(
+                            f"ui/{str(s.get('ui/theme', 'Dark')).lower()}/time_marker_color",
+                            '#008800')
+                    else:
+                        bc = '#008800'
                     self._overlay_preview.setPen(pg.mkPen(bc, width=2, style=Qt.PenStyle.DashLine))
                     c = QtGui.QColor(bc); c.setAlpha(30)
                     self._overlay_preview.setBrush(QtGui.QBrush(c))
