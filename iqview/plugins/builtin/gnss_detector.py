@@ -395,16 +395,17 @@ def generate_gps_l5i(prn: int) -> np.ndarray:
     xa = [1] * 13
     xb = [1] * 13
     xa_seq = np.empty(10230, dtype=np.int8)
-    xb_seq = np.empty(10230, dtype=np.int8)
+    xb_period = np.empty(8191, dtype=np.int8)
     xa_reset = [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1]
     for i in range(10230):
         xa_seq[i] = xa[12]
-        xb_seq[i] = xb[12]
         xa = _l5_shift(xa, (12, 11, 9, 8), xa_reset)
+    for i in range(8191):
+        xb_period[i] = xb[12]
         xb = _l5_shift(xb, (12, 11, 7, 6, 5, 3, 2, 0))
 
     advance = GPS_L5I_XB_ADVANCE[prn - 1]
-    shifted = np.concatenate((xb_seq[advance:], xb_seq[:advance]))
+    shifted = xb_period[(advance + np.arange(10230, dtype=np.int64)) % 8191]
     bits = np.bitwise_xor(xa_seq, shifted)
     return (1.0 - 2.0 * bits).astype(np.float32)
 
