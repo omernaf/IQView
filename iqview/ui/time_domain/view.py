@@ -164,7 +164,7 @@ class TimeDomainView(Base1DPlotView):
         self.stats_marker_order = []
         self.stats_line = None
         
-        self.stats_region = pg.LinearRegionItem(orientation='vertical')
+        self.stats_region = pg.LinearRegionItem(orientation='vertical', movable=False)
         self.stats_region.setZValue(9) # Below markers but above plot
         self.stats_region.hide() # Hidden by default
         self.plot_item.addItem(self.stats_region)
