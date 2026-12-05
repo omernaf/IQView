@@ -351,9 +351,21 @@ class ViewportAwareReader(QThread):
         num_items = file_size // item_size
         total_samples = num_items // read_multiplier
 
-        # Clamp requested range to file bounds
-        self.s_start = max(0, int(round(t_start * sample_rate)))
-        self.s_end   = min(total_samples, int(round(t_end   * sample_rate)))
+        # Clamp requested range to file bounds, then pad by ±window_size//2 so that
+        # FFT window centers (located at s_start + window_size/2) span the entire
+        # requested viewport even when zoomed tighter than window_size samples.
+        req_s_start = max(0, int(round(t_start * sample_rate)))
+        req_s_end   = min(total_samples, int(round(t_end   * sample_rate)))
+
+        if req_s_end <= req_s_start:
+            self.s_start = req_s_start
+            self.s_end = req_s_end
+            self.num_rows = 0
+            return
+
+        half_win = self.window_size // 2
+        self.s_start = max(0, req_s_start - half_win)
+        self.s_end   = min(total_samples, req_s_end + half_win)
 
         view_samples = self.s_end - self.s_start
         if view_samples <= 0:
@@ -373,15 +385,17 @@ class ViewportAwareReader(QThread):
             req_step = 1
         else:
             req_step = max(1, int(self.window_size * (1.0 - overlap_percent / 100.0)))
-        avail = max(0, view_samples - self.window_size)
+        avail_view = max(0, view_samples - self.window_size)
+        avail_file = max(0, total_samples - self.s_start - self.window_size)
         if target_rows > 1:
-            natural_step = avail // target_rows + 1
+            natural_step = avail_view // target_rows + 1
         else:
-            natural_step = max(1, avail)
+            natural_step = max(1, avail_view)
         self.step_size = max(req_step, natural_step)
 
-        max_possible_rows = max(1, avail // self.step_size + 1)
-        self.num_rows = min(max_possible_rows, target_rows)
+        desired_rows = (avail_view + self.step_size - 1) // self.step_size + 1 if avail_view > 0 else 1
+        max_file_rows = avail_file // self.step_size + 1
+        self.num_rows = min(desired_rows, max_file_rows, target_rows)
 
         # Precompute frequency-domain BPF response
         self.freq_mask = None
