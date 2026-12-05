@@ -117,7 +117,11 @@ class MarkerManagerMixin:
                 best_idx = -1
                 min_dist = hit_threshold
 
+                lock_m1 = (len(self.filter_bounds) == 2 and self.marker_panel.btn_lock_m1.isChecked())
+                lock_m2 = (len(self.filter_bounds) == 2 and self.marker_panel.btn_lock_m2.isChecked())
                 for i, b_val in enumerate(self.filter_bounds):
+                    if (lock_m1 and i == 0) or (lock_m2 and i == 1):
+                        continue
                     if waterfall:
                         p_scene = vb.mapViewToScene(pg.Point(b_val, 0))
                         dist = abs(scene_pos.x() - p_scene.x())
@@ -130,11 +134,17 @@ class MarkerManagerMixin:
                 
                 if best_idx != -1:
                     old_v = self.filter_bounds[best_idx]
+                    crossed = False
+                    if len(self.filter_bounds) == 2 and (lock_m1 or lock_m2):
+                        other_v = self.filter_bounds[1 - best_idx]
+                        crossed = (lock_m1 and best_idx == 1 and val < other_v) or (lock_m2 and best_idx == 0 and val > other_v)
                     self.filter_bounds[best_idx] = val
                     if old_v in self.filter_marker_order:
                         oidx = self.filter_marker_order.index(old_v)
                         self.filter_marker_order[oidx] = val
                     self.filter_bounds.sort()
+                    if crossed:
+                        self.marker_panel.flip_m_lock()
                     try:
                         self.active_drag_filter_bound_idx = self.filter_bounds.index(val)
                     except ValueError:
@@ -147,15 +157,25 @@ class MarkerManagerMixin:
                     self.update_marker_info()
                     return
 
-            # 2. No hit - Place new bound or replace oldest in PLACEMENT ORDER
-            if len(self.filter_marker_order) >= 2:
-                oldest_v = self.filter_marker_order.pop(0)
-                if oldest_v in self.filter_bounds:
-                    self.filter_bounds.remove(oldest_v)
+            # 2. No hit - Place new bound or replace oldest in PLACEMENT ORDER (respecting M1/M2 locks)
+            lock_m1 = (len(self.filter_bounds) == 2 and self.marker_panel.btn_lock_m1.isChecked())
+            lock_m2 = (len(self.filter_bounds) == 2 and self.marker_panel.btn_lock_m2.isChecked())
+            if lock_m1 or lock_m2:
+                locked_v = self.filter_bounds[0] if lock_m1 else self.filter_bounds[1]
+                crossed = (lock_m1 and val < locked_v) or (lock_m2 and val > locked_v)
+                self.filter_bounds = sorted([locked_v, val])
+                self.filter_marker_order = [locked_v, val]
+                if crossed:
+                    self.marker_panel.flip_m_lock()
+            else:
+                if len(self.filter_marker_order) >= 2:
+                    oldest_v = self.filter_marker_order.pop(0)
+                    if oldest_v in self.filter_bounds:
+                        self.filter_bounds.remove(oldest_v)
 
-            self.filter_marker_order.append(val)
-            self.filter_bounds.append(val)
-            self.filter_bounds.sort()
+                self.filter_marker_order.append(val)
+                self.filter_bounds.append(val)
+                self.filter_bounds.sort()
             self.active_drag_filter_bound_idx = self.filter_bounds.index(val)
             
             if len(self.filter_bounds) == 1:
@@ -447,8 +467,15 @@ class MarkerManagerMixin:
                     self.filter_bounds = [new_b0, new_b1]
                     self.active_drag_filter_bound_idx = 0 if new_v < center else 1
                 else:
+                    lock_m1 = self.marker_panel.btn_lock_m1.isChecked()
+                    lock_m2 = self.marker_panel.btn_lock_m2.isChecked()
+                    if (lock_m1 and idx == 0) or (lock_m2 and idx == 1):
+                        return
+                    crossed = (lock_m1 and idx == 1 and new_v < b0) or (lock_m2 and idx == 0 and new_v > b1)
                     self.filter_bounds[idx] = new_v
                     self.filter_bounds.sort()
+                    if crossed:
+                        self.marker_panel.flip_m_lock()
                     try:
                         self.active_drag_filter_bound_idx = self.filter_bounds.index(new_v)
                     except ValueError:
@@ -826,8 +853,15 @@ class MarkerManagerMixin:
                     self.update_marker_info()
                 return
 
+            lock_m1 = self.marker_panel.btn_lock_m1.isChecked()
+            lock_m2 = self.marker_panel.btn_lock_m2.isChecked()
+
             if name.startswith('m') and len(active_values) > int(name[1]):
                 idx, unit = int(name[1]), name[3:]
+                # Respect M1/M2 locks on direct marker text edits
+                if (idx == 0 and lock_m1) or (idx == 1 and lock_m2):
+                    self.update_marker_info()
+                    return
                 if is_freq or is_filter:
                     bin_val = max(1, min(val, self.fft_size))
                     new_p = np.clip(f_min + (bin_val - 1) * rbw if unit == 'sam' else val, f_min, f_max)
@@ -857,9 +891,17 @@ class MarkerManagerMixin:
                                 new_region[idx] = new_p
                                 new_region[other_idx] = other_new
                     else:
+                        crossed = len(new_region) == 2 and (
+                            (lock_m1 and idx == 1 and new_p < new_region[0]) or
+                            (lock_m2 and idx == 0 and new_p > new_region[1])
+                        )
                         new_region[idx] = new_p
+                        if crossed:
+                            self.marker_panel.flip_m_lock()
                         
-                    self.filter_region.setRegion(new_region)
+                    self.filter_bounds = sorted(new_region)
+                    self.filter_marker_order = list(self.filter_bounds)
+                    self.filter_region.setRegion(self.filter_bounds)
                 elif len(active_values) == 2:
                     sorted_markers = sorted(active_markers, key=get_pos)
                     other_idx = 1 - idx
@@ -877,7 +919,14 @@ class MarkerManagerMixin:
                         if curr_min <= other_new <= curr_max:
                             sorted_markers[idx].setPos(new_p)
                             sorted_markers[other_idx].setPos(other_new)
-                    else: sorted_markers[idx].setPos(new_p)
+                    else:
+                        crossed = (
+                            (lock_m1 and idx == 1 and new_p < active_values[0]) or
+                            (lock_m2 and idx == 0 and new_p > active_values[1])
+                        )
+                        sorted_markers[idx].setPos(new_p)
+                        if crossed:
+                            self.marker_panel.flip_m_lock()
                 else: 
                     sorted_markers = sorted(active_markers, key=get_pos)
                     sorted_markers[idx].setPos(new_p)
@@ -888,9 +937,19 @@ class MarkerManagerMixin:
                 if 'delta' in name:
                     if is_freq or is_filter: new_dt_coords = np.clip((val - 1) * rbw if 'sam' in name else val, 0, self.rate)
                     else: new_dt_coords = np.clip((val - 1) / self.rate if 'sam' in name else val, 0, self.time_duration)
-                    m1_new, m2_new = ct_coords - new_dt_coords/2, ct_coords + new_dt_coords/2
+                    if lock_m1:
+                        m1_new = p1
+                        m2_new = float(np.clip(p1 + new_dt_coords, curr_min, curr_max))
+                    elif lock_m2:
+                        m2_new = p2
+                        m1_new = float(np.clip(p2 - new_dt_coords, curr_min, curr_max))
+                    else:
+                        m1_new, m2_new = ct_coords - new_dt_coords/2, ct_coords + new_dt_coords/2
                     if curr_min <= m1_new and m2_new <= curr_max:
-                        if is_filter: self.filter_region.setRegion([m1_new, m2_new])
+                        if is_filter:
+                            self.filter_bounds = sorted([m1_new, m2_new])
+                            self.filter_marker_order = list(self.filter_bounds)
+                            self.filter_region.setRegion(self.filter_bounds)
                         else:
                             sorted_markers = sorted(active_markers, key=get_pos)
                             sorted_markers[0].setPos(m1_new)
@@ -898,13 +957,29 @@ class MarkerManagerMixin:
                 elif 'center' in name:
                     if is_freq or is_filter: new_ct_coords = np.clip((val - 1) * rbw + f_min if 'sam' in name else val, f_min, f_max)
                     else: new_ct_coords = np.clip((val - 1) / self.rate if 'sam' in name else val, 0.0, self.time_duration)
-                    m1_new, m2_new = new_ct_coords - dt_coords/2, new_ct_coords + dt_coords/2
-                    if curr_min <= m1_new and m2_new <= curr_max:
-                        if is_filter: self.filter_region.setRegion([m1_new, m2_new])
+                    crossed = False
+                    if lock_m1:
+                        m1_new = p1
+                        m2_new = float(np.clip(2 * new_ct_coords - p1, curr_min, curr_max))
+                        crossed = (m2_new < m1_new)
+                    elif lock_m2:
+                        m2_new = p2
+                        m1_new = float(np.clip(2 * new_ct_coords - p2, curr_min, curr_max))
+                        crossed = (m1_new > m2_new)
+                    else:
+                        m1_new, m2_new = new_ct_coords - dt_coords/2, new_ct_coords + dt_coords/2
+                    lo_v, hi_v = min(m1_new, m2_new), max(m1_new, m2_new)
+                    if curr_min <= lo_v and hi_v <= curr_max:
+                        if is_filter:
+                            self.filter_bounds = [lo_v, hi_v]
+                            self.filter_marker_order = list(self.filter_bounds)
+                            self.filter_region.setRegion(self.filter_bounds)
                         else:
                             sorted_markers = sorted(active_markers, key=get_pos)
                             sorted_markers[0].setPos(m1_new)
                             sorted_markers[1].setPos(m2_new)
+                        if crossed:
+                            self.marker_panel.flip_m_lock()
             self.update_marker_info()
             if is_filter: self.on_filter_region_finished()
         except ValueError: self.update_marker_info()
