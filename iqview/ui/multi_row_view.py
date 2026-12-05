@@ -774,11 +774,20 @@ class MultiRowSpectrogramView(QWidget):
         if not right_dragging and hasattr(self.parent_window, '_schedule_multirow_rerender'):
             self.parent_window._schedule_multirow_rerender()
 
-    def _update_sidebar_inputs(self, f_lo, f_hi, base_start_sample=None, base_spr=None):
+    def _update_sidebar_inputs(self, f_lo=None, f_hi=None, base_start_sample=None, base_spr=None):
         """Update Freq Min, Freq Max, Start Sample, and Samples Per Row text fields in sidebar."""
         sb = getattr(self.parent_window, 'sidebar', None)
         if not sb:
             return
+
+        if f_lo is None or f_hi is None:
+            fc = getattr(self.parent_window, 'fc', 0.0)
+            rate = getattr(self.parent_window, 'rate', 1.0)
+            f_cur = getattr(self, '_current_freq_range', (fc - rate / 2.0, fc + rate / 2.0))
+            if f_lo is None:
+                f_lo = f_cur[0]
+            if f_hi is None:
+                f_hi = f_cur[1]
 
         if hasattr(sb, 'freq_min_edit') and hasattr(sb, 'freq_max_edit'):
             sb.freq_min_edit.set_hz(f_lo)
