@@ -622,18 +622,32 @@ class OverlayManagerMixin:
         try:
             with open(sidecar, 'r', encoding='utf-8') as f:
                 data = json.load(f)
-        except (OSError, json.JSONDecodeError) as exc:
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
             print(f"[IQView] Could not read overlay sidecar: {exc}")
             return
 
+        if not isinstance(data, dict):
+            print(f"[IQView] Ignoring malformed overlay sidecar (expected JSON object): {sidecar}")
+            return
+
+        entries = data.get("overlays")
+        if not isinstance(entries, list):
+            return
+
         # Only import 'user' overlays (mods add their own at runtime)
-        for d in data.get("overlays", []):
+        loaded_any = False
+        for d in entries:
+            if not isinstance(d, dict):
+                continue
             try:
                 o = Overlay.from_dict(d)
                 o.source = 'user'
-                self.add_overlay(o)
+                self.add_overlay(o, _refresh_ui=False)
+                loaded_any = True
             except Exception as exc:
                 print(f"[IQView] Skipping malformed overlay entry: {exc}")
+        if loaded_any:
+            self.refresh_overlays_ui()
 
     def export_overlays(self) -> None:
         from PyQt6.QtWidgets import QFileDialog, QMessageBox
@@ -728,8 +742,17 @@ class OverlayManagerMixin:
             QMessageBox.critical(self, "Import Failed", f"Failed to read overlay file:\n{exc}")
             return
 
+        if not isinstance(data, dict) or not isinstance(data.get("overlays"), list):
+            QMessageBox.critical(
+                self, "Import Failed",
+                "Overlay file has an invalid format (expected a JSON object containing an 'overlays' list)."
+            )
+            return
+
         imported_count = 0
-        for d in data.get("overlays", []):
+        for d in data["overlays"]:
+            if not isinstance(d, dict):
+                continue
             try:
                 import uuid
                 o = Overlay.from_dict(d)
