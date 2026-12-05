@@ -845,6 +845,10 @@ class OverlayManagerMixin:
                 if abs(f - o.f_start) <= f_tol:
                     matched = True
                     area = 0.0
+            elif o.shape == OverlayShape.DOT:
+                if abs(t - o.t_start) <= t_tol and abs(f - o.f_start) <= f_tol:
+                    matched = True
+                    area = 0.0
 
             if matched:
                 hits.append((-int(getattr(o, 'z_order', 8)), area, o))

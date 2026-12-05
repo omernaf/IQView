@@ -34,6 +34,7 @@ class OverlayShape(Enum):
     HLINE    = "HLINE"   # horizontal infinite line (frequency axis)
     X_REGION = "X_REGION"  # vertical band: full freq extent between two time bounds
     Y_REGION = "Y_REGION"  # horizontal band: full time extent between two freq bounds
+    DOT      = "DOT"       # single point/dot marker at (t, f)
 
 
 # Map from border_style string to Qt pen style
@@ -574,6 +575,11 @@ class Overlay:
             rx, ry = self.radii
             return QRectF(cx - rx, cy - ry, 2 * rx, 2 * ry)
 
+        if self.shape == OverlayShape.DOT:
+            pt = self.center or (self.points[0] if self.points else None)
+            if pt is not None:
+                return QRectF(float(pt[0]), float(pt[1]), 0.0, 0.0)
+
         # X_REGION / Y_REGION: bounding rect cannot be determined without the
         # current view extents, so return None (the manager handles rendering).
         return None
@@ -765,6 +771,14 @@ class OverlayItem(pg.GraphicsObject):
                 rx, ry = o.radii
                 if rx > 0 and ry > 0:
                     return ((logical_pos.x() - cx) / rx) ** 2 + ((logical_pos.y() - cy) / ry) ** 2 <= 1.0
+        if o.shape == OverlayShape.DOT:
+            pt = o.center or (o.points[0] if o.points else None)
+            if pt is not None:
+                vx, vy = self._to_view(pt[0], pt[1])
+                sx, sy = self._get_scale()
+                dx_px = (pos.x() - vx) * sx
+                dy_px = (pos.y() - vy) * sy
+                return (dx_px * dx_px + dy_px * dy_px) <= (HIT_PX * HIT_PX)
         return False
 
     # ------------------------------------------------------------------
@@ -974,6 +988,12 @@ class OverlayItem(pg.GraphicsObject):
         br = self.overlay.bounding_rect()
         if br is None:
             return QRectF()
+        if self.overlay.shape == OverlayShape.DOT:
+            vx, vy = self._to_view(br.x(), br.y())
+            sx, sy = self._get_scale()
+            r_px = max(6.0, float(self.overlay.border_width) + 4.0)
+            rx, ry = r_px / sx, r_px / sy
+            return QRectF(vx - rx, vy - ry, 2.0 * rx, 2.0 * ry)
         if getattr(self, 'waterfall', False):
             return QRectF(br.y(), br.x(), br.height(), br.width()).adjusted(-1e-15, -1e-15, 1e-15, 1e-15)
         return br.adjusted(-1e-15, -1e-15, 1e-15, 1e-15)
@@ -998,6 +1018,7 @@ class OverlayItem(pg.GraphicsObject):
             OverlayShape.RECT:    self._paint_rect,
             OverlayShape.POLYGON: self._paint_polygon,
             OverlayShape.ELLIPSE: self._paint_ellipse,
+            OverlayShape.DOT:     self._paint_dot,
         }.get(overlay.shape, lambda p: None)
         shape_painter(painter)
 
@@ -1062,6 +1083,16 @@ class OverlayItem(pg.GraphicsObject):
                 painter.drawEllipse(QPointF(cy, cx), ry, rx)
             else:
                 painter.drawEllipse(QPointF(cx, cy), rx, ry)
+
+    def _paint_dot(self, painter: QPainter) -> None:
+        o = self.overlay
+        pt = o.center or (o.points[0] if o.points else None)
+        if pt is None:
+            return
+        vx, vy = self._to_view(pt[0], pt[1])
+        sx, sy = self._get_scale()
+        r_px = max(5.0, float(o.border_width) + 3.0)
+        painter.drawEllipse(QPointF(vx, vy), r_px / sx, r_px / sy)
 
     # ------------------------------------------------------------------
     # Visibility
