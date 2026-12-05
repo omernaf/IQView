@@ -290,6 +290,20 @@ class PluginChain:
                 if raw_key in overrides:
                     spec["default"] = overrides[raw_key]
 
+                if isinstance(spec.get("preset_values"), dict):
+                    prefix = f"step{idx}."
+                    spec["preset_values"] = {
+                        choice: (
+                            {
+                                (tk if str(tk).startswith(prefix) else f"{prefix}{tk}"): tv
+                                for tk, tv in mapping.items()
+                            }
+                            if isinstance(mapping, dict)
+                            else mapping
+                        )
+                        for choice, mapping in spec["preset_values"].items()
+                    }
+
                 spec["step_index"] = idx
                 spec["step_name"] = step_name
                 spec["step_title"] = step_title
