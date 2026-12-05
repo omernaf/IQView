@@ -152,125 +152,6 @@ class MultiRowSpectrogramView(QWidget):
                 w.deleteLater()
 
     # ------------------------------------------------------------------
-    # Frequency axis synchronization & sidebar feedback
-    # ------------------------------------------------------------------
-
-    def _on_row_range_changed(self, source_idx):
-        """Sync frequency and time zoom across all rows when one row changes."""
-        if self._syncing:
-            return
-        if source_idx >= len(self.rows):
-            return
-
-        vb = self.rows[source_idx]['plot'].getViewBox()
-        xr, yr = vb.viewRange()
-
-        is_waterfall = self.parent_window.spectrogram_view.is_waterfall
-        freq_range = xr if is_waterfall else yr
-        time_range = yr if is_waterfall else xr
-
-        s_row = self.rows[source_idx]
-        v_start = s_row.get('t_vis_start', s_row['t_start'])
-        v_end   = s_row.get('t_vis_end', s_row['t_end'])
-        s_duration = max(v_end - v_start, 1e-9)
-
-        rel_start = (time_range[0] - v_start) / s_duration
-        rel_end   = (time_range[1] - v_start) / s_duration
-
-        rel_start = float(np.clip(rel_start, 0.0, 1.0))
-        rel_end   = float(np.clip(rel_end, rel_start + 1e-6, 1.0))
-
-        # Push state to zoom history before updating
-        if hasattr(self.parent_window, 'push_multirow_zoom_state'):
-            self.parent_window.push_multirow_zoom_state()
-
-        self._current_rel_time = (rel_start, rel_end)
-
-        self._syncing = True
-        try:
-            for i, row in enumerate(self.rows):
-                if i == source_idx:
-                    continue
-                r_v_start = row.get('t_vis_start', row['t_start'])
-                r_v_end   = row.get('t_vis_end', row['t_end'])
-                r_dur     = max(r_v_end - r_v_start, 1e-9)
-                new_t0    = r_v_start + rel_start * r_dur
-                new_t1    = r_v_start + rel_end * r_dur
-
-                vb_other = row['plot'].getViewBox()
-                vb_other.blockSignals(True)
-                try:
-                    if is_waterfall:
-                        row['plot'].setXRange(freq_range[0], freq_range[1], padding=0)
-                        row['plot'].setYRange(new_t0, new_t1, padding=0)
-                    else:
-                        row['plot'].setXRange(new_t0, new_t1, padding=0)
-                        row['plot'].setYRange(freq_range[0], freq_range[1], padding=0)
-                finally:
-                    vb_other.blockSignals(False)
-        finally:
-            self._syncing = False
-
-        # Update sidebar text inputs (frequency & time/sample ranges)
-        self._update_sidebar_inputs(freq_range[0], freq_range[1], rel_start, rel_end)
-
-        # Trigger resolution re-render for the zoomed time window
-        if hasattr(self.parent_window, '_schedule_multirow_rerender'):
-            self.parent_window._schedule_multirow_rerender()
-
-    def _update_sidebar_inputs(self, f_lo, f_hi, rel_start=0.0, rel_end=1.0):
-        """Update Freq Min, Freq Max, Start Sample, and Samples Per Row text fields in sidebar."""
-        sb = getattr(self.parent_window, 'sidebar', None)
-        if not sb:
-            return
-
-        if hasattr(sb, 'freq_min_edit') and hasattr(sb, 'freq_max_edit'):
-            sb.freq_min_edit.set_hz(f_lo)
-            sb.freq_max_edit.set_hz(f_hi)
-
-        if hasattr(sb, 'start_sample_edit') and hasattr(sb, 'samples_per_row_edit') and len(self.rows) > 0:
-            fs = max(getattr(self.parent_window, 'rate', 1.0), 1.0)
-            base_start = getattr(self.parent_window, '_multirow_start_sample', 0)
-            base_spr   = getattr(self.parent_window, '_multirow_samples_per_row', 0)
-
-            active_start_sample = base_start + int(round(rel_start * base_spr))
-            active_spr          = max(1, int(round((rel_end - rel_start) * base_spr)))
-
-            sb.start_sample_edit.blockSignals(True)
-            sb.samples_per_row_edit.blockSignals(True)
-            sb.start_sample_edit.setText(str(active_start_sample))
-            sb.samples_per_row_edit.setText(str(active_spr))
-            sb.start_sample_edit.blockSignals(False)
-            sb.samples_per_row_edit.blockSignals(False)
-
-    def set_freq_range(self, f_lo, f_hi):
-        """Programmatically zoom all rows to the given frequency range."""
-        fc   = getattr(self.parent_window, 'fc', 0.0)
-        rate = getattr(self.parent_window, 'rate', 1.0)
-        f_min_def = fc - rate / 2.0
-        f_max_def = fc + rate / 2.0
-
-        f_lo = float(np.clip(f_lo, f_min_def, f_max_def - 1.0))
-        f_hi = float(np.clip(f_hi, f_lo + 1.0, f_max_def))
-
-        is_waterfall = self.parent_window.spectrogram_view.is_waterfall
-        self._syncing = True
-        try:
-            for row in self.rows:
-                vb_other = row['plot'].getViewBox()
-                vb_other.blockSignals(True)
-                try:
-                    if is_waterfall:
-                        row['plot'].setXRange(f_lo, f_hi, padding=0)
-                    else:
-                        row['plot'].setYRange(f_lo, f_hi, padding=0)
-                finally:
-                    vb_other.blockSignals(False)
-        finally:
-            self._syncing = False
-        self._update_sidebar_inputs(f_lo, f_hi)
-
-    # ------------------------------------------------------------------
     # Zoom controls (delegated from view_controller)
     # ------------------------------------------------------------------
 
@@ -901,6 +782,10 @@ class MultiRowSpectrogramView(QWidget):
 
         self._current_freq_range = (f_lo, f_hi)
         self.update_all_row_axes()
+        sb = getattr(self.parent_window, 'sidebar', None)
+        if sb and hasattr(sb, 'freq_min_edit') and hasattr(sb, 'freq_max_edit'):
+            sb.freq_min_edit.set_hz(f_lo)
+            sb.freq_max_edit.set_hz(f_hi)
 
     def pan_view_view_units(self, dx, dy):
         """Pan all multi-row plot axes using view-unit deltas (seconds, Hz)."""
