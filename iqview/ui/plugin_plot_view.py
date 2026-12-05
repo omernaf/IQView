@@ -67,7 +67,8 @@ class PluginPlotMarkerPanel(Base1DMarkerPanel):
         if display_mode in ["TIME", "TIME_ENDLESS"]:
             s = getattr(self.controller, "settings_mgr", None)
             show_inv = s.get("ui/show_inv_time", False) if s else False
-            self.row_v1_label.setText("Samples")
+            is_freq = getattr(self.controller, "_active_primary_mode", "TIME") == "FREQ"
+            self.row_v1_label.setText("Bins" if is_freq else "Samples")
             self.row_v2_label.setText(self._x_row_label())
             self.row_v3_label.setText(self._inv_row_label())
             self.row_v1_label.show()
@@ -114,9 +115,10 @@ class PluginPlotMarkerPanel(Base1DMarkerPanel):
 
     def update_endless_list(self, markers, mode):
         is_primary = "TIME" in mode
+        is_freq = getattr(self.controller, "_active_primary_mode", "TIME") == "FREQ"
         x_unit = getattr(self.controller, "x_units_text", "s") or "x"
         unit_main = x_unit if is_primary else self.controller.y_label_text
-        unit_sub = "Sam" if is_primary else ""
+        unit_sub = ("Bin" if is_freq else "Sam") if is_primary else ""
         self.endless_widget.update_markers(
             markers=markers,
             mode=mode,
@@ -126,7 +128,7 @@ class PluginPlotMarkerPanel(Base1DMarkerPanel):
             pos_suffix="sec",
             sub_suffix="sam",
             prec=(9 if is_primary else 6),
-            sub_val_fn=lambda val: int(round(val * self.controller.rate)) + 1,
+            sub_val_fn=self.controller._x_to_index,
             on_header_created=self.refresh_theme,
         )
 
@@ -204,6 +206,7 @@ class PluginPlotView(Base1DPlotView):
         self.x_label_text = "Time"
         self.x_units_text = "s"
         self.y_label_text = "Amplitude"
+        self._active_primary_mode = "TIME"
         self.start_time = 0.0
         self.rate = 1.0
         self.time_axis = np.array([0.0, 1.0])
@@ -430,14 +433,16 @@ class PluginPlotView(Base1DPlotView):
                     "text": str(reg.get("text") or ""),
                 })
 
+        default_x_label = "Frequency" if primary_mode == "FREQ" else "Time"
+        default_x_units = "Hz" if primary_mode == "FREQ" else "s"
         return {
             "title": title,
             "traces": traces,
             "is_multi": isinstance(raw_y, dict) and len(traces) > 1,
             "x": x_arr,
             "fs": fs,
-            "x_label": str(spec.get("x_label", "Time")),
-            "x_units": str(spec.get("x_units", "s")),
+            "x_label": str(spec.get("x_label", default_x_label)),
+            "x_units": str(spec.get("x_units", default_x_units)),
             "y_label": str(spec.get("y_label", "Amplitude")),
             "primary_mode": primary_mode,
             "regions": norm_regions,
@@ -543,6 +548,7 @@ class PluginPlotView(Base1DPlotView):
         self.time_axis = spec["x"]
         self.start_time = float(self.time_axis[0])
         self.rate = float(spec["fs"])
+        self._active_primary_mode = str(spec.get("primary_mode", "TIME")).upper()
         self.x_label_text = spec["x_label"]
         self.x_units_text = spec["x_units"]
         self.y_label_text = spec["y_label"]
@@ -840,19 +846,69 @@ class PluginPlotView(Base1DPlotView):
             cursor = Qt.CursorShape.CrossCursor
         self.plot_widget.setCursor(cursor)
 
+    def _x_to_index(self, val: float) -> int:
+        """Convert an X-axis value to a 1-based sample/bin index without overflowing on FREQ/custom axes."""
+        x = self.time_axis
+        n = len(x)
+        if n == 0:
+            return 1
+        if (
+            getattr(self, "_active_primary_mode", "TIME") == "TIME"
+            and self.x_units_text in ("s", "sec", "seconds")
+            and self.rate > 0
+        ):
+            return int(round(float(val) * self.rate)) + 1
+        if n == 1:
+            return 1
+        span = float(x[-1] - x[0])
+        if abs(span) > 1e-15:
+            idx = int(round((float(val) - float(x[0])) / span * (n - 1))) + 1
+            return max(1, min(idx, n))
+        return int(np.clip(np.searchsorted(x, val), 0, n - 1)) + 1
+
+    def _sub_unit_to_primary_val(self, val: float) -> float:
+        if (
+            getattr(self, "_active_primary_mode", "TIME") == "TIME"
+            and self.x_units_text in ("s", "sec", "seconds")
+            and self.rate > 0
+        ):
+            return (val - 1.0) / self.rate
+        x = self.time_axis
+        n = len(x)
+        if n <= 1:
+            return float(x[0]) if n == 1 else 0.0
+        dx = float(x[-1] - x[0]) / (n - 1)
+        return float(x[0]) + (val - 1.0) * dx
+
+    def _sub_delta_to_primary_delta(self, val: float) -> float:
+        if (
+            getattr(self, "_active_primary_mode", "TIME") == "TIME"
+            and self.x_units_text in ("s", "sec", "seconds")
+            and self.rate > 0
+        ):
+            return (val - 1.0) / self.rate
+        x = self.time_axis
+        n = len(x)
+        if n <= 1:
+            return 0.0
+        dx = abs(float(x[-1] - x[0])) / (n - 1)
+        return max(0.0, (val - 1.0) * dx)
+
     def update_statistics(self):
         s = self.settings_mgr
         prec1 = int(s.get("ui/label_precision", 9)) if s else 9
+        is_freq_mode = getattr(self, "_active_primary_mode", "TIME") == "FREQ"
+        idx_lbl = "Bins" if is_freq_mode else "Samples"
         if not self.stats_region.isVisible():
             self.marker_panel.clear_stats_fields()
             if len(self.stats_bounds) == 1:
-                self.marker_panel.st_row_v1_lbl.setText("Samples")
+                self.marker_panel.st_row_v1_lbl.setText(idx_lbl)
                 self.marker_panel.st_row_v2_lbl.setText(self.marker_panel._x_row_label())
                 self.marker_panel.st_row_v3_lbl.setText(self.marker_panel._inv_row_label())
                 val = self.stats_bounds[0]
                 w = self.marker_panel.st_widgets[0]
                 w["v1"].blockSignals(True); w["v1"].setText(f"{val:.{prec1}f}"); w["v1"].blockSignals(False)
-                abs_s = int(round(val * self.rate)) + 1
+                abs_s = self._x_to_index(val)
                 w["v2"].blockSignals(True); w["v2"].setText(f"{abs_s}"); w["v2"].blockSignals(False)
                 inv_val = (1.0 / val) if abs(val) > 1e-12 else float("inf")
                 w["v3"].blockSignals(True); w["v3"].setText(f"{inv_val:.{prec1}f}" if inv_val != float("inf") else "∞"); w["v3"].blockSignals(False)
@@ -867,7 +923,7 @@ class PluginPlotView(Base1DPlotView):
             r_min,
             r_max,
             self.y_label_text,
-            is_freq_domain=False,
+            is_freq_domain=is_freq_mode,
         )
         if stats is None:
             return
@@ -875,14 +931,14 @@ class PluginPlotView(Base1DPlotView):
         b1, b2 = stats.b1, stats.b2
         t_max, t_min = stats.x_max, stats.x_min
 
-        self.marker_panel.st_row_v1_lbl.setText("Samples")
+        self.marker_panel.st_row_v1_lbl.setText(idx_lbl)
         self.marker_panel.st_row_v2_lbl.setText(self.marker_panel._x_row_label())
         self.marker_panel.st_row_v3_lbl.setText(self.marker_panel._inv_row_label())
 
         for i, val in enumerate([b1, b2]):
             w = self.marker_panel.st_widgets[i]
             w["v1"].blockSignals(True); w["v1"].setText(f"{val:.{prec1}f}"); w["v1"].blockSignals(False)
-            abs_s = int(round(val * self.rate)) + 1
+            abs_s = self._x_to_index(val)
             w["v2"].blockSignals(True); w["v2"].setText(f"{abs_s}"); w["v2"].blockSignals(False)
             inv_val = (1.0 / val) if abs(val) > 1e-12 else float("inf")
             w["v3"].blockSignals(True); w["v3"].setText(f"{inv_val:.{prec1}f}" if inv_val != float("inf") else "∞"); w["v3"].blockSignals(False)
@@ -892,9 +948,9 @@ class PluginPlotView(Base1DPlotView):
         self.marker_panel.st_delta_v1.blockSignals(True); self.marker_panel.st_delta_v1.setText(f"{dv:.{prec1}f}"); self.marker_panel.st_delta_v1.blockSignals(False)
         self.marker_panel.st_center_v1.blockSignals(True); self.marker_panel.st_center_v1.setText(f"{cv:.{prec1}f}"); self.marker_panel.st_center_v1.blockSignals(False)
 
-        s1, s2 = int(round(b1 * self.rate)) + 1, int(round(b2 * self.rate)) + 1
+        s1, s2 = self._x_to_index(b1), self._x_to_index(b2)
         self.marker_panel.st_delta_v2.blockSignals(True); self.marker_panel.st_delta_v2.setText(f"{abs(s2-s1)+1}"); self.marker_panel.st_delta_v2.blockSignals(False)
-        self.marker_panel.st_center_v2.blockSignals(True); self.marker_panel.st_center_v2.setText(f"{int(round(cv*self.rate))+1}"); self.marker_panel.st_center_v2.blockSignals(False)
+        self.marker_panel.st_center_v2.blockSignals(True); self.marker_panel.st_center_v2.setText(f"{self._x_to_index(cv)}"); self.marker_panel.st_center_v2.blockSignals(False)
 
         self.marker_panel.st_delta_v3.setText(f"{1.0/dv:.{prec1}f}" if dv > 1e-12 else "∞")
         self.marker_panel.st_center_v3.setText(f"{1.0/cv:.{prec1}f}" if abs(cv) > 1e-12 else "∞")
@@ -990,7 +1046,7 @@ class PluginPlotView(Base1DPlotView):
 
                 self.marker_panel.m_widgets[i]["v1"].setText(f"{m_val:.{prec1}f}")
                 if is_time:
-                    abs_s = int(round(m_val * self.rate)) + 1
+                    abs_s = self._x_to_index(m_val)
                     self.marker_panel.m_widgets[i]["v2"].setText(f"{abs_s}")
                     inv_val = (1.0 / m_val) if abs(m_val) > 1e-12 else float("inf")
                     self.marker_panel.m_widgets[i]["v3"].setText(
@@ -1010,7 +1066,7 @@ class PluginPlotView(Base1DPlotView):
             self.marker_panel.center_v1.blockSignals(False)
 
             if is_time:
-                s1, s2 = int(round(v1 * self.rate)) + 1, int(round(v2 * self.rate)) + 1
+                s1, s2 = self._x_to_index(v1), self._x_to_index(v2)
                 self.marker_panel.delta_v2.blockSignals(True)
                 self.marker_panel.delta_v3.blockSignals(True)
                 self.marker_panel.center_v2.blockSignals(True)
@@ -1021,7 +1077,7 @@ class PluginPlotView(Base1DPlotView):
                 self.marker_panel.delta_v3.setText(f"{1.0/dt:.{prec1}f}" if dt > 1e-12 else "∞")
 
                 cv = (v1 + v2) / 2
-                self.marker_panel.center_v2.setText(f"{int(round(cv*self.rate))+1}")
+                self.marker_panel.center_v2.setText(f"{self._x_to_index(cv)}")
                 self.marker_panel.center_v3.setText(f"{1.0/cv:.{prec1}f}" if abs(cv) > 1e-12 else "∞")
 
                 self.marker_panel.delta_v2.blockSignals(False)
