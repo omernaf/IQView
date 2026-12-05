@@ -135,6 +135,28 @@ class StreamTee:
     def errors(self) -> str:
         return getattr(self._orig, "errors", "replace") or "replace"
 
+    @property
+    def closed(self) -> bool:
+        return bool(getattr(self._orig, "closed", False)) if self._orig is not None else False
+
+    def writable(self) -> bool:
+        return not self.closed
+
+    def readable(self) -> bool:
+        return False
+
+    def seekable(self) -> bool:
+        return False
+
+    def writelines(self, lines) -> None:
+        for line in lines:
+            self.write(line)
+
+    def __getattr__(self, name: str):
+        if self._orig is not None and hasattr(self._orig, name):
+            return getattr(self._orig, name)
+        raise AttributeError(f"'{type(self).__name__}' object has no attribute {name!r}")
+
 
 class LogManager:
     """
