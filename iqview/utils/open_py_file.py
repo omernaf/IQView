@@ -136,6 +136,10 @@ def _windows_open_with_dialog(path: str, parent_hwnd: int) -> OpenPyResult:
 
 def _open_linux(path: str) -> OpenPyResult:
     desktop_id, command = _linux_default_command(path)
+    is_interpreter = bool(
+        (command and not command_opens_in_editor(command))
+        or (desktop_id and _desktop_id_is_interpreter(desktop_id))
+    )
     if command_opens_in_editor(command) or (
         desktop_id and not _desktop_id_is_interpreter(desktop_id) and not command
     ):
@@ -145,6 +149,14 @@ def _open_linux(path: str) -> OpenPyResult:
     res = _linux_open_with_dialog(path)
     if res.ok or res.cancelled:
         return res
+    if is_interpreter:
+        return OpenPyResult(
+            message=(
+                "The default handler for .py files is the Python interpreter "
+                "and the system app chooser could not be opened. "
+                "Please open the file manually in a text editor."
+            )
+        )
     fallback = _spawn_or_error(_linux_open_argv(path), res.message or "Could not open the file.")
     if fallback.ok:
         return fallback
