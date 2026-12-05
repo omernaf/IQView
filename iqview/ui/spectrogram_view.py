@@ -564,6 +564,8 @@ class SpectrogramView(QWidget):
             levels = self.img.levels if self.img.levels is not None else [min_v, max_v]
         else:
             levels = [min_v, max_v]
+            pad = max((max_v - min_v) * 0.1, 1.0)
+            self.level_region.setBounds([min_v - pad, max_v + pad])
             self.level_region.setRegion([min_v, max_v])
 
         if hasattr(self, 'colorbar_axis') and levels is not None:
@@ -607,6 +609,8 @@ class SpectrogramView(QWidget):
             levels = self.img.levels if self.img.levels is not None else [min_v, max_v]
         else:
             levels = [min_v, max_v]
+            pad = max((max_v - min_v) * 0.1, 1.0)
+            self.level_region.setBounds([min_v - pad, max_v + pad])
             self.level_region.setRegion([min_v, max_v])
 
         if hasattr(self, 'colorbar_axis') and levels is not None:

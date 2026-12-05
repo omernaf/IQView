@@ -30,6 +30,7 @@
 - **Descending FFT Size Dropdown Ordering**: Reversed the FFT Size dropdown lists in both the main sidebar (`SidePanel`) and Settings dialog (`SettingsDialog`) to order from largest to smallest (`65536` down to `32`), so scrolling up over the dropdown increases FFT size and scrolling down decreases it.
 
 ### Fixed
+- **Spectrogram Colorbar Dynamic Range on File Switch (`iqview/ui/spectrogram_view.py`)**: Updated `level_region.setBounds()` before `setRegion()` in `update_spectrogram()` and `update_lazy_tile()` so loading a second file with a different PSD level no longer clamps the colorbar range to a flat solid color.
 - **Malformed Overlay Sidecar & Import Resilience (`iqview/ui/main_window/overlay_manager.py`)**: Guarded `load_overlay_sidecar()` and `import_overlays()` against non-dict JSON roots, non-list `"overlays"` fields, non-dict entries, and invalid UTF-8 files (`UnicodeDecodeError`).
 - **Safe Shutdown With Active Plugin Threads (`iqview/plugins/plugin_manager.py`, `iqview/ui/main_window/__init__.py`)**: Added `stop_plugin_threads()` called from `SpectrogramWindow.closeEvent()` to cancel, wait on, and safely detach active or lingering plugin `QThread` workers before window destruction, preventing `SIGABRT` (`QThread: Destroyed while thread is still running`).
 - **Malformed File Load Dialog Crash (`iqview/ui/main_window/view_controller.py`)**: Removed a redundant local `QMessageBox` import inside `load_new_file()` that shadowed the module import and caused `UnboundLocalError` when displaying errors for invalid audio, `.mat`, or `.r3f` files.
