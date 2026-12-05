@@ -30,6 +30,7 @@
 - **Descending FFT Size Dropdown Ordering**: Reversed the FFT Size dropdown lists in both the main sidebar (`SidePanel`) and Settings dialog (`SettingsDialog`) to order from largest to smallest (`65536` down to `32`), so scrolling up over the dropdown increases FFT size and scrolling down decreases it.
 
 ### Fixed
+- **Thread-Safe PluginChain Hot-Reload (`iqview/plugins/plugin_manager.py`)**: Pre-resolved chain step targets on the GUI thread before spawning the worker `QThread` and gated hot-reloading and menu rebuilds to the owning GUI thread, preventing off-thread Qt UI crashes.
 - **`overlays.Point` / `overlays.Dot` Support (`iqview/ui/overlay.py`, `iqview/ui/main_window/overlay_manager.py`)**: Added `OverlayShape.DOT` with bounding-box, rendering, and hit-testing support so public API classes `overlays.Point` and `overlays.Dot` construct, serialize, and render cleanly instead of crashing with `AttributeError`.
 - **Settings Filter Reset Defaults (`iqview/utils/settings_manager.py`, `iqview/ui/settings_dialog.py`)**: Added missing `"core/filter_taps"` (`101`) and `"core/fir_window"` (`"Hamming"`) entries to `SettingsManager.DEFAULT_SETTINGS` and guarded `None` defaults in `SettingsDialog._add_reset_row()`, preventing `TypeError` crashes when resetting FIR filter controls.
 - **Settings Dialog Theme Switch After Plot Reset (`iqview/ui/settings_dialog.py`)**: Pruned deleted `PlotItemWidget` references in `_apply_theme_to_subwidgets()` so switching themes after clicking "Reset to Default" or drag-reordering plots no longer raises `RuntimeError`.

@@ -253,16 +253,24 @@ class PluginManagerMixin:
                 _builtin=True,
             )
 
+    def _is_on_gui_thread(self) -> bool:
+        """Return True when executing on this QObject's owning GUI thread."""
+        try:
+            return QThread.currentThread() == self.thread()
+        except Exception:
+            return True
+
     def _resolve_plugin_target(self, target: str) -> Optional[dict]:
         """Resolve a plugin step target name against currently loaded plugins."""
         if not target:
             return None
+        on_gui = self._is_on_gui_thread()
         if target in self._loaded_plugins:
-            return self._hot_reload_if_modified(target)
+            return self._hot_reload_if_modified(target) if on_gui else self._loaded_plugins.get(target)
         t_low = str(target).strip().lower()
         for name in list(self._loaded_plugins.keys()):
             if name.lower() == t_low:
-                return self._hot_reload_if_modified(name)
+                return self._hot_reload_if_modified(name) if on_gui else self._loaded_plugins.get(name)
         return None
 
     # ------------------------------------------------------------------
@@ -719,9 +727,10 @@ class PluginManagerMixin:
 
         if _persist:
             self._save_plugin_paths()
-        self._rebuild_plugins_menu()
-        if not _silent:
-            self.statusBar().showMessage(f"Plugin loaded: {name}", 3000)
+        if self._is_on_gui_thread():
+            self._rebuild_plugins_menu()
+            if not _silent:
+                self.statusBar().showMessage(f"Plugin loaded: {name}", 3000)
         return name
 
     def _hot_reload_if_modified(self, name: str) -> Optional[dict]:
@@ -1012,6 +1021,11 @@ class PluginManagerMixin:
         chain_obj: Optional[PluginChain] = info.get("chain")
         if chain_obj is not None:
             chain_obj.set_resolver(self._resolve_plugin_target)
+            # Pre-hot-reload step targets on the GUI thread before spawning the worker QThread
+            for step_spec in getattr(chain_obj, "steps", []):
+                target = step_spec.get("target")
+                if isinstance(target, str):
+                    self._resolve_plugin_target(target)
             needs_wideband = chain_obj.needs_wideband_iq(
                 only_step=only_step, from_step=from_step
             )
