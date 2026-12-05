@@ -162,6 +162,7 @@ class MultiRowSpectrogramView(QWidget):
         rate = self.parent_window.rate
         f_lo = fc - rate / 2.0
         f_hi = fc + rate / 2.0
+        self._current_freq_range = (f_lo, f_hi)
 
         # Calculate default multi-row sample parameters
         total = self.parent_window.get_total_samples() if hasattr(self.parent_window, 'get_total_samples') else 0
@@ -596,6 +597,9 @@ class MultiRowSpectrogramView(QWidget):
                 row['img'].setLevels(levels)
 
             self._current_rel_time = (0.0, 1.0)
+            self._current_freq_range = (
+                (f_lo_req, f_hi_req) if custom_freq else (f_min, f_min + rate)
+            )
         finally:
             self._syncing = False
 
