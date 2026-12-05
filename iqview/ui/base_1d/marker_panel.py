@@ -402,7 +402,8 @@ class Base1DMarkerPanel(QFrame):
                     if btn:
                         btn.blockSignals(True)
                         btn.setChecked(locked)
-                        btn.setEnabled('ENDLESS' not in display_mode)
+                        if 'ENDLESS' in display_mode:
+                            btn.setEnabled(False)
                         btn.blockSignals(False)
 
     def update_mode_ui(self, mode):

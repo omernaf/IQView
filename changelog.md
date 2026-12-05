@@ -30,6 +30,7 @@
 - **Descending FFT Size Dropdown Ordering**: Reversed the FFT Size dropdown lists in both the main sidebar (`SidePanel`) and Settings dialog (`SettingsDialog`) to order from largest to smallest (`65536` down to `32`), so scrolling up over the dropdown increases FFT size and scrolling down decreases it.
 
 ### Fixed
+- **1D Marker Panel Lock Button Enabling (`iqview/ui/base_1d/marker_panel.py`)**: Stopped `_sync_lock_buttons_for_mode()` from unconditionally enabling all four lock buttons when 0 markers are placed, leaving marker-count enablement to `set_locks_enabled()`.
 - **1D Marker Drag `flip_m_lock` `KeyError` Under `Ctrl`/`Space` (`iqview/ui/base_1d/marker_panel.py`, `iqview/ui/base_1d/view.py`)**: Resolved `'ZOOM'`/`'MOVE'` to `last_marker_mode` in `_resolve_base_mode()`, guarded `flip_m_lock()` against unknown modes, and passed the dragged marker's axis mode from `update_drag()`.
 - **1D View Light Mode Shadow Grid Theme Key (`iqview/ui/base_1d/view.py`)**: Lowercased the theme name in `Base1DPlotView._do_update_grid()` when querying `ui/{theme}/marker_grid_color` and `marker_grid_style` so Light Mode shadow grids use the configured dark grid color instead of falling back to near-invisible light lavender.
 - **1D View Adaptive Boundary Clamping (`iqview/ui/base_1d/view.py`)**: Added `_clamp_delta_pair()` and `_clamp_center_pair()` adaptive clamping helpers to `Base1DPlotView` and applied them in `place_marker()` and `marker_edit_finished()` so Delta/Center-locked pairs clamp flush against axis bounds instead of dropping moves near boundaries.
