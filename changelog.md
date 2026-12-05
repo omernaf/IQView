@@ -30,6 +30,7 @@
 - **Descending FFT Size Dropdown Ordering**: Reversed the FFT Size dropdown lists in both the main sidebar (`SidePanel`) and Settings dialog (`SettingsDialog`) to order from largest to smallest (`65536` down to `32`), so scrolling up over the dropdown increases FFT size and scrolling down decreases it.
 
 ### Fixed
+- **Context Menu Frequency Domain Detection (`iqview/ui/widgets.py`)**: Detected Frequency Domain views via controller `primary_mode`/class instead of `'FREQ' in interaction_mode` in `CustomViewBox.raiseContextMenu()` so Frequency Domain tabs always display `"Unzoom Freq"` and `"Frequency Grid"` across `MAG`/`ZOOM`/`MOVE`/`FILTER`/`STATS` modes.
 - **Filter Bound Hover Cursor Orientation (`iqview/ui/widgets.py`)**: Checked `is_spectrogram` and `is_waterfall` in `CustomViewBox.hoverEvent()` so `FILTER` bounds test vertically with `SizeHorCursor` in Frequency Domain and Waterfall Spectrogram modes and horizontally with `SizeVerCursor` in Standard Spectrogram mode.
 - **CustomViewBox `settings_mgr=None` Guard (`iqview/ui/widgets.py`)**: Guarded all `settings_mgr` lookups inside `CustomViewBox.mouseDragEvent()` against `None` (falling back to `parent_window.settings_mgr` or defaults) so standalone views never crash on zoom or overlay drags.
 - **Rubberband Zoom Zero-Span & `None` ViewRange Guard (`iqview/ui/widgets.py`)**: Guarded `CustomViewBox.mouseDragEvent()` against `None` `viewRange()` and zero X/Y axis spans so rubberband zooming on degenerate ranges never raises `ZeroDivisionError` or `TypeError`.

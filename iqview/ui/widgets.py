@@ -899,6 +899,11 @@ class CustomViewBox(pg.ViewBox):
         view_all_act = menu.addAction("View All")
         view_all_act.triggered.connect(self.ui_controller.reset_zoom)
         
+        is_freq_popup = (
+            getattr(self.ui_controller, 'primary_mode', None) == 'FREQ'
+            or type(self.ui_controller).__name__ == 'FrequencyDomainView'
+            or getattr(self.ui_controller, '_active_primary_mode', None) == 'FREQ'
+        )
         if is_spec:
             uz_time = menu.addAction("Unzoom Time")
             uz_freq = menu.addAction("Unzoom Freq")
@@ -913,14 +918,14 @@ class CustomViewBox(pg.ViewBox):
             else:
                 uz_time.triggered.connect(self.ui_controller.reset_zoom_x)
                 uz_freq.triggered.connect(self.ui_controller.reset_zoom_y)
-        elif type(self.ui_controller).__name__ == "TimeDomainView":
-            uz_x = menu.addAction("Unzoom Time")
-            uz_y = menu.addAction("Unzoom Amplitude")
+        elif is_freq_popup:
+            uz_x = menu.addAction("Unzoom Freq")
+            uz_y = menu.addAction("Unzoom Magnitude")
             uz_x.triggered.connect(self.ui_controller.reset_zoom_x)
             uz_y.triggered.connect(self.ui_controller.reset_zoom_y)
         else:
-            uz_x = menu.addAction("Unzoom Freq")
-            uz_y = menu.addAction("Unzoom Magnitude")
+            uz_x = menu.addAction("Unzoom Time")
+            uz_y = menu.addAction("Unzoom Amplitude")
             uz_x.triggered.connect(self.ui_controller.reset_zoom_x)
             uz_y.triggered.connect(self.ui_controller.reset_zoom_y)
         
@@ -959,14 +964,19 @@ class CustomViewBox(pg.ViewBox):
                              getattr(self.ui_controller, 'markers_time', [])
         else:
             # Popup View (Time or Frequency)
-            mode = getattr(self.ui_controller, 'interaction_mode', 'TIME')
+            mode = getattr(self.ui_controller, 'interaction_mode', 'FREQ' if is_freq_popup else 'TIME')
+            if mode in ['ZOOM', 'MOVE', 'STATS']:
+                mp = getattr(self.ui_controller, 'marker_panel', None)
+                mode = getattr(mp, 'last_marker_mode', 'FREQ' if is_freq_popup else 'TIME') if mp else ('FREQ' if is_freq_popup else 'TIME')
             if mode in ['MAG', 'Y', 'MAG_ENDLESS']:
                 y_label = getattr(self.ui_controller, 'y_label_text', '')
                 if 'ENDLESS' in mode:
                     active_markers = getattr(self.ui_controller, 'markers_y_endless_dict', {}).get(y_label, [])
                 else:
                     active_markers = getattr(self.ui_controller, 'markers_y_dict', {}).get(y_label, [])
-            elif mode in ['FREQ', 'FREQ_ENDLESS']:
+            elif mode == 'FILTER':
+                active_markers = getattr(self.ui_controller, 'filter_bounds', [])
+            elif mode in ['FREQ', 'FREQ_ENDLESS'] or is_freq_popup:
                 active_markers = getattr(self.ui_controller, 'markers_freq_endless', []) if 'ENDLESS' in mode else \
                                  getattr(self.ui_controller, 'markers_freq', [])
             else:
@@ -1008,10 +1018,8 @@ class CustomViewBox(pg.ViewBox):
             grid_freq_track_act.triggered.connect(lambda checked: self.ui_controller.toggle_tracking('FREQ', checked))
         else:
             menu.addSeparator()
-            mode = getattr(self.ui_controller, 'interaction_mode', 'TIME')
-            is_freq_popup = ('FREQ' in mode)
             
-            # Main Axis Grid Submenu (Time or Frequency)
+            # Main Axis Grid Submenu (Time or Frequency) — determined by controller type, not transient mode
             main_axis_name = "Frequency" if is_freq_popup else "Time"
             grid_main_menu = menu.addMenu(f"{main_axis_name} Grid")
             main_markers = getattr(self.ui_controller, 'markers_freq', []) if is_freq_popup else \
