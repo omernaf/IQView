@@ -433,8 +433,9 @@ class Base1DMarkerPanel(QFrame):
         for btn in btns:
             btn.blockSignals(False)
 
-        self.btn_lock_delta.setEnabled(mode in [self.primary_mode, 'MAG'])
-        self.btn_lock_center.setEnabled(mode in [self.primary_mode, 'MAG'])
+        if mode not in [self.primary_mode, 'MAG', 'FILTER', 'ZOOM', 'MOVE']:
+            self.btn_lock_delta.setEnabled(False)
+            self.btn_lock_center.setEnabled(False)
         if hasattr(self, 'st_btn_lock_delta'):
             self.st_btn_lock_delta.setEnabled(mode == 'STATS')
             self.st_btn_lock_center.setEnabled(mode == 'STATS')
