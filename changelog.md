@@ -30,6 +30,7 @@
 - **Descending FFT Size Dropdown Ordering**: Reversed the FFT Size dropdown lists in both the main sidebar (`SidePanel`) and Settings dialog (`SettingsDialog`) to order from largest to smallest (`65536` down to `32`), so scrolling up over the dropdown increases FFT size and scrolling down decreases it.
 
 ### Fixed
+- **Time Domain Sample-Accurate Time Axis (`iqview/ui/time_domain/view.py`)**: Replaced `np.linspace(start_time, end_time, N)` (which stretched timestamps by `N / (N - 1)`) with exact `start_time + np.arange(N, dtype=np.float64) / sample_rate` on initialization and oversampling updates.
 - **1D Marker Panel `FILTER` Mode Delta/Center Lock Enablement (`iqview/ui/base_1d/marker_panel.py`)**: Stopped `update_mode_ui()` from permanently disabling `btn_lock_delta` and `btn_lock_center` when entering `FILTER` mode.
 - **1D Marker Panel `set_locks_enabled` Re-Entrant Signal Guard (`iqview/ui/base_1d/marker_panel.py`)**: Wrapped programmatic `setChecked(False)` calls in `blockSignals(True)`/`blockSignals(False)` and synced `lock_states` directly inside `set_locks_enabled()` to prevent re-entrant signal cascades.
 - **1D Marker Panel Lock State Routing & Mutual Exclusion (`iqview/ui/base_1d/marker_panel.py`)**: Added `'FILTER'` and `'STATS'` entries to `lock_states` and used `_resolve_base_mode()` inside `_on_lock_toggled()` so toggling locks in `FILTER`/`STATS`/`ZOOM`/`MOVE` never corrupts `lock_states['MAG']` or leaves conflicting `Delta`+`Center` locks checked simultaneously.

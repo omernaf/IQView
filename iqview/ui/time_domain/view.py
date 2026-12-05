@@ -186,8 +186,9 @@ class TimeDomainView(Base1DPlotView):
         self.stats_p90_line.hide()
         self.plot_item.addItem(self.stats_p90_line)
         
-        self.time_axis = np.linspace(start_time, end_time, len(samples))
-        self.stats_region.setBounds([self.time_axis[0], self.time_axis[-1]])
+        self.time_axis = start_time + np.arange(len(samples), dtype=np.float64) / sample_rate
+        if len(self.time_axis) > 0:
+            self.stats_region.setBounds([self.time_axis[0], self.time_axis[-1]])
         # Add buttons and trigger the first plot
         self.rebuild_plot_buttons()
             
@@ -281,8 +282,8 @@ class TimeDomainView(Base1DPlotView):
         self.samples = samples
         self.rate = float(sample_rate)
         end_time = self.start_time + len(samples) / self.rate
-        self.time_axis = np.linspace(self.start_time, end_time, len(samples))
-        if hasattr(self, 'stats_region'):
+        self.time_axis = self.start_time + np.arange(len(samples), dtype=np.float64) / self.rate
+        if hasattr(self, 'stats_region') and len(self.time_axis) > 0:
             self.stats_region.setBounds([self.time_axis[0], self.time_axis[-1]])
         if hasattr(self, 'range_label'):
             self.range_label.setText(f"Range: {self.start_time:,.6f} to {end_time:,.6f} s  |  Fs: {self.rate:g} Hz")
