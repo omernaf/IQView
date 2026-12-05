@@ -313,6 +313,13 @@ def main():
         else:
             if mat_data:
                 data_source, type_str, fs, fc, is_complex = mat_data
+                mat_raw_dtype = DTYPE_MAP.get(type_str, np.complex64)
+                if mat_raw_dtype == np.complex64:
+                    dtype = np.float32
+                elif mat_raw_dtype == np.complex128:
+                    dtype = np.float64
+                else:
+                    dtype = mat_raw_dtype
                 if has_byte_slice and isinstance(data_source, (bytes, bytearray)):
                     mat_size = len(data_source)
                     if sb >= mat_size:
@@ -344,6 +351,7 @@ def main():
         else:
             if r3f_data:
                 data_source, type_str, fs, fc, is_complex = r3f_data
+                dtype = np.float32
                 if has_byte_slice and isinstance(data_source, (bytes, bytearray)):
                     r3f_size = len(data_source)
                     if sb >= r3f_size:
