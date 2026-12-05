@@ -30,6 +30,7 @@
 - **Descending FFT Size Dropdown Ordering**: Reversed the FFT Size dropdown lists in both the main sidebar (`SidePanel`) and Settings dialog (`SettingsDialog`) to order from largest to smallest (`65536` down to `32`), so scrolling up over the dropdown increases FFT size and scrolling down decreases it.
 
 ### Fixed
+- **Time Domain NaN/Inf Plot Resilience (`iqview/ui/time_domain/view.py`)**: Filtered non-finite values when computing Y-axis bounds/limits and enabled `connect='finite'` in `TimeDomainView._update_plot()` so captures containing `NaN` or `Inf` samples render cleanly instead of crashing.
 - **1D Marker Sorting & Lock M1/M2 Consistency (`iqview/ui/base_1d/view.py`)**: Maintained ascending position order for non-endless markers across placement, drag, and text edits so `Lock M1`/`Lock M2` always lock the correct marker without spurious lock flips.
 - **Multi-Row Duplicate Methods & Sidebar Frequency Sync (`iqview/ui/multi_row_view.py`)**: Removed shadowed duplicate definitions of `_on_row_range_changed`, `_update_sidebar_inputs`, and `set_freq_range`, and restored sidebar frequency input synchronization in `set_freq_range()` so programmatic zoom and `Ctrl+Z` undo stay in sync.
 - **Multi-Row Region Overlay Orientation (`iqview/ui/multi_row_view.py`)**: Fixed inverted `LinearRegionItem` orientations for `X_REGION` and `Y_REGION` overlays in `MultiRowSpectrogramView.sync_overlays()` across both Standard and Waterfall modes.

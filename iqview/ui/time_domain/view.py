@@ -479,7 +479,7 @@ class TimeDomainView(Base1DPlotView):
         theme = self.parent_window.settings_mgr.get("ui/theme", "Dark")
         p = get_palette(theme)
         pen = pg.mkPen('#0072BD', width=0.5)
-        self.plot_item.plot(self.time_axis, data, pen=pen)
+        self.plot_item.plot(self.time_axis, data, pen=pen, connect='finite')
         
         # 4. Restore markers
         for m in self.markers_time: 
@@ -505,13 +505,21 @@ class TimeDomainView(Base1DPlotView):
             m.setZValue(100)
         
         # 5. Constraints
-        t_start, t_end = self.time_axis[0], self.time_axis[-1]
-        t_total = t_end - t_start
+        if len(self.time_axis) > 0:
+            t_start, t_end = float(self.time_axis[0]), float(self.time_axis[-1])
+        else:
+            t_start, t_end = 0.0, 1.0
+        t_total = max(t_end - t_start, 1e-12)
         t_pad = t_total * 0.01
-        
-        y_min_data, y_max_data = np.min(data), np.max(data)
+
+        finite_data = data[np.isfinite(data)] if len(data) > 0 else np.array([], dtype=np.float64)
+        if len(finite_data) > 0:
+            y_min_data, y_max_data = float(np.min(finite_data)), float(np.max(finite_data))
+        else:
+            y_min_data, y_max_data = -1.0, 1.0
         y_range_val = y_max_data - y_min_data
-        if y_range_val == 0: y_range_val = 1.0 
+        if not np.isfinite(y_range_val) or y_range_val == 0:
+            y_range_val = 1.0
         y_pad = y_range_val * 0.05
         
         # IMPORTANT: unset limits temporarily to allow restoring old zoom if it was outside data bounds
