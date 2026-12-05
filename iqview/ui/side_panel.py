@@ -45,10 +45,14 @@ class FocusLineEdit(QLineEdit):
     @staticmethod
     def _parse_hz(text):
         """Parse a frequency string (scientific notation or with units)."""
+        import math
         text = text.strip()
         # Plain float / scientific notation ("1e5", "433920000")
         try:
-            return float(text)
+            v = float(text)
+            if not math.isfinite(v):
+                raise ValueError(f"Non-finite frequency: {text!r}")
+            return v
         except ValueError:
             pass
         # With unit suffix ("433.92 MHz", "100 kHz", "2.4 GHz")
@@ -59,11 +63,20 @@ class FocusLineEdit(QLineEdit):
             num  = float(m.group(1))
             unit = (m.group(2) or 'Hz').lower()
             mult = {'ghz': 1e9, 'mhz': 1e6, 'khz': 1e3, 'hz': 1.0}
-            return num * mult.get(unit, 1.0)
+            v = num * mult.get(unit, 1.0)
+            if not math.isfinite(v):
+                raise ValueError(f"Non-finite frequency: {text!r}")
+            return v
         raise ValueError(f"Cannot parse frequency: {text!r}")
 
     def _refresh_display(self):
         self.setText(self._format_hz(self._raw_hz))
+
+    def _commit_text(self):
+        try:
+            self._raw_hz = self._parse_hz(self.text())
+        except ValueError:
+            pass
 
     # ------------------------------------------------------------------
     # Public API
@@ -85,20 +98,33 @@ class FocusLineEdit(QLineEdit):
 
     def focusInEvent(self, event):
         super().focusInEvent(event)
+        self._committed_on_return = False
         # Show raw value for editing
         self.setText(f"{self._raw_hz:g}")
         self.selectAll()
 
+    def keyPressEvent(self, event):
+        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            self._commit_text()
+            self._committed_on_return = True
+        super().keyPressEvent(event)
+
     def focusOutEvent(self, event):
         old_hz = self._raw_hz
+        changed = False
         try:
             self._raw_hz = self._parse_hz(self.text())
+            changed = (self._raw_hz != old_hz)
         except ValueError:
             pass  # keep previous value
+        # Block signals around super().focusOutEvent so Qt never double-emits editingFinished
         self._refresh_display()
+        self.blockSignals(True)
         super().focusOutEvent(event)
-        if self._raw_hz != old_hz:
+        self.blockSignals(False)
+        if changed and not getattr(self, '_committed_on_return', False):
             self.editingFinished.emit()
+        self._committed_on_return = False
 
 
 # ---------------------------------------------------------------------------
