@@ -15,6 +15,8 @@ class SettingsManager:
         "core/filter_order": 8,
         "core/filter_ripple": 0.1,
         "core/filter_stopband": 60.0,
+        "core/filter_taps": 101,
+        "core/fir_window": "Hamming",
         "core/filter_bessel_norm": "phase",
         "core/extension_mapping": {
             '.32f': 'float32',

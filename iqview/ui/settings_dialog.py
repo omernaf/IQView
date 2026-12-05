@@ -145,6 +145,8 @@ class SettingsDialog(QDialog):
         def reset_clicked():
             key = key_or_func() if callable(key_or_func) else key_or_func
             default_val = self.mgr.get_default(key)
+            if default_val is None:
+                return
             
             if isinstance(widget, QLineEdit):
                 if key == "core/overlap" and (default_val >= 100.0 or str(default_val).upper() == "MAX"):
