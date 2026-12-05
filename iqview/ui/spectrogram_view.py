@@ -413,43 +413,12 @@ class SpectrogramView(QWidget):
         ev.accept()
 
     def keyPressEvent(self, ev):
-        if ev.isAutoRepeat(): return
-        from PyQt6.QtWidgets import QApplication, QLineEdit
-        if isinstance(QApplication.focusWidget(), QLineEdit):
-            super().keyPressEvent(ev)
-            return
-        s = self.parent_window.settings_mgr
-        key_name = QKeySequence(ev.key()).toString()
-        if key_name == "Control": key_name = "Ctrl"
-        
-        time_seq = s.get('keybinds/time_markers', 'T')
-        freq_seq = s.get('keybinds/mag_markers', 'F')
-        zoom_seq = s.get('keybinds/zoom_mode', 'Ctrl')
-        
-        if key_name == time_seq:
-            self.parent_window.set_interaction_mode('TIME')
-        elif key_name == freq_seq:
-            self.parent_window.set_interaction_mode('FREQ')
-        elif key_name == zoom_seq:
-            # Tell parent to enter zoom mode
-            self.parent_window._prev_interaction_mode = getattr(self.parent_window, 'interaction_mode', 'TIME')
-            self.parent_window.set_interaction_mode('ZOOM')
+        # Defer to SpectrogramWindow.keyPressEvent via normal Qt event propagation
+        # so shortcuts, modifier-aware keybinds, and Space/Ctrl mode stacks run once.
         super().keyPressEvent(ev)
 
     def keyReleaseEvent(self, ev):
-        if ev.isAutoRepeat(): return
-        from PyQt6.QtWidgets import QApplication, QLineEdit
-        if isinstance(QApplication.focusWidget(), QLineEdit):
-            super().keyReleaseEvent(ev)
-            return
-        s = self.parent_window.settings_mgr
-        key_name = QKeySequence(ev.key()).toString()
-        if key_name == "Control": key_name = "Ctrl"
-        zoom_seq = s.get('keybinds/zoom_mode', 'Ctrl')
-
-        if key_name == zoom_seq:
-            prev = getattr(self.parent_window, '_prev_interaction_mode', 'TIME')
-            self.parent_window.set_interaction_mode(prev)
+        # Defer to SpectrogramWindow.keyReleaseEvent via normal Qt event propagation.
         super().keyReleaseEvent(ev)
 
     # ---- Lazy render helpers ----
