@@ -171,7 +171,7 @@ class FrequencyDomainView(Base1DPlotView):
         self.stats_bounds = []
         self.stats_marker_order = []
         self.stats_line = None
-        self.stats_region = pg.LinearRegionItem(orientation='vertical')
+        self.stats_region = pg.LinearRegionItem(orientation='vertical', movable=False)
         self.stats_region.setZValue(9)
         self.stats_region.hide()
         self.plot_item.addItem(self.stats_region)
