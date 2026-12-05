@@ -503,13 +503,26 @@ class FrequencyDomainView(Base1DPlotView):
                 self.plot_item.addItem(self.stats_line)
             self.stats_line.setZValue(100)
             
-        for m in self.markers_freq: 
+        freq_color = p.marker_freq if hasattr(p, 'marker_freq') else p.marker_time
+        for m in self.markers_freq:
+            m.setPen(pg.mkPen(freq_color, width=2, style=Qt.PenStyle.DashLine))
+            m.setZValue(20)
             self.plot_item.addItem(m)
-        for m in self.markers_freq_endless: 
+        for m in self.markers_freq_endless:
+            m.setPen(pg.mkPen(freq_color, width=2, style=Qt.PenStyle.DashLine))
+            m.setZValue(20)
             self.plot_item.addItem(m)
             
         active_y = self.markers_y_dict.get(y_label, [])
         for m in active_y:
+            m.setPen(pg.mkPen(p.marker_mag, width=2, style=Qt.PenStyle.DashLine))
+            m.setZValue(20)
+            self.plot_item.addItem(m)
+
+        active_y_endless = self.markers_y_endless_dict.get(y_label, [])
+        for m in active_y_endless:
+            m.setPen(pg.mkPen(p.marker_mag, width=2, style=Qt.PenStyle.DashLine))
+            m.setZValue(20)
             self.plot_item.addItem(m)
 
         # Bounds checks
@@ -522,6 +535,11 @@ class FrequencyDomainView(Base1DPlotView):
         y_range = y_max - y_min if y_max != y_min else 1.0
         f_start, f_end = float(freqs[0]), float(freqs[-1])
         y_min_lim, y_max_lim = float(y_min - y_range*0.1), float(y_max + y_range*0.1)
+
+        if hasattr(self, 'stats_region'):
+            self.stats_region.setBounds([f_start, f_end])
+        if hasattr(self, 'filter_region'):
+            self.filter_region.setBounds([f_start, f_end])
         
         self.view_box.setLimits(xMin=f_start, xMax=f_end, yMin=y_min_lim, yMax=y_max_lim)
         
@@ -533,6 +551,10 @@ class FrequencyDomainView(Base1DPlotView):
         if old_x_range: self.plot_item.setXRange(*old_x_range, padding=0)
         else: self.plot_item.setXRange(f_start, f_end, padding=0)
         
+        if self.stats_region.isVisible():
+            self.update_statistics()
+        self.update_grid('FREQ', force=True)
+        self.update_grid('MAG', force=True)
         self.update_scrollbars()
         # Restore orig_freq_axis for other plots? 
         # No, if we stay in PSD mode, markers should work with PSD freqs.
