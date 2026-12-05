@@ -54,6 +54,8 @@ class Base1DMarkerPanel(QFrame):
         self.lock_states = {
             primary_mode: {'delta': False, 'center': False, 'm1': False, 'm2': False},
             'MAG':        {'delta': False, 'center': False, 'm1': False, 'm2': False},
+            'FILTER':     {'delta': False, 'center': False, 'm1': False, 'm2': False},
+            'STATS':      {'delta': False, 'center': False, 'm1': False, 'm2': False},
         }
         self.last_marker_mode = primary_mode
         self.setup_ui()
@@ -482,12 +484,12 @@ class Base1DMarkerPanel(QFrame):
 
     def _on_lock_toggled(self, lock_key, checked):
         mode = self.controller.interaction_mode
-        base_mode = self.primary_mode if self.primary_mode in mode else 'MAG'
+        base_mode = self._resolve_base_mode(mode)
         if base_mode not in self.lock_states:
             return
         self.lock_states[base_mode][lock_key] = checked
         if checked:
-            self._clear_marker_locks(mode, keep=lock_key)
+            self._clear_marker_locks(base_mode, keep=lock_key)
         self.controller.handle_lock_change(lock_key, checked)
 
     def on_lock_delta_toggled(self, checked):
