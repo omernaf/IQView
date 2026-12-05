@@ -125,22 +125,39 @@ class DataHandlerMixin:
                 fir_window=str(self.settings_mgr.get("core/fir_window", "Hamming")),
                 filter_bessel_norm=str(self.settings_mgr.get("core/filter_bessel_norm", "phase"))
             )
-            self.worker.progress.connect(self.update_progress)
-            self.worker.finished_processing.connect(self.display_spectrogram)
-            self.worker.start()
+            w = self.worker
+            w.progress.connect(lambda c, t, _w=w: self.update_progress(c, t, _worker=_w))
+            w.finished_processing.connect(lambda s, ts, te, _w=w: self.display_spectrogram(s, ts, te, _worker=_w))
+            w.start()
 
     # ------------------------------------------------------------------
     # Lazy / viewport-aware rendering
     # ------------------------------------------------------------------
 
+    def _stop_worker_attr(self, attr_name):
+        """Disconnect, stop, and clear a worker QThread stored on `self.<attr_name>`."""
+        w = getattr(self, attr_name, None)
+        if w is None:
+            return
+        setattr(self, attr_name, None)
+        for sig_name in ('progress', 'finished_processing', 'finished'):
+            sig = getattr(w, sig_name, None)
+            if sig is not None:
+                try:
+                    sig.disconnect()
+                except Exception:
+                    pass
+        try:
+            if w.isRunning():
+                w.stop()
+        except RuntimeError:
+            pass
+
     def _stop_all_workers(self):
         """Stop any running full-file, lazy, or multi-row workers."""
-        if hasattr(self, 'worker') and self.worker.isRunning():
-            self.worker.stop()
-        if hasattr(self, 'lazy_worker') and self.lazy_worker.isRunning():
-            self.lazy_worker.stop()
-        if hasattr(self, '_multirow_worker') and self._multirow_worker.isRunning():
-            self._multirow_worker.stop()
+        self._stop_worker_attr('worker')
+        self._stop_worker_attr('lazy_worker')
+        self._stop_worker_attr('_multirow_worker')
         # Cancel all pending debounced re-render timers
         for timer_attr in ('_zoom_rerender_timer', '_lazy_timer', '_multirow_rerender_timer'):
             t = getattr(self, timer_attr, None)
@@ -252,8 +269,7 @@ class DataHandlerMixin:
         f_min_rel = (f_min - self.fc) if f_min is not None else None
         f_max_rel = (f_max - self.fc) if f_max is not None else None
 
-        if hasattr(self, '_multirow_worker') and self._multirow_worker.isRunning():
-            self._multirow_worker.stop()
+        self._stop_worker_attr('_multirow_worker')
 
         self._multirow_worker = MultiRowProcessor(
             self.data_source, self.data_type, self.fft_size, self.rate,
@@ -271,9 +287,10 @@ class DataHandlerMixin:
             filter_ripple=float(self.settings_mgr.get("core/filter_ripple", 0.1)),
             filter_stopband=float(self.settings_mgr.get("core/filter_stopband", 60.0)),
         )
-        self._multirow_worker.progress.connect(self.update_progress)
-        self._multirow_worker.finished.connect(self.display_multi_row)
-        self._multirow_worker.start()
+        mw = self._multirow_worker
+        mw.progress.connect(lambda c, t, _w=mw: self.update_progress(c, t, _worker=_w))
+        mw.finished.connect(lambda sl, _w=mw: self.display_multi_row(sl, _worker=_w))
+        mw.start()
 
         self._multirow_display_params = {
             'start_sample':        zoomed_start_sample,
@@ -321,8 +338,7 @@ class DataHandlerMixin:
             return
 
         # Stop any still-running lazy worker
-        if hasattr(self, 'lazy_worker') and self.lazy_worker.isRunning():
-            self.lazy_worker.stop()
+        self._stop_worker_attr('lazy_worker')
 
         # Determine the time range to render
         if self.is_first_load:
@@ -375,9 +391,10 @@ class DataHandlerMixin:
             fir_window=str(self.settings_mgr.get("core/fir_window", "Hamming")),
             filter_bessel_norm=str(self.settings_mgr.get("core/filter_bessel_norm", "phase"))
         )
-        self.lazy_worker.progress.connect(self.update_progress)
-        self.lazy_worker.finished_processing.connect(self.display_lazy_tile)
-        self.lazy_worker.start()
+        lw = self.lazy_worker
+        lw.progress.connect(lambda c, t, _w=lw: self.update_progress(c, t, _worker=_w))
+        lw.finished_processing.connect(lambda s, ts, te, _w=lw: self.display_lazy_tile(s, ts, te, _worker=_w))
+        lw.start()
 
         self.progress_bar.setValue(0)
         self.progress_bar.setStyleSheet(
@@ -403,14 +420,22 @@ class DataHandlerMixin:
     # Display slots
     # ------------------------------------------------------------------
 
-    @pyqtSlot(int, int)
-    def update_progress(self, current, total):
+    def update_progress(self, current, total, _worker=None):
+        sender = _worker if _worker is not None else (self.sender() if hasattr(self, 'sender') else None)
+        if sender is not None and sender not in (
+            getattr(self, 'worker', None),
+            getattr(self, 'lazy_worker', None),
+            getattr(self, '_multirow_worker', None),
+        ):
+            return
         self.progress_bar.setMaximum(total)
         self.progress_bar.setValue(current)
 
-    @pyqtSlot(np.ndarray, float, float)
-    def display_spectrogram(self, full_spectrogram, t_start, t_end):
+    def display_spectrogram(self, full_spectrogram, t_start, t_end, _worker=None):
         """Slot for the legacy full-file FileReaderThread."""
+        sender = _worker if _worker is not None else (self.sender() if hasattr(self, 'sender') else None)
+        if sender is not None and sender is not getattr(self, 'worker', None):
+            return
         was_first = self.is_first_load
         self.progress_bar.setValue(0)
         self.progress_bar.setStyleSheet(
@@ -449,9 +474,11 @@ class DataHandlerMixin:
             self.load_overlay_sidecar()
 
 
-    @pyqtSlot(np.ndarray, float, float)
-    def display_lazy_tile(self, spectrogram, t_start, t_end):
+    def display_lazy_tile(self, spectrogram, t_start, t_end, _worker=None):
         """Slot for ViewportAwareReader — updates only the visible image."""
+        sender = _worker if _worker is not None else (self.sender() if hasattr(self, 'sender') else None)
+        if sender is not None and sender is not getattr(self, 'lazy_worker', None):
+            return
         was_first = self.is_first_load
         self.progress_bar.setValue(0)
         self.progress_bar.setStyleSheet(
@@ -531,9 +558,10 @@ class DataHandlerMixin:
             filter_ripple=float(self.settings_mgr.get("core/filter_ripple", 0.1)),
             filter_stopband=float(self.settings_mgr.get("core/filter_stopband", 60.0)),
         )
-        self._multirow_worker.progress.connect(self.update_progress)
-        self._multirow_worker.finished.connect(self.display_multi_row)
-        self._multirow_worker.start()
+        mw = self._multirow_worker
+        mw.progress.connect(lambda c, t, _w=mw: self.update_progress(c, t, _worker=_w))
+        mw.finished.connect(lambda sl, _w=mw: self.display_multi_row(sl, _worker=_w))
+        mw.start()
 
         # Stash params so display_multi_row can build start_samples list
         self._multirow_display_params = {
@@ -550,9 +578,11 @@ class DataHandlerMixin:
             "QProgressBar::chunk { background-color: #00aaff; }"
         )
 
-    @pyqtSlot(list)
-    def display_multi_row(self, spectra_list):
+    def display_multi_row(self, spectra_list, _worker=None):
         """Slot called when MultiRowProcessor finishes. Renders all rows."""
+        sender = _worker if _worker is not None else (self.sender() if hasattr(self, 'sender') else None)
+        if sender is not None and sender is not getattr(self, '_multirow_worker', None):
+            return
         self.progress_bar.setValue(0)
         self.progress_bar.setStyleSheet(
             "QProgressBar { background-color: transparent; border: none; } "
