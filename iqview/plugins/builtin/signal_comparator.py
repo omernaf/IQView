@@ -427,17 +427,30 @@ def run(samples: np.ndarray, info: PluginContext) -> PluginResult:
 
     # --- Step 6: Spectral Comparison (OBW & Centroid) ---
     info.progress(85.0, "Measuring bandwidth and spectral centroids...")
-    freqs_psd, psd1 = _compute_welch_psd(s1, fs)
-    _, psd2 = _compute_welch_psd(s2, fs)
+    freqs_psd1, psd1 = _compute_welch_psd(s1, fs)
+    freqs_psd2, psd2 = _compute_welch_psd(s2, fs)
 
-    obw1_hz, cfo1_hz, f1_lo, f1_hi = _measure_obw_and_centroid(freqs_psd, psd1, obw_percent)
-    obw2_hz, cfo2_hz, f2_lo, f2_hi = _measure_obw_and_centroid(freqs_psd, psd2, obw_percent)
+    obw1_hz, cfo1_hz, f1_lo, f1_hi = _measure_obw_and_centroid(freqs_psd1, psd1, obw_percent)
+    obw2_hz, cfo2_hz, f2_lo, f2_hi = _measure_obw_and_centroid(freqs_psd2, psd2, obw_percent)
 
     delta_obw_hz = obw1_hz - obw2_hz
     delta_fc_hz = cfo1_hz - cfo2_hz
 
     psd1_db = 10.0 * np.log10(np.maximum(psd1, 1e-24))
     psd2_db = 10.0 * np.log10(np.maximum(psd2, 1e-24))
+
+    if len(freqs_psd1) == len(freqs_psd2):
+        freqs_psd = freqs_psd1
+        psd1_db_plot = psd1_db
+        psd2_db_plot = psd2_db
+    elif len(freqs_psd1) > len(freqs_psd2):
+        freqs_psd = freqs_psd1
+        psd1_db_plot = psd1_db
+        psd2_db_plot = np.interp(freqs_psd, freqs_psd2, psd2_db)
+    else:
+        freqs_psd = freqs_psd2
+        psd1_db_plot = np.interp(freqs_psd, freqs_psd1, psd1_db)
+        psd2_db_plot = psd2_db
 
     # --- Step 7: Aligned FM Demodulation Tracks ---
     # Construct overlaid frequency trajectories
@@ -535,7 +548,7 @@ def run(samples: np.ndarray, info: PluginContext) -> PluginResult:
     psd_label_s2 = f"Signal 2 Target (OBW: {obw2_hz / 1e3:.1f} kHz, fc: {cfo2_hz / 1e3:+.2f} kHz)"
     result.add_plot(
         title="PSD Comparison",
-        y={psd_label_s1: psd1_db, psd_label_s2: psd2_db},
+        y={psd_label_s1: psd1_db_plot, psd_label_s2: psd2_db_plot},
         x=freqs_psd,
         x_label="Frequency",
         x_units="Hz",

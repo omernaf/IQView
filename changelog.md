@@ -30,6 +30,7 @@
 - **Descending FFT Size Dropdown Ordering**: Reversed the FFT Size dropdown lists in both the main sidebar (`SidePanel`) and Settings dialog (`SettingsDialog`) to order from largest to smallest (`65536` down to `32`), so scrolling up over the dropdown increases FFT size and scrolling down decreases it.
 
 ### Fixed
+- **Signal Comparator Mismatched-Length PSD Axis (`iqview/plugins/builtin/signal_comparator.py`)**: Preserved Signal 2's own frequency axis `freqs_psd2` for `obw2_hz`/`cfo2_hz` and interpolated onto the finer frequency grid for Plot 6 so comparing signals of different lengths no longer corrupts centroid/OBW measurements or plot axes.
 - **LoRa Auto-OBW on Tight Padded Overlays (`iqview/plugins/builtin/lora_demodulator.py`)**: Filtered out burst-contaminated edge frames from `quiet_psd` and tightened the out-of-band contrast gate in `_measure_lora_obw()` so padded bursts with `fs <= 1.15 * bw` no longer collapse OBW by 2×–4× or mis-snap bandwidth/SF.
 - **LoRa Demodulator Noise/Non-LoRa Rejection Gate (`iqview/plugins/builtin/lora_demodulator.py`)**: Added dechirped preamble and SFD spectral peak-to-noise-ratio validation in `_demodulate_lora_iq()` so pure AWGN, CW tones, FSK, and QPSK bursts are cleanly rejected instead of fabricating bogus LoRa symbols.
 - **GNSS Non-Coherent Block Stride Alignment (`iqview/plugins/builtin/gnss_detector.py`)**: Indexed each 1 ms PCPS integration block at `int(round(b * 1e-3 * fs_channel))` instead of `b * samples_per_ms`, eliminating multi-chip correlation smearing on non-integer-kHz sample rates.
