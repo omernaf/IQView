@@ -240,16 +240,13 @@ class MarkerManagerMixin:
                 f_min, f_max = (0.0, self.time_duration) if is_time else (self.fc - self.rate/2, self.fc + self.rate/2)
                 
                 if self.marker_panel.btn_lock_delta.isChecked():
-                    new_other_v = old_v2 + shift
-                    if f_min <= val <= f_max and f_min <= new_other_v <= f_max:
-                        best_marker.setValue(val)
-                        other_marker.setValue(new_other_v)
+                    new_v1, new_v2 = self._clamp_delta_pair(old_v1, old_v2, val, f_min, f_max)
+                    best_marker.setValue(new_v1)
+                    other_marker.setValue(new_v2)
                 elif self.marker_panel.btn_lock_center.isChecked():
-                    center = (old_v1 + old_v2) / 2
-                    new_other_v = 2 * center - val
-                    if f_min <= val <= f_max and f_min <= new_other_v <= f_max:
-                        best_marker.setValue(val)
-                        other_marker.setValue(new_other_v)
+                    new_v1, new_v2 = self._clamp_center_pair(old_v1, old_v2, val, f_min, f_max)
+                    best_marker.setValue(new_v1)
+                    other_marker.setValue(new_v2)
             else:
                 best_marker.setValue(val)
 
@@ -327,21 +324,16 @@ class MarkerManagerMixin:
             other = active_markers[1] if dist1 < dist2 else active_markers[0]
             
             old_p = target.value()
-            shift = val - old_p
+            other_p = other.value()
             
             if self.marker_panel.btn_lock_delta.isChecked():
-                new_target_p = val
-                new_other_p = other.value() + shift
-                if curr_min <= new_target_p <= curr_max and curr_min <= new_other_p <= curr_max:
-                    target.setPos(new_target_p)
-                    other.setPos(new_other_p)
+                new_target_p, new_other_p = self._clamp_delta_pair(old_p, other_p, val, curr_min, curr_max)
+                target.setPos(new_target_p)
+                other.setPos(new_other_p)
             elif self.marker_panel.btn_lock_center.isChecked():
-                new_target_p = val
-                center = (m1_pos + m2_pos) / 2
-                new_other_p = 2 * center - new_target_p
-                if curr_min <= new_target_p <= curr_max and curr_min <= new_other_p <= curr_max:
-                    target.setPos(new_target_p)
-                    other.setPos(new_other_p)
+                new_target_p, new_other_p = self._clamp_center_pair(old_p, other_p, val, curr_min, curr_max)
+                target.setPos(new_target_p)
+                other.setPos(new_other_p)
             
             if drag_mode: self.active_drag_marker = target
             self.update_marker_info()
@@ -882,21 +874,17 @@ class MarkerManagerMixin:
                     old_v = new_region[idx]
                     
                     if len(new_region) == 2 and (self.marker_panel.btn_lock_delta.isChecked() or self.marker_panel.btn_lock_center.isChecked()):
-                        shift = new_p - old_v
                         other_idx = 1 - idx
                         other_old_v = new_region[other_idx]
                         
                         if self.marker_panel.btn_lock_delta.isChecked():
-                            other_new = other_old_v + shift
-                            if curr_min <= new_p <= curr_max and curr_min <= other_new <= curr_max:
-                                new_region[idx] = new_p
-                                new_region[other_idx] = other_new
+                            new_region[idx], new_region[other_idx] = self._clamp_delta_pair(
+                                old_v, other_old_v, new_p, curr_min, curr_max
+                            )
                         elif self.marker_panel.btn_lock_center.isChecked():
-                            center = (old_v + other_old_v) / 2
-                            other_new = 2 * center - new_p
-                            if curr_min <= new_p <= curr_max and curr_min <= other_new <= curr_max:
-                                new_region[idx] = new_p
-                                new_region[other_idx] = other_new
+                            new_region[idx], new_region[other_idx] = self._clamp_center_pair(
+                                old_v, other_old_v, new_p, curr_min, curr_max
+                            )
                     else:
                         crossed = len(new_region) == 2 and (
                             (lock_m1 and idx == 1 and new_p < new_region[0]) or
@@ -915,17 +903,17 @@ class MarkerManagerMixin:
                     old_p = active_values[idx]
                     shift = new_p - old_p
                     if self.marker_panel.btn_lock_delta.isChecked():
-                        other_new = active_values[other_idx] + shift
-                        if curr_min <= other_new <= curr_max:
-                            sorted_markers[idx].setPos(new_p)
-                            sorted_markers[other_idx].setPos(other_new)
+                        new_v_m, new_v_o = self._clamp_delta_pair(
+                            old_p, active_values[other_idx], new_p, curr_min, curr_max
+                        )
+                        sorted_markers[idx].setPos(new_v_m)
+                        sorted_markers[other_idx].setPos(new_v_o)
                     elif self.marker_panel.btn_lock_center.isChecked():
-                        p1, p2 = active_values[0], active_values[1]
-                        ct = (p1 + p2) / 2
-                        other_new = 2 * ct - new_p
-                        if curr_min <= other_new <= curr_max:
-                            sorted_markers[idx].setPos(new_p)
-                            sorted_markers[other_idx].setPos(other_new)
+                        new_v_m, new_v_o = self._clamp_center_pair(
+                            old_p, active_values[other_idx], new_p, curr_min, curr_max
+                        )
+                        sorted_markers[idx].setPos(new_v_m)
+                        sorted_markers[other_idx].setPos(new_v_o)
                     else:
                         crossed = (
                             (lock_m1 and idx == 1 and new_p < active_values[0]) or
@@ -951,16 +939,17 @@ class MarkerManagerMixin:
                         m2_new = p2
                         m1_new = float(np.clip(p2 - new_dt_coords, curr_min, curr_max))
                     else:
-                        m1_new, m2_new = ct_coords - new_dt_coords/2, ct_coords + new_dt_coords/2
-                    if curr_min <= m1_new and m2_new <= curr_max:
-                        if is_filter:
-                            self.filter_bounds = sorted([m1_new, m2_new])
-                            self.filter_marker_order = list(self.filter_bounds)
-                            self.filter_region.setRegion(self.filter_bounds)
-                        else:
-                            sorted_markers = sorted(active_markers, key=get_pos)
-                            sorted_markers[0].setPos(m1_new)
-                            sorted_markers[1].setPos(m2_new)
+                        max_half = max(0.0, min(ct_coords - curr_min, curr_max - ct_coords))
+                        half = min(new_dt_coords / 2.0, max_half)
+                        m1_new, m2_new = ct_coords - half, ct_coords + half
+                    if is_filter:
+                        self.filter_bounds = sorted([m1_new, m2_new])
+                        self.filter_marker_order = list(self.filter_bounds)
+                        self.filter_region.setRegion(self.filter_bounds)
+                    else:
+                        sorted_markers = sorted(active_markers, key=get_pos)
+                        sorted_markers[0].setPos(m1_new)
+                        sorted_markers[1].setPos(m2_new)
                 elif 'center' in name:
                     if is_freq or is_filter: new_ct_coords = np.clip((val - 1) * rbw + f_min if 'sam' in name else val, f_min, f_max)
                     else: new_ct_coords = np.clip((val - 1) / self.rate if 'sam' in name else val, 0.0, self.time_duration)
@@ -974,22 +963,42 @@ class MarkerManagerMixin:
                         m1_new = float(np.clip(2 * new_ct_coords - p2, curr_min, curr_max))
                         crossed = (m1_new > m2_new)
                     else:
-                        m1_new, m2_new = new_ct_coords - dt_coords/2, new_ct_coords + dt_coords/2
+                        half = min(dt_coords / 2.0, max(0.0, (curr_max - curr_min) / 2.0))
+                        clamped_ct = float(np.clip(new_ct_coords, curr_min + half, curr_max - half))
+                        m1_new, m2_new = clamped_ct - half, clamped_ct + half
                     lo_v, hi_v = min(m1_new, m2_new), max(m1_new, m2_new)
-                    if curr_min <= lo_v and hi_v <= curr_max:
-                        if is_filter:
-                            self.filter_bounds = [lo_v, hi_v]
-                            self.filter_marker_order = list(self.filter_bounds)
-                            self.filter_region.setRegion(self.filter_bounds)
-                        else:
-                            sorted_markers = sorted(active_markers, key=get_pos)
-                            sorted_markers[0].setPos(m1_new)
-                            sorted_markers[1].setPos(m2_new)
-                        if crossed:
-                            self.marker_panel.flip_m_lock()
+                    if is_filter:
+                        self.filter_bounds = [lo_v, hi_v]
+                        self.filter_marker_order = list(self.filter_bounds)
+                        self.filter_region.setRegion(self.filter_bounds)
+                    else:
+                        sorted_markers = sorted(active_markers, key=get_pos)
+                        sorted_markers[0].setPos(m1_new)
+                        sorted_markers[1].setPos(m2_new)
+                    if crossed:
+                        self.marker_panel.flip_m_lock()
             self.update_marker_info()
             if is_filter: self.on_filter_region_finished()
         except ValueError: self.update_marker_info()
+
+    @staticmethod
+    def _clamp_delta_pair(p_move, p_other, target, lo, hi):
+        """Adaptively clamp a Delta-locked marker pair flush against [lo, hi]."""
+        shift = target - p_move
+        shift_min = max(lo - p_move, lo - p_other)
+        shift_max = min(hi - p_move, hi - p_other)
+        if shift_min > shift_max:
+            return p_move, p_other
+        actual = float(np.clip(shift, shift_min, shift_max))
+        return p_move + actual, p_other + actual
+
+    @staticmethod
+    def _clamp_center_pair(p_move, p_other, target, lo, hi):
+        """Adaptively clamp a Center-locked marker pair flush against [lo, hi]."""
+        center = (p_move + p_other) / 2.0
+        max_half = max(0.0, min(center - lo, hi - center))
+        clamped_target = float(np.clip(target, center - max_half, center + max_half))
+        return clamped_target, 2.0 * center - clamped_target
 
     def handle_lock_change(self, lock_type, checked):
         # Mutual exclusion between delta and center is already handled in the panel toggle handlers.
