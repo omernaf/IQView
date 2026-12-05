@@ -30,6 +30,7 @@
 - **Descending FFT Size Dropdown Ordering**: Reversed the FFT Size dropdown lists in both the main sidebar (`SidePanel`) and Settings dialog (`SettingsDialog`) to order from largest to smallest (`65536` down to `32`), so scrolling up over the dropdown increases FFT size and scrolling down decreases it.
 
 ### Fixed
+- **Frequency Domain Filter Bound Drag State (`iqview/ui/frequency_domain/view.py`)**: Stopped setting `active_drag_filter_bound_idx` on single clicks in `_place_filter_bound()` and guarded `_handle_extra_drag()` to `FILTER` mode so filter clicks no longer hijack subsequent marker drags.
 - **Time Domain Initial Range & `Real` Y-Zoom (`iqview/ui/time_domain/view.py`)**: Added a `_first_plot` guard in `TimeDomainView._update_plot()` so the uninitialized `[0, 1]` ViewBox range is no longer cached as the initial X range or `Real` Y-zoom state.
 - **Time Domain NaN/Inf Plot Resilience (`iqview/ui/time_domain/view.py`)**: Filtered non-finite values when computing Y-axis bounds/limits and enabled `connect='finite'` in `TimeDomainView._update_plot()` so captures containing `NaN` or `Inf` samples render cleanly instead of crashing.
 - **1D Marker Sorting & Lock M1/M2 Consistency (`iqview/ui/base_1d/view.py`)**: Maintained ascending position order for non-endless markers across placement, drag, and text edits so `Lock M1`/`Lock M2` always lock the correct marker without spurious lock flips.

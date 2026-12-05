@@ -749,7 +749,7 @@ class FrequencyDomainView(Base1DPlotView):
 
     def _handle_extra_drag(self, scene_pos, v_pos) -> bool:
         """Handle FILTER bound dragging in FrequencyDomainView."""
-        if getattr(self, 'active_drag_filter_bound_idx', -1) == -1:
+        if self.interaction_mode != 'FILTER' or getattr(self, 'active_drag_filter_bound_idx', -1) == -1:
             return False
 
         idx = self.active_drag_filter_bound_idx
@@ -981,7 +981,8 @@ class FrequencyDomainView(Base1DPlotView):
                     if new_b0 < f_min:
                         new_b0 = f_min
                         new_b1 = f_min + delta
-                    self.active_drag_filter_bound_idx = 0
+                    if drag_mode:
+                        self.active_drag_filter_bound_idx = 0
                 else:
                     new_b1 = val
                     new_b0 = val - delta
@@ -991,7 +992,8 @@ class FrequencyDomainView(Base1DPlotView):
                     if new_b1 > f_max:
                         new_b1 = f_max
                         new_b0 = f_max - delta
-                    self.active_drag_filter_bound_idx = 1
+                    if drag_mode:
+                        self.active_drag_filter_bound_idx = 1
                 self.filter_bounds = [new_b0, new_b1]
             elif self.marker_panel.btn_lock_center.isChecked():
                 center = (b0 + b1) / 2
@@ -1001,7 +1003,10 @@ class FrequencyDomainView(Base1DPlotView):
                 new_b0 = center - half_delta
                 new_b1 = center + half_delta
                 self.filter_bounds = [new_b0, new_b1]
-                self.active_drag_filter_bound_idx = 0 if val < center else 1
+                if drag_mode:
+                    self.active_drag_filter_bound_idx = 0 if val < center else 1
+            if not drag_mode:
+                self.active_drag_filter_bound_idx = -1
 
             self.filter_marker_order = list(self.filter_bounds)
             if self.filter_region:
@@ -1033,10 +1038,13 @@ class FrequencyDomainView(Base1DPlotView):
                         oidx = self.filter_marker_order.index(old_v)
                         self.filter_marker_order[oidx] = val
                     self.filter_bounds.sort()
-                    try:
-                        self.active_drag_filter_bound_idx = self.filter_bounds.index(val)
-                    except ValueError:
-                        self.active_drag_filter_bound_idx = 0
+                    if drag_mode:
+                        try:
+                            self.active_drag_filter_bound_idx = self.filter_bounds.index(val)
+                        except ValueError:
+                            self.active_drag_filter_bound_idx = 0
+                    else:
+                        self.active_drag_filter_bound_idx = -1
                     if len(self.filter_bounds) == 1:
                         if self.filter_line: self.filter_line.setPos(val)
                     else:
@@ -1055,10 +1063,13 @@ class FrequencyDomainView(Base1DPlotView):
         self.filter_bounds.append(val)
         self.filter_marker_order.append(val)
         self.filter_bounds.sort()
-        try:
-            self.active_drag_filter_bound_idx = self.filter_bounds.index(val)
-        except ValueError:
-            self.active_drag_filter_bound_idx = 0
+        if drag_mode:
+            try:
+                self.active_drag_filter_bound_idx = self.filter_bounds.index(val)
+            except ValueError:
+                self.active_drag_filter_bound_idx = 0
+        else:
+            self.active_drag_filter_bound_idx = -1
 
         # Update visuals
         theme = self.settings_mgr.get("ui/theme", "Dark")
