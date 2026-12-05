@@ -29,6 +29,9 @@
   - Trimmed top marker panels and toolbars to maximize plot area: `MarkerPanel` default height reduced (`140 → 114 px`), `TimeDomainMarkerPanel` (`160 → 132 px`), `FrequencyDomainMarkerPanel` (`140 → 116 px`), mode icons scaled to `26×26 px`, compact `11px` marker value fields, `24 px` overlay/plugin toolbar rows, and slimmer `Base1DPlotView` and `DetachedViewWindow` toolbars.
 - **Descending FFT Size Dropdown Ordering**: Reversed the FFT Size dropdown lists in both the main sidebar (`SidePanel`) and Settings dialog (`SettingsDialog`) to order from largest to smallest (`65536` down to `32`), so scrolling up over the dropdown increases FFT size and scrolling down decreases it.
 
+### Fixed
+- **Empty `iqview.view()` Launch (`iqview/__init__.py`)**: Initialized `type_str` and `startup_error` before source resolution so calling `iqview.view()` with `source=None` no longer crashes with `UnboundLocalError`.
+
 ## [0.7.3] - 2026-10-25
 
 ### Added

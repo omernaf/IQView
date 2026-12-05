@@ -117,6 +117,8 @@ def view(
     # ------------------------------------------------------------------ #
     # Resolve data_source, data_type, is_complex from the `source` arg    #
     # ------------------------------------------------------------------ #
+    type_str = None
+    startup_error = None
     if source is None:
         # Empty launch
         data_source = None
