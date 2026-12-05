@@ -953,7 +953,6 @@ class ViewControllerMixin:
             return
         path = os.path.normpath(os.path.abspath(path))
         if not os.path.isfile(path):
-            from PyQt6.QtWidgets import QMessageBox
             QMessageBox.warning(self, "File Not Found", f"The file could not be found:\n{path}")
             if hasattr(self, '_remove_recent_file'):
                 self._remove_recent_file(path)
