@@ -30,6 +30,7 @@
 - **Descending FFT Size Dropdown Ordering**: Reversed the FFT Size dropdown lists in both the main sidebar (`SidePanel`) and Settings dialog (`SettingsDialog`) to order from largest to smallest (`65536` down to `32`), so scrolling up over the dropdown increases FFT size and scrolling down decreases it.
 
 ### Fixed
+- **LogManager Case-Insensitive Prefix Detection (`iqview/utils/log_manager.py`)**: Checked `"[x]"` and `"[iqview]"` against lowercased message text in `LogManager._detect_level()` so `[X]` errors and `[IQView]` debug lines are classified accurately.
 - **Linux `.py` Safe Editor Fallback (`iqview/utils/open_py_file.py`)**: Refused to fall back to `xdg-open` when the system's default `.py` handler is the Python interpreter and the GTK app chooser is unavailable, preventing accidental execution of plugin scripts.
 - **Non-Blocking Linux/macOS Editor Launch (`iqview/utils/open_py_file.py`)**: Replaced blocking `subprocess.run(..., capture_output=True)` in `_spawn_or_error()` with detached `subprocess.Popen(..., stdin/stdout/stderr=DEVNULL, start_new_session=True)` so editors inheriting `xdg-open` pipes no longer freeze the IQView UI.
 - **Linux `IniFormat` List Settings Coercion (`iqview/utils/settings_manager.py`)**: Normalized single-element string returns (`"item"` → `["item"]`) and empty-list `None` returns (`None` → `[]`) in `SettingsManager.get()` when a list is expected by the caller default or `DEFAULT_SETTINGS`.

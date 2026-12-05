@@ -244,7 +244,7 @@ class LogManager:
             or "traceback (most recent call last):" in low
             or low.startswith("exception:")
             or " exception:" in low
-            or "[x]" in message
+            or "[x]" in low
             or "failed to " in low
         ):
             return "ERROR"
@@ -257,7 +257,7 @@ class LogManager:
         ):
             return "WARNING"
 
-        if "[iqview]" in message or "[debug]" in low or "debug:" in low:
+        if "[iqview]" in low or "[debug]" in low or "debug:" in low:
             return "DEBUG"
 
         return "INFO"
