@@ -550,6 +550,10 @@ class TimeDomainView(Base1DPlotView):
         if hasattr(self, 'stats_region') and self.stats_region.isVisible():
             self.update_statistics()
 
+        # Rebuild any enabled shadow grids cleared by plot_item.clear()
+        self.update_grid('TIME', force=True)
+        self.update_grid('MAG', force=True)
+
         # Explicitly update scrollbars
         self.update_scrollbars()
 
@@ -683,5 +687,7 @@ class TimeDomainView(Base1DPlotView):
         
         self.plot_item.getAxis('left').setPen(p.text_dim)
         self.plot_item.getAxis('bottom').setPen(p.text_dim)
+        self.plot_item.getAxis('left').setTextPen(p.text_dim)
+        self.plot_item.getAxis('bottom').setTextPen(p.text_dim)
         if hasattr(self, 'view_box') and hasattr(self.view_box, 'refresh_theme'):
             self.view_box.refresh_theme()
