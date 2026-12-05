@@ -98,12 +98,12 @@ class FileReaderThread(QThread):
         max_rows_limit = 20000 
         
         if requested_rows > max_rows_limit and requested_rows > 0:
-            self.num_rows = max_rows_limit
-            # Ensure the last window (window_size) ends exactly at or before complex_samples
-            # (num_rows - 1) * step_size + window_size <= complex_samples
-            # step_size <= (complex_samples - window_size) / (num_rows - 1)
-            self.step_size = (self.complex_samples - self.window_size) // (self.num_rows - 1)
-            self.step_size = max(req_step_size, self.step_size)
+            # Choose the smallest integer step_size >= req_step_size such that
+            # avail // step_size + 1 <= max_rows_limit, covering the full file
+            # without truncating up to half the recording.
+            avail = self.complex_samples - self.window_size
+            self.step_size = max(req_step_size, avail // max_rows_limit + 1)
+            self.num_rows = avail // self.step_size + 1
         else:
             self.num_rows = requested_rows
             self.step_size = req_step_size
@@ -373,10 +373,14 @@ class ViewportAwareReader(QThread):
             req_step = 1
         else:
             req_step = max(1, int(self.window_size * (1.0 - overlap_percent / 100.0)))
-        natural_step = max(1, (view_samples - self.window_size) // max(target_rows - 1, 1))
+        avail = max(0, view_samples - self.window_size)
+        if target_rows > 1:
+            natural_step = avail // target_rows + 1
+        else:
+            natural_step = max(1, avail)
         self.step_size = max(req_step, natural_step)
 
-        max_possible_rows = max(1, (view_samples - self.window_size) // self.step_size + 1)
+        max_possible_rows = max(1, avail // self.step_size + 1)
         self.num_rows = min(max_possible_rows, target_rows)
 
         # Precompute frequency-domain BPF response
@@ -598,15 +602,10 @@ class MultiRowProcessor(QThread):
             natural_cols = 1
 
         if natural_cols > self.MAX_COLS:
-            # Scale step up so we get at most MAX_COLS columns
-            self.step_size = max(
-                req_step,
-                (self.samples_per_row - self.window_size) // (self.MAX_COLS - 1)
-            )
-            self.num_cols = min(
-                self.MAX_COLS,
-                max(1, (self.samples_per_row - self.window_size) // self.step_size + 1)
-            )
+            # Scale step up so we get at most MAX_COLS columns while covering the full row
+            avail = self.samples_per_row - self.window_size
+            self.step_size = max(req_step, avail // self.MAX_COLS + 1)
+            self.num_cols = max(1, avail // self.step_size + 1)
         else:
             self.step_size = req_step
             self.num_cols  = max(1, natural_cols)
