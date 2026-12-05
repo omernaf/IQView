@@ -30,6 +30,7 @@
 - **Descending FFT Size Dropdown Ordering**: Reversed the FFT Size dropdown lists in both the main sidebar (`SidePanel`) and Settings dialog (`SettingsDialog`) to order from largest to smallest (`65536` down to `32`), so scrolling up over the dropdown increases FFT size and scrolling down decreases it.
 
 ### Fixed
+- **Constellation Low-Amplitude Auto-Range (`iqview/ui/constellation_dialog.py`)**: Added `_unit_circle`, `_cross_v`, and `_cross_h` with `ignoreBounds=True` so low-amplitude constellations (`|x| << 1`) auto-range cleanly to the data instead of collapsing to a dot inside the unit circle.
 - **Constellation Mini-Overview Handle Theme Contrast (`iqview/ui/constellation_dialog.py`)**: Styled mini-overview range handles with `get_palette(theme).text_main` on creation and in `refresh_theme()` so they remain clearly visible in Light Mode.
 - **Eye Diagram Mini-Overview Handle Theme Contrast (`iqview/ui/eye_diagram_dialog.py`)**: Styled mini-overview range handles with `get_palette(theme).text_main` on creation and in `refresh_theme()` so they remain clearly visible in Light Mode instead of white-on-white.
 - **Eye Diagram Baud Rate Nyquist Sync (`iqview/ui/eye_diagram_dialog.py`)**: Clamped Baud Rate mode spinbox and slider bounds to Nyquist (`fs / 2`) inside `_apply_nsps()` so controls stay synchronized with `nsps >= 2.0`.

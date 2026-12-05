@@ -137,17 +137,17 @@ class ConstellationView(QWidget):
         self._cross_h = pg.InfiniteLine(pos=0, angle=0, pen=pg.mkPen('#555555', width=1, style=Qt.PenStyle.DashLine))
         self._cross_v.setVisible(self._show_crosshairs)
         self._cross_h.setVisible(self._show_crosshairs)
-        self._plot_item.addItem(self._cross_v)
-        self._plot_item.addItem(self._cross_h)
+        self._plot_item.addItem(self._cross_v, ignoreBounds=True)
+        self._plot_item.addItem(self._cross_h, ignoreBounds=True)
 
-        # Unit Circle reference
+        # Unit Circle reference (ignoreBounds=True so autoRange fits low-amplitude constellations)
         t_circle = np.linspace(0, 2 * np.pi, 200)
         self._unit_circle = pg.PlotDataItem(
             np.cos(t_circle), np.sin(t_circle),
             pen=pg.mkPen('#444444', width=1, style=Qt.PenStyle.DotLine)
         )
         self._unit_circle.setVisible(self._show_crosshairs)
-        self._plot_item.addItem(self._unit_circle)
+        self._plot_item.addItem(self._unit_circle, ignoreBounds=True)
 
         # Constellation data item
         self._scatter_item = pg.PlotDataItem(
