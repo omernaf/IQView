@@ -22,8 +22,19 @@ from __future__ import annotations
 import copy
 import importlib.util
 import os
+import threading
 import uuid
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
+
+_CHAIN_TLS = threading.local()
+
+
+def _tls_set(attr: str) -> set:
+    s = getattr(_CHAIN_TLS, attr, None)
+    if s is None:
+        s = set()
+        setattr(_CHAIN_TLS, attr, s)
+    return s
 
 import numpy as np
 
@@ -105,6 +116,9 @@ class PluginChain:
 
     def _load_module_from_file(self, path: str) -> Optional[Any]:
         norm = os.path.normpath(os.path.abspath(path))
+        loading_files = _tls_set("loading_files")
+        if norm in loading_files:
+            raise ValueError(f"Circular PluginChain file reference detected: {norm}")
         mtime = os.path.getmtime(norm) if os.path.isfile(norm) else 0.0
         cached = self._file_module_cache.get(norm)
         if cached is not None and cached[0] >= mtime:
@@ -117,11 +131,18 @@ class PluginChain:
         if spec is None or spec.loader is None:
             return None
         mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-        if hasattr(mod, "CHAIN") and isinstance(mod.CHAIN, PluginChain) and not hasattr(mod, "run"):
-            mod.CHAIN.bind_to_module(mod, module_path=norm)
+        loading_files.add(norm)
+        try:
+            spec.loader.exec_module(mod)
+            if hasattr(mod, "CHAIN") and isinstance(mod.CHAIN, PluginChain) and not hasattr(mod, "run"):
+                mod.CHAIN.bind_to_module(mod, module_path=norm)
+        finally:
+            loading_files.discard(norm)
         self._file_module_cache[norm] = (mtime, mod)
         return mod
+
+    def _cycle_key(self) -> Tuple[Any, ...]:
+        return ("chain", id(self), (self.name or "").strip().lower())
 
     def resolve_step(self, step_index: int) -> Dict[str, Any]:
         """
@@ -131,6 +152,16 @@ class PluginChain:
         step = self.steps[step_index]
         target = step["target"]
         overrides = step["params"]
+
+        # Direct self-reference guard
+        if target is self:
+            raise ValueError(
+                f"Circular PluginChain reference detected at step {step_index + 1}: chain references itself."
+            )
+        if isinstance(target, str) and self.name and target.strip().lower() == self.name.strip().lower():
+            raise ValueError(
+                f"Circular PluginChain reference detected at step {step_index + 1}: {target!r} references itself."
+            )
 
         # 1. Custom resolver (e.g. PluginManagerMixin._loaded_plugins)
         if self._resolver is not None and isinstance(target, str):
@@ -381,6 +412,32 @@ class PluginChain:
         final_result = PluginResult()
         if not self.steps:
             return final_result
+
+        running = _tls_set("running_chains")
+        ck = self._cycle_key()
+        name_key = ("chain_name", self.name.strip().lower()) if self.name else None
+        if ck in running or (name_key is not None and name_key in running):
+            raise ValueError(
+                f"Circular PluginChain execution detected involving '{self.name or id(self)}'."
+            )
+        running.add(ck)
+        if name_key is not None:
+            running.add(name_key)
+        try:
+            return self._run_impl(samples, info, only_step=only_step, from_step=from_step)
+        finally:
+            running.discard(ck)
+            if name_key is not None:
+                running.discard(name_key)
+
+    def _run_impl(
+        self,
+        samples: np.ndarray,
+        info: PluginContext,
+        only_step: Optional[int] = None,
+        from_step: int = 0,
+    ) -> PluginResult:
+        final_result = PluginResult()
 
         if only_step is not None:
             step_indices = [int(only_step)]
