@@ -522,6 +522,10 @@ class OverlayManagerMixin:
         for key, value in kwargs.items():
             if hasattr(overlay, key):
                 setattr(overlay, key, value)
+        # Geometry was moved/resized interactively — invalidate stale cached baseband IQ
+        if "iq" not in kwargs:
+            overlay.iq = None
+            overlay.fs = None
         # Refresh label position on OverlayItem without recreating it
         item = self._overlay_items.get(overlay_id)
         if isinstance(item, OverlayItem):
