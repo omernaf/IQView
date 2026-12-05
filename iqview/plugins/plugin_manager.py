@@ -777,11 +777,11 @@ class PluginManagerMixin:
         custom_names = [
             k for k, v in self._loaded_plugins.items() if not v.get("builtin", False)
         ]
-        if custom_names:
-            for k in custom_names:
-                del self._loaded_plugins[k]
-        else:
-            self._loaded_plugins.clear()
+        if not custom_names:
+            self.statusBar().showMessage("No custom plugins to unload.", 3000)
+            return
+        for k in custom_names:
+            del self._loaded_plugins[k]
         self._save_plugin_paths()
         loaded_set = set(self._loaded_plugins.keys())
         history = [p for p in self.get_plugin_history() if p in loaded_set]
