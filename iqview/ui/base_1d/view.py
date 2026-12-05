@@ -531,9 +531,10 @@ class Base1DPlotView(QWidget):
                 self.stats_bounds[best_idx] = val
                 self.stats_bounds.sort()
                 self.stats_marker_order = list(self.stats_bounds)
-                self.active_drag_stats_bound_idx = (
-                    self.stats_bounds.index(val) if val in self.stats_bounds else 0
-                )
+                if drag_mode:
+                    self.active_drag_stats_bound_idx = (
+                        self.stats_bounds.index(val) if val in self.stats_bounds else 0
+                    )
                 if len(self.stats_bounds) == 1:
                     if self.stats_line:
                         self.stats_line.setPos(val)
@@ -907,8 +908,8 @@ class Base1DPlotView(QWidget):
             self.update_marker_info()
             return
 
-        # 2. Handle STATS Region bound dragging
-        if self.interaction_mode == "STATS" or getattr(self, "active_drag_stats_bound_idx", -1) != -1:
+        # 2. Handle STATS Region bound dragging (strictly in STATS mode)
+        if self.interaction_mode == "STATS":
             if getattr(self, "active_drag_stats_bound_idx", -1) != -1:
                 idx = self.active_drag_stats_bound_idx
                 x_axis = self._get_x_axis()
@@ -927,8 +928,7 @@ class Base1DPlotView(QWidget):
                         self.stats_line.setPos(val)
 
                 self.update_statistics()
-            if self.interaction_mode == "STATS":
-                return
+            return
 
         # 3. Handle regular/endless marker dragging
         if not getattr(self, "active_drag_marker", None):
