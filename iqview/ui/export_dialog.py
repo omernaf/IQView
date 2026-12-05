@@ -689,12 +689,15 @@ class ExportDialog(QtWidgets.QDialog):
                 np.save(path, data.astype(np.complex64))
             else:
                 if not s.is_complex:
-                    data.real.astype(s.data_type).tofile(path)
+                    if s.data_type == np.int16:
+                        np.clip(np.round(data.real * 32768.0), -32768, 32767).astype(np.int16).tofile(path)
+                    else:
+                        data.real.astype(s.data_type).tofile(path)
                 else:
                     if s.data_type == np.int16:
                         interleaved = np.empty(len(data) * 2, dtype=np.int16)
-                        interleaved[0::2] = np.round(data.real).astype(np.int16)
-                        interleaved[1::2] = np.round(data.imag).astype(np.int16)
+                        interleaved[0::2] = np.clip(np.round(data.real * 32768.0), -32768, 32767).astype(np.int16)
+                        interleaved[1::2] = np.clip(np.round(data.imag * 32768.0), -32768, 32767).astype(np.int16)
                         interleaved.tofile(path)
                     else:
                         out_dtype = np.complex128 if s.data_type == np.float64 else np.complex64

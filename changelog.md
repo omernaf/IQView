@@ -30,6 +30,7 @@
 - **Descending FFT Size Dropdown Ordering**: Reversed the FFT Size dropdown lists in both the main sidebar (`SidePanel`) and Settings dialog (`SettingsDialog`) to order from largest to smallest (`65536` down to `32`), so scrolling up over the dropdown increases FFT size and scrolling down decreases it.
 
 ### Fixed
+- **Raw `.16tc` (`int16`) Export Scaling & Clipping (`iqview/ui/export_dialog.py`)**: Rescaled normalized float samples back by `32768.0` and clamped to `[-32768, 32767]` before `int16` conversion so `.16tc` binary exports preserve exact amplitude without truncating to `{-1, 0, +1}` or wrapping on overflow.
 - **Spectrogram Full-Span Coverage (`iqview/dsp/utils.py`)**: Fixed floor-division `step_size` truncation in `FileReaderThread`, `ViewportAwareReader`, and `MultiRowProcessor` so capped-row spectrograms always span the entire file, viewport, or multi-row slice instead of dropping up to 50% of trailing samples.
 - **Empty `iqview.view()` Launch (`iqview/__init__.py`)**: Initialized `type_str` and `startup_error` before source resolution so calling `iqview.view()` with `source=None` no longer crashes with `UnboundLocalError`.
 
