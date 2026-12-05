@@ -311,13 +311,17 @@ def _create_shortcut(exe_path, icon_path):
     else:
         args = ""
     
+    # Escape single quotes for PowerShell single-quoted literals ('' represents a literal ')
+    def _ps_q(val: str) -> str:
+        return "'" + str(val).replace("'", "''") + "'"
+
     # We use PowerShell's WScript.Shell COM object to create a shortcut without requiring pywin32 module
     ps_cmd = (
         f"$wshell = New-Object -ComObject WScript.Shell; "
-        f"$shortcut = $wshell.CreateShortcut('{shortcut_path}'); "
-        f"$shortcut.TargetPath = '{exe_path}'; "
-        + (f"$shortcut.Arguments = '{args}'; " if args else "")
-        + f"$shortcut.IconLocation = '{icon_path}'; "
+        f"$shortcut = $wshell.CreateShortcut({_ps_q(shortcut_path)}); "
+        f"$shortcut.TargetPath = {_ps_q(exe_path)}; "
+        + (f"$shortcut.Arguments = {_ps_q(args)}; " if args else "")
+        + f"$shortcut.IconLocation = {_ps_q(icon_path)}; "
         f"$shortcut.Description = 'High-performance Static RF Spectrogram Viewer'; "
         f"$shortcut.Save();"
     )
