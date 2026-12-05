@@ -100,6 +100,7 @@ class SpectrogramWindow(QMainWindow, UIComponentsMixin, MarkerManagerMixin, Over
         self.zoom_mode = False
         self.is_first_load = True
         self.zoom_history = []
+        self._last_lazy_enabled = self._lazy_enabled
         
         self.grid_time_enabled = False
         self.grid_freq_enabled = False
@@ -202,7 +203,17 @@ class SpectrogramWindow(QMainWindow, UIComponentsMixin, MarkerManagerMixin, Over
                 for axis in ('TIME', 'MAG', 'FREQ'):
                     view.update_grid(axis, force=True)
 
-        if self.filter_mode:
+        cur_lazy = self._lazy_enabled
+        lazy_changed = (
+            getattr(self, '_last_lazy_enabled', None) is not None
+            and cur_lazy != self._last_lazy_enabled
+        )
+        self._last_lazy_enabled = cur_lazy
+        if lazy_changed and cur_lazy:
+            # Release full-file cache when switching from Full -> Lazy mode
+            self.full_spec_cache = None
+
+        if self.filter_mode or (lazy_changed and self._has_data()):
             self.start_processing()
 
 
