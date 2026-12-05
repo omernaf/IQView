@@ -576,7 +576,7 @@ class DataHandlerMixin:
     # IQ extraction (unchanged — reads directly from file)
     # ------------------------------------------------------------------
 
-    def extract_iq_segment(self, start_sec, end_sec, _prompt_large=True):
+    def extract_iq_segment(self, start_sec, end_sec, _prompt_large=True, _apply_filter=True):
         """
         Extracts raw complex IQ samples from the data source for a given time range.
         Works with both file paths (on-disk) and in-memory bytes buffers (stdin mode).
@@ -645,7 +645,7 @@ class DataHandlerMixin:
 
             # Apply Filter if enabled
             f_min, f_max = self.get_active_filter_bounds()
-            if hasattr(self, 'filter_mode') and self.filter_mode and f_min is not None and f_max is not None:
+            if _apply_filter and hasattr(self, 'filter_mode') and self.filter_mode and f_min is not None and f_max is not None:
                 from iqview.dsp import apply_filter
                 f_type = str(self.settings_mgr.get("core/filter_type", "Elliptic"))
                 f_order = int(self.settings_mgr.get("core/filter_order", 8))

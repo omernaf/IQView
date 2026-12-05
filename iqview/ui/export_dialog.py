@@ -631,25 +631,36 @@ class ExportDialog(QtWidgets.QDialog):
             m2 = s.markers_time[1].value()
             start_sec, end_sec = min(m1, m2), max(m1, m2)
 
-        data = s.extract_iq_segment(start_sec, end_sec)
+        if apply_filter_export:
+            data = s.extract_iq_segment(start_sec, end_sec, _apply_filter=False)
+        else:
+            data = s.extract_iq_segment(start_sec, end_sec)
         if data is None:
             QtWidgets.QMessageBox.warning(self, "Export Failed", "Could not extract data for the selected range.")
             return
 
         if apply_filter_export:
-            from iqview.dsp.dsp import apply_bpf
-            f_low, f_high = s.filter_bounds[0], s.filter_bounds[1]
+            from iqview.dsp import apply_filter
+            bounds = getattr(s, 'filter_bounds', [])
+            if len(bounds) < 2:
+                QtWidgets.QMessageBox.warning(self, "Export Failed", "Two filter bounds are required for filtered export.")
+                return
+            f_low, f_high = min(float(bounds[0]), float(bounds[1])), max(float(bounds[0]), float(bounds[1]))
             try:
-                filter_type = s.settings_mgr.get('dsp/filter_type', 'Elliptic')
-                filter_order = int(s.settings_mgr.get('dsp/filter_order', 8))
-                filter_ripple = float(s.settings_mgr.get('dsp/filter_ripple', 0.1))
-                filter_stopband = float(s.settings_mgr.get('dsp/filter_stopband', 60.0))
-                bessel_norm = s.settings_mgr.get('dsp/filter_bessel_norm', 'phase')
-                
-                data = apply_bpf(
-                    data, s.rate, f_low - s.fc, f_high - s.fc, 
-                    filter_type=filter_type, order=filter_order, 
-                    rp=filter_ripple, rs=filter_stopband, bessel_norm=bessel_norm
+                filter_type = str(s.settings_mgr.get('core/filter_type', 'Elliptic'))
+                filter_order = int(s.settings_mgr.get('core/filter_order', 8))
+                filter_ripple = float(s.settings_mgr.get('core/filter_ripple', 0.1))
+                filter_stopband = float(s.settings_mgr.get('core/filter_stopband', 60.0))
+                filter_taps = int(s.settings_mgr.get('core/filter_taps', 101))
+                fir_window = str(s.settings_mgr.get('core/fir_window', 'Hamming'))
+                bessel_norm = str(s.settings_mgr.get('core/filter_bessel_norm', 'phase'))
+
+                data = apply_filter(
+                    data, s.rate, f_low - s.fc, f_high - s.fc,
+                    filter_type=filter_type, order=filter_order,
+                    rp=filter_ripple, rs=filter_stopband,
+                    filter_taps=filter_taps, fir_window=fir_window,
+                    mode='bpf', bessel_norm=bessel_norm
                 )
             except Exception as e:
                 QtWidgets.QMessageBox.critical(self, "Export Error", f"Filter failed: {str(e)}")
