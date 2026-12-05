@@ -593,8 +593,9 @@ class DataHandlerMixin:
             if start_sample > end_sample: start_sample, end_sample = end_sample, start_sample
             start_sample = max(0, start_sample)
             total_samples = self.get_total_samples()
-            if total_samples > 0:
-                end_sample = min(total_samples, end_sample)
+            if total_samples <= 0:
+                return None
+            end_sample = min(total_samples, end_sample)
 
             num_samples = end_sample - start_sample
             if num_samples <= 0: return None
@@ -617,6 +618,7 @@ class DataHandlerMixin:
             item_size = np.dtype(self.data_type).itemsize
             read_multiplier = 2 if self.is_complex else 1
             offset = start_sample * read_multiplier * item_size
+            target_float = np.float64 if self.data_type == np.float64 else np.float32
 
             # Open the source — either an in-memory BytesIO or a real file
             elem_mult = read_multiplier * item_size
@@ -628,18 +630,22 @@ class DataHandlerMixin:
                     chunk_bytes = chunk_bytes[:(len(chunk_bytes) // elem_mult) * elem_mult]
                 if not chunk_bytes:
                     return None
-                raw_data = np.frombuffer(chunk_bytes, dtype=self.data_type).astype(np.float32)
+                raw_data = np.frombuffer(chunk_bytes, dtype=self.data_type).astype(target_float)
             else:
                 with open(self.data_source, 'rb') as f:
                     f.seek(offset)
-                    raw_data = np.fromfile(f, dtype=self.data_type, count=num_samples * read_multiplier).astype(np.float32)
+                    raw_data = np.fromfile(f, dtype=self.data_type, count=num_samples * read_multiplier).astype(target_float)
+                if self.is_complex and (len(raw_data) % 2 != 0):
+                    raw_data = raw_data[:-1]
+                if len(raw_data) == 0:
+                    return None
 
             if self.data_type == np.int16:
                 raw_data /= 32768.0
 
             norm_db = float(getattr(self, 'norm_db', 0.0))
             if norm_db != 0.0:
-                raw_data *= np.float32(10.0 ** (-norm_db / 20.0))
+                raw_data *= target_float(10.0 ** (-norm_db / 20.0))
 
             if self.is_complex:
                 if self.data_type == np.float64:
@@ -647,7 +653,8 @@ class DataHandlerMixin:
                 else:
                     complex_data = raw_data[0::2].astype(np.float32) + 1j * raw_data[1::2].astype(np.float32)
             else:
-                complex_data = raw_data.astype(np.complex64)
+                out_cplx = np.complex128 if self.data_type == np.float64 else np.complex64
+                complex_data = raw_data.astype(out_cplx)
 
             # Apply Filter if enabled
             f_min, f_max = self.get_active_filter_bounds()
