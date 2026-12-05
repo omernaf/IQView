@@ -1404,7 +1404,7 @@ class Base1DPlotView(QWidget):
 
         angle = 90 if is_primary else 0
         s = getattr(self, "settings_mgr", None) or getattr(self.parent_window, "settings_mgr", None)
-        theme = self._get_theme_name()
+        theme = self._get_theme_name().lower()
         color = s.get(f"ui/{theme}/marker_grid_color", "#c8c8ff") if s else "#c8c8ff"
         style_name = s.get(f"ui/{theme}/marker_grid_style", "SolidLine") if s else "SolidLine"
         alpha = int(s.get("ui/marker_grid_alpha", 50)) if s else 50
