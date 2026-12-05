@@ -30,6 +30,7 @@
 - **Descending FFT Size Dropdown Ordering**: Reversed the FFT Size dropdown lists in both the main sidebar (`SidePanel`) and Settings dialog (`SettingsDialog`) to order from largest to smallest (`65536` down to `32`), so scrolling up over the dropdown increases FFT size and scrolling down decreases it.
 
 ### Fixed
+- **GNSS Non-Integer-kHz Sample-Count Rounding (`iqview/plugins/builtin/gnss_detector.py`)**: Clamped `usable_blocks` in `pcps_search_channel()` and padded `extract_and_ddc()` slice rounding so non-integer-kHz sample rates (e.g. `16.367667 MHz` GPS L5) no longer fail acquisition across all PRNs.
 - **GPS L5 I5 Spreading Code Generation (`iqview/plugins/builtin/gnss_detector.py`)**: Wrapped the `XB` LFSR sequence modulo its natural 8191-chip period instead of 10230 chips in `generate_gps_l5i()`, matching IS-GPS-705 chip-for-chip across all 32 PRNs.
 - **Channelizer Energy Detector Power Units (`iqview/plugins/builtin/channelizer_detector.py`)**: Computed instantaneous power (`|IQ|²`) instead of linear amplitude (`|IQ|`) for the energy detector FIR/IIR envelope so dB thresholds (`10^(dB/10)`) and reported `peak_above_iir_db` match true power SNR.
 - **PluginChain Cycle Detection (`iqview/plugins/chain.py`)**: Added thread-local cycle detection across file loading, step resolution, and chain execution so self-referential or mutually recursive `PluginChain` definitions raise a clear `ValueError` instead of `RecursionError`.

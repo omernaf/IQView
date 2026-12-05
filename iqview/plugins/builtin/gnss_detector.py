@@ -517,7 +517,7 @@ def extract_and_ddc(
     Uses an in-memory spectral slice with a 12th-order smooth anti-aliasing
     low-pass filter, executing in milliseconds even on 100+ MSPS streams.
     """
-    needed_in = min(len(iq_in), int(round(duration_s * fs_in)))
+    needed_in = min(len(iq_in), int(np.ceil(duration_s * fs_in)) + 1)
     if needed_in <= 0:
         return np.array([], dtype=np.complex64), target_fs
 
@@ -584,8 +584,10 @@ def pcps_search_channel(
     Returns satellite acquisition parameters if PNR >= pnr_threshold, else None.
     """
     samples_per_ms = len(sampled_code_1ms)
-    total_needed = samples_per_ms * num_blocks
-    if len(baseband_iq) < total_needed:
+    if samples_per_ms <= 0 or len(baseband_iq) < samples_per_ms:
+        return None
+    usable_blocks = min(int(num_blocks), len(baseband_iq) // samples_per_ms)
+    if usable_blocks <= 0:
         return None
 
     code_fft_conj = np.conj(sp_fft.fft(sampled_code_1ms))
@@ -596,7 +598,7 @@ def pcps_search_channel(
     # 2D search loop: wipe Doppler per candidate bin and circular-correlate
     for d_idx, fd in enumerate(doppler_bins):
         wipe_carrier = np.exp(-1j * 2.0 * np.pi * fd * t_1ms).astype(np.complex64)
-        for b in range(num_blocks):
+        for b in range(usable_blocks):
             blk = baseband_iq[b * samples_per_ms : (b + 1) * samples_per_ms] * wipe_carrier
             R = sp_fft.ifft(sp_fft.fft(blk) * code_fft_conj)
             corr_grid[d_idx] += np.abs(R).astype(np.float32) ** 2
