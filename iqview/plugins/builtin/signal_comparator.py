@@ -162,10 +162,7 @@ def _load_signal2(path: str, default_fs: float, default_fc: float, max_samples: 
     # 3. NumPy arrays
     elif ext == ".npy":
         arr = np.load(norm_path)
-        if np.iscomplexobj(arr):
-            samples = arr.astype(np.complex64).ravel()
-        else:
-            samples = arr.astype(np.float32).view(np.complex64).ravel()
+        samples = np.asarray(arr, dtype=np.complex64).ravel()
 
     # 4. Raw binary formats (.32fc, .16tc, .32f, etc.)
     else:
