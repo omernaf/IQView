@@ -30,6 +30,7 @@
 - **Descending FFT Size Dropdown Ordering**: Reversed the FFT Size dropdown lists in both the main sidebar (`SidePanel`) and Settings dialog (`SettingsDialog`) to order from largest to smallest (`65536` down to `32`), so scrolling up over the dropdown increases FFT size and scrolling down decreases it.
 
 ### Fixed
+- **Plugin Plot View X-Region Validation (`iqview/ui/plugin_plot_view.py`)**: Validated X-region `x_start`/`x_end` finiteness, `color` validity (falling back to `#888888` for `None`/`""`/invalid strings), and clamped `alpha` to `[0.0, 1.0]` so malformed plugin regions never crash `_render_current_subplot()`.
 - **Frequency Domain Filter Persistence Across Oversampling (`iqview/ui/frequency_domain/view.py`)**: Re-applied active `BPF`/`BSF` filters via `_apply_filter_and_replot()` inside `set_samples()` when changing oversampling so filtered spectra match the checked filter state.
 - **Frequency Domain Filter Disabled for Non-Normal Operators (`iqview/ui/frequency_domain/view.py`)**: Disabled `btn_bpf`, cleared active filter state, blocked `FILTER` mode entry, and guarded `_apply_filter_and_replot()` whenever a non-`"Normal"` preprocessing operator is active (and re-enabled `btn_bpf` on return to `"Normal"`).
 - **Frequency Domain PSD Plot Markers, Colors & Region Bounds (`iqview/ui/frequency_domain/view.py`)**: Restored `MAG_ENDLESS` markers, applied active theme marker pens and z-orders, updated `stats_region`/`filter_region` bounds to match the PSD frequency axis, and rebuilt shadow grids inside `_update_plot_dynamic()`.

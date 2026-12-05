@@ -5,7 +5,7 @@ from PyQt6.QtWidgets import (
     QButtonGroup, QLabel, QFrame, QScrollBar, QGridLayout, QComboBox
 )
 from PyQt6.QtCore import Qt
-from PyQt6.QtGui import QFont
+from PyQt6.QtGui import QColor, QFont
 
 from .widgets import CustomViewBox, format_tooltip_with_keybind
 from .base_1d import Base1DPlotView, Base1DMarkerPanel
@@ -403,13 +403,31 @@ class PluginPlotView(Base1DPlotView):
         norm_regions = []
         for reg in raw_regions:
             if isinstance(reg, dict) and "x_start" in reg and "x_end" in reg:
+                try:
+                    x0 = float(reg["x_start"])
+                    x1 = float(reg["x_end"])
+                except (TypeError, ValueError):
+                    continue
+                if not (np.isfinite(x0) and np.isfinite(x1)):
+                    continue
+                raw_color = reg.get("color")
+                c_str = str(raw_color).strip() if raw_color is not None else ""
+                if not c_str or not QColor(c_str).isValid():
+                    c_str = "#888888"
+                try:
+                    alpha = float(reg.get("alpha", 0.18))
+                except (TypeError, ValueError):
+                    alpha = 0.18
+                if not np.isfinite(alpha):
+                    alpha = 0.18
+                alpha = max(0.0, min(1.0, alpha))
                 norm_regions.append({
-                    "x_start": float(reg["x_start"]),
-                    "x_end": float(reg["x_end"]),
-                    "color": str(reg.get("color", "#888888")),
-                    "alpha": float(reg.get("alpha", 0.18)),
-                    "label": str(reg.get("label", "")),
-                    "text": str(reg.get("text", "")),
+                    "x_start": x0,
+                    "x_end": x1,
+                    "color": c_str,
+                    "alpha": alpha,
+                    "label": str(reg.get("label") or ""),
+                    "text": str(reg.get("text") or ""),
                 })
 
         return {
@@ -652,12 +670,25 @@ class PluginPlotView(Base1DPlotView):
         y_lo, y_hi = self._get_y_bounds()
         y_mid = 0.5 * (y_lo + y_hi)
         for reg in active_regions:
-            x0, x1 = float(reg["x_start"]), float(reg["x_end"])
-            if x1 <= x0:
+            try:
+                x0, x1 = float(reg["x_start"]), float(reg["x_end"])
+            except (KeyError, TypeError, ValueError):
                 continue
-            c_hex = reg.get("color", "#888888")
-            alpha = float(reg.get("alpha", 0.18))
-            qcol = QColor(c_hex)
+            if not (np.isfinite(x0) and np.isfinite(x1)) or x1 <= x0:
+                continue
+            raw_c = reg.get("color")
+            c_hex = str(raw_c).strip() if raw_c is not None else ""
+            qcol = QColor(c_hex) if c_hex else QColor("#888888")
+            if not qcol.isValid():
+                c_hex = "#888888"
+                qcol = QColor(c_hex)
+            try:
+                alpha = float(reg.get("alpha", 0.18))
+            except (TypeError, ValueError):
+                alpha = 0.18
+            if not np.isfinite(alpha):
+                alpha = 0.18
+            alpha = max(0.0, min(1.0, alpha))
             qcol.setAlphaF(alpha)
             bcol = QColor(c_hex)
             bcol.setAlphaF(min(1.0, alpha * 1.8))
