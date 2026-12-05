@@ -504,28 +504,18 @@ class OverlayManagerMixin:
         )
         brush = pg.mkBrush(fc)
 
-        movable = not overlay.locked
+        # Always keep LinearRegionItem movable=False (InfiniteLine rule) so it never
+        # intercepts Ctrl-zoom, Space-pan, or marker clicks inside the band.
         region = pg.LinearRegionItem(
             values=[min(v0, v1), max(v0, v1)],
             orientation=orientation,
             brush=brush,
             pen=pen,
-            movable=movable,
+            movable=False,
         )
         tip = overlay.get_truncated_hover()
         if tip:
             region.setToolTip(tip)
-
-        if movable:
-            oid = overlay.id
-            def _on_region_changed(region=region, overlay=overlay, oid=oid):
-                r0, r1 = region.getRegion()
-                if overlay.shape == OverlayShape.X_REGION:
-                    overlay.points = [(r0, 0.0), (r1, 0.0)]
-                else:
-                    overlay.points = [(0.0, r0), (0.0, r1)]
-                self._persist_overlay_drag(oid, points=overlay.points)
-            region.sigRegionChangeFinished.connect(_on_region_changed)
 
         return region
 
