@@ -554,7 +554,7 @@ class SidePanel(QFrame):
             self.rbw_display.setText(f"{rbw:.2f} Hz")
         
         # dt = step_size / Fs
-        if self.overlap_percent >= 100.0:
+        if not np.isfinite(self.overlap_percent) or self.overlap_percent >= 100.0:
             step_size = 1
         else:
             step_size = int(self.window_size * (1.0 - self.overlap_percent / 100.0))
@@ -602,15 +602,21 @@ class SidePanel(QFrame):
         self.on_edit_finished()
         
     def on_overlap_edited(self):
+        def _fmt_overlap(v: float) -> str:
+            if v >= 100.0:
+                return "MAX"
+            return f"{v:.2f}" if v > 99.9 else f"{v:.1f}"
+
         text = self.overlap_edit.text().strip()
-        if text.upper() == "MAX" or text in ("100", "100.0", "100%") or text.startswith("100"):
+        if text.upper() == "MAX":
             self.overlap_percent = 100.0
             self.overlap_edit.setText("MAX")
             self.on_edit_finished()
             return
 
         try:
-            val = float(text.replace("%", "").strip())
+            clean = text[:-1].strip() if text.endswith("%") else text
+            val = float(clean)
             if not np.isfinite(val):
                 raise ValueError("Non-finite overlap")
             if val >= 100.0:
@@ -618,13 +624,10 @@ class SidePanel(QFrame):
                 self.overlap_edit.setText("MAX")
             else:
                 self.overlap_percent = float(np.clip(val, 0.0, 99.99))
-                self.overlap_edit.setText(f"{self.overlap_percent:.1f}")
+                self.overlap_edit.setText(_fmt_overlap(self.overlap_percent))
             self.on_edit_finished()
         except ValueError:
-            if self.overlap_percent >= 100.0:
-                self.overlap_edit.setText("MAX")
-            else:
-                self.overlap_edit.setText(f"{self.overlap_percent:.1f}")
+            self.overlap_edit.setText(_fmt_overlap(self.overlap_percent))
             self.update_derived_values()
 
     def on_edit_finished(self):

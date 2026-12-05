@@ -30,6 +30,7 @@
 - **Descending FFT Size Dropdown Ordering**: Reversed the FFT Size dropdown lists in both the main sidebar (`SidePanel`) and Settings dialog (`SettingsDialog`) to order from largest to smallest (`65536` down to `32`), so scrolling up over the dropdown increases FFT size and scrolling down decreases it.
 
 ### Fixed
+- **Sidebar Overlap Input Validation & Rounding (`iqview/ui/side_panel.py`)**: Removed the loose `text.startswith("100")` check (which accepted `"100abc"` as `MAX`), formatted high overlaps (`> 99.9%`) to 2 decimal places so `99.96` never rounds to `100.0`/`MAX`, and guarded `update_derived_values()` against non-finite overlap values.
 - **`FocusLineEdit` Enter Key Commit & Double-Emit Prevention (`iqview/ui/side_panel.py`)**: Committed parsed frequency on Return/Enter before `editingFinished` fires, prevented double-emission on focus-out, and rejected non-finite (`NaN`/`Inf`) inputs in `_parse_hz()`.
 - **Sidebar Tab 2 Frequency Range Sync on `Fs`/`Fc` Edit (`iqview/ui/side_panel.py`)**: Remapped Tab 2's `freq_min_edit`/`freq_max_edit` proportionally whenever `Sample Rate` or `Center Freq` changes in `SidePanel.on_edit_finished()` so switching to Multi-Row never collapses the frequency axis to a 1 Hz sliver.
 - **`ScientificNumberEdit` `NaN`/`Inf` Guard (`iqview/ui/marker_panel.py`)**: Checked `math.isfinite(parsed)` and caught `OverflowError` in `ScientificNumberEdit.value()` so `"inf"` never crashes integer fields and `"NaN"` never silently converts into `min_val`.
