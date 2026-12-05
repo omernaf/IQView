@@ -453,9 +453,16 @@ class ViewportAwareReader(QThread):
                     
                     f.seek(offset_bytes)
                     raw_bytes = f.read(samples_to_read * read_mult * item_size)
-                    
-                    if not raw_bytes or len(raw_bytes) < (samples_to_read * read_mult * item_size):
-                        if not raw_bytes: break
+
+                    if not raw_bytes:
+                        break
+
+                    elem_mult = read_mult * item_size
+                    if len(raw_bytes) % elem_mult != 0:
+                        usable_len = (len(raw_bytes) // elem_mult) * elem_mult
+                        raw_bytes = raw_bytes[:usable_len]
+                        if not raw_bytes:
+                            break
 
                     raw_array = np.frombuffer(raw_bytes, dtype=self.dtype).astype(np.float32)
                     if self.dtype == np.int16:
@@ -667,8 +674,9 @@ class MultiRowProcessor(QThread):
                     f.seek(offset_bytes)
                     raw_bytes = f.read((actual_end - actual_start) * read_mult * item_size)
 
-                    # Truncate to a whole number of samples
-                    usable    = (len(raw_bytes) // item_size) * item_size
+                    # Truncate to a whole number of complete samples (including I/Q pairs)
+                    elem_mult = read_mult * item_size
+                    usable    = (len(raw_bytes) // elem_mult) * elem_mult
                     raw_bytes = raw_bytes[:usable]
 
                     if len(raw_bytes) == 0:
