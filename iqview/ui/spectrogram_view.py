@@ -608,7 +608,7 @@ class SpectrogramView(QWidget):
 
         self._update_spectrum_envelope(spectrogram, fc, rate, min_v, max_v, auto_range)
 
-    def update_spectrogram(self, full_spectrogram, fc, rate, t_start, t_end=None, auto_range=True):
+    def update_spectrogram(self, full_spectrogram, fc, rate, t_start, t_end=None, auto_range=True, total_duration=None):
         if t_end is None:
             t_end = t_start
             t_start = 0.0
@@ -635,8 +635,15 @@ class SpectrogramView(QWidget):
 
         self.view_box.setLimits(xMin=None, xMax=None, yMin=None, yMax=None)
         self._set_image_and_rect(full_spectrogram, fc, rate, t_start, t_end, levels)
-        
-        self.full_t_range = (0.0, t_end)
+
+        parent_dur = getattr(self.parent_window, 'time_duration', 0.0) if self.parent_window is not None else 0.0
+        if total_duration is not None and total_duration > 0:
+            full_t_end = max(float(total_duration), float(t_end))
+        elif parent_dur and parent_dur > 0:
+            full_t_end = max(float(parent_dur), float(t_end))
+        else:
+            full_t_end = float(t_end)
+        self.full_t_range = (0.0, full_t_end)
         self.full_f_range = (fc - rate/2, fc + rate/2)
         
         if auto_range:

@@ -438,7 +438,8 @@ class DataHandlerMixin:
         else:
             self.spectrogram_view.update_spectrogram(
                 full_spectrogram, self.fc, self.rate, t_start, t_end,
-                auto_range=self.is_first_load
+                auto_range=self.is_first_load,
+                total_duration=total_duration,
             )
 
         self.is_first_load = False
