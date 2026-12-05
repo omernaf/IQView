@@ -185,7 +185,13 @@ def _measure_lora_obw(iq: np.ndarray, fs: float, obw_percent: float = 99.0) -> T
             active_mask = frame_pwr >= 0.5 * q_max
         pxx = np.mean(frames[active_mask], axis=0)
         if np.sum(low_frames) >= 1:
-            quiet_psd = np.mean(frames[low_frames], axis=0)
+            # Only treat low_frames as pure-noise reference if they are genuinely quiet
+            # relative to active frames (rejecting partial-overlap burst edge frames
+            # when leading/trailing padding is shorter than nperseg).
+            active_med_pwr = float(np.median(frame_pwr[active_mask]))
+            low_med_pwr = float(np.median(frame_pwr[low_frames]))
+            if low_med_pwr <= 0.35 * active_med_pwr:
+                quiet_psd = np.mean(frames[low_frames], axis=0)
     else:
         pxx = np.mean(frames, axis=0)
 
@@ -218,10 +224,10 @@ def _measure_lora_obw(iq: np.ndarray, fs: float, obw_percent: float = 99.0) -> T
         n_quiet = float(np.median(q_int))
 
     if n_quiet is not None and n_quiet > 1e-30:
-        if mu_noise > 1.8 * n_quiet:
+        if mu_noise > 1.6 * n_quiet:
             has_oob = False
         else:
-            has_oob = env_top > mu_noise + max(4.0 * sigma_env, 0.18 * mu_noise)
+            has_oob = env_top > max(2.2 * mu_noise, mu_noise + 4.0 * sigma_env)
     else:
         has_oob = env_top > 2.6 * max(mu_noise, 1e-30)
 
