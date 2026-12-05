@@ -123,9 +123,17 @@ exec "/opt/iqview/venv/bin/iqview" "$@"
 EOF
 chmod +x /usr/bin/iqview
 
+# Remove any legacy /usr/local/bin/iqview symlink that would shadow /usr/bin/iqview
+if [ -L /usr/local/bin/iqview ]; then
+    LINK_TARGET=$(readlink /usr/local/bin/iqview || true)
+    case "$LINK_TARGET" in
+        /opt/iqview/*) rm -f /usr/local/bin/iqview ;;
+    esac
+fi
+
 # Trigger desktop integration to set up associations
 echo "Configuring desktop integration and file associations..."
-/usr/bin/iqview --install-desktop
+IQVIEW_LAUNCHER_PATH="/usr/bin/iqview" /usr/bin/iqview --install-desktop
 
 echo "IQView installation complete."
 exit 0
@@ -203,9 +211,17 @@ exec "/opt/iqview/venv/bin/iqview" "$@"
 EOF
 chmod +x /usr/bin/iqview
 
+# Remove any legacy /usr/local/bin/iqview symlink that would shadow /usr/bin/iqview
+if [ -L /usr/local/bin/iqview ]; then
+    LINK_TARGET=$(readlink /usr/local/bin/iqview || true)
+    case "$LINK_TARGET" in
+        /opt/iqview/*) rm -f /usr/local/bin/iqview ;;
+    esac
+fi
+
 # Trigger desktop integration to set up associations
 echo "Configuring desktop integration and file associations..."
-/usr/bin/iqview --install-desktop
+IQVIEW_LAUNCHER_PATH="/usr/bin/iqview" /usr/bin/iqview --install-desktop
 
 echo "IQView installation complete."
 exit 0

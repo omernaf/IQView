@@ -123,6 +123,15 @@ def get_executable_path() -> str:
     Checks all candidate script locations (including per-user Scripts when Python is installed for all users).
     Falls back to pythonw/python if no standalone wrapper exists.
     """
+    if os.name != "nt":
+        # Prefer an explicit system launcher wrapper (e.g. Debian /usr/bin/iqview
+        # which strips host Qt theme env vars to prevent PyQt6 symbol collisions).
+        env_launcher = os.environ.get("IQVIEW_LAUNCHER_PATH", "").strip()
+        if env_launcher and os.path.exists(env_launcher):
+            return os.path.abspath(env_launcher)
+        if os.path.normpath(sys.prefix).startswith("/opt/iqview") and os.path.exists("/usr/bin/iqview"):
+            return "/usr/bin/iqview"
+
     if os.name == "nt":
         script_names = ["iqview-gui.exe", "iqview.exe", "iqview-gui.cmd", "iqview.cmd", "iqview-gui.bat", "iqview.bat"]
     else:
@@ -265,12 +274,19 @@ def _sync_script_and_path(exe_path: str):
     elif sys.platform.startswith("linux"):
         if is_admin():
             target_link = "/usr/local/bin/iqview"
-            try:
-                if not os.path.exists(target_link):
-                    os.symlink(exe_path, target_link)
-                    print(f"  [OK] Created symlink at {target_link}")
-            except Exception as e:
-                print(f"  [!] Note: Could not create symlink at {target_link}: {e}")
+            norm_exe = os.path.normpath(os.path.abspath(exe_path))
+            # Never create a /usr/local/bin/iqview symlink when a managed launcher
+            # already exists at /usr/bin/iqview (or exe_path is already in /usr/bin
+            # or /usr/local/bin), otherwise /usr/local/bin shadows /usr/bin/iqview.
+            if norm_exe in ("/usr/bin/iqview", target_link) or os.path.exists("/usr/bin/iqview"):
+                pass
+            else:
+                try:
+                    if not os.path.exists(target_link):
+                        os.symlink(exe_path, target_link)
+                        print(f"  [OK] Created symlink at {target_link}")
+                except Exception as e:
+                    print(f"  [!] Note: Could not create symlink at {target_link}: {e}")
         else:
             exe_dir = os.path.dirname(os.path.abspath(exe_path))
             path_dirs = [os.path.normpath(p) for p in os.environ.get("PATH", "").split(":") if p]
