@@ -46,7 +46,7 @@ def _process_constellation(samples: np.ndarray, rate: float,
         return np.empty(0, dtype=np.complex64)
 
     # 1. Frequency Offset Correction: e^(-j 2pi f_offset t)
-    if abs(freq_hz) > 1e-9:
+    if abs(freq_hz) > 1e-9 and rate > 0:
         t = np.arange(n, dtype=np.float64) / rate
         cfo_corr = np.exp(-1j * 2.0 * np.pi * freq_hz * t).astype(np.complex64)
         samples = samples * cfo_corr
