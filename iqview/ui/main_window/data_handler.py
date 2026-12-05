@@ -78,7 +78,7 @@ class DataHandlerMixin:
 
         # ---- Multi-row mode check ----
         num_rows = getattr(self, '_multirow_num_rows', 1)
-        if num_rows > 1 and isinstance(self.data_source, str):
+        if num_rows > 1 and isinstance(self.data_source, (str, bytes, bytearray)):
             self._start_multirow_processing()
             return
 
