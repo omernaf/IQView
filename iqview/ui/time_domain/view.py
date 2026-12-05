@@ -60,6 +60,7 @@ class TimeDomainView(Base1DPlotView):
         
         # Mode-specific Y-zoom states (yMin, yMax)
         self.zoom_y_dict = {}
+        self._first_plot = True
         
         # Grid variables (added for Shadow Markers)
         self.grid_time_enabled = False
@@ -447,7 +448,7 @@ class TimeDomainView(Base1DPlotView):
     def _update_plot(self, data, y_label):
         # 1. Save current view ranges (if not first run)
         old_x_range = None
-        if hasattr(self, 'view_box') and self.view_box.viewRect() is not None:
+        if not self._first_plot and hasattr(self, 'view_box') and self.view_box.viewRect() is not None:
             old_x_range, old_y_range = self.view_box.viewRange()
             self.zoom_y_dict[self.y_label_text] = old_y_range
 
@@ -543,6 +544,7 @@ class TimeDomainView(Base1DPlotView):
         # 7. Finalize limits
         self.view_box.setLimits(xMin=t_start - t_pad, xMax=t_end + t_pad,
                                 yMin=y_min_data - y_pad, yMax=y_max_data + y_pad)
+        self._first_plot = False
         
         if hasattr(self, 'stats_region') and self.stats_region.isVisible():
             self.update_statistics()
