@@ -963,6 +963,10 @@ class ViewControllerMixin:
                     row0_plot = self.multi_row_view.rows[0]['plot']
                     row0_time_vr = row0_plot.viewRange()[1] if is_waterfall else row0_plot.viewRange()[0]
                     self._multirow_start_sample = max(0, int(round(row0_time_vr[0] * self.rate)))
+                    self._multirow_samples_per_row = max(
+                        1, int(round((row0_time_vr[1] - row0_time_vr[0]) * self.rate))
+                    )
+                    self.multi_row_view._current_rel_time = (0.0, 1.0)
                 if hasattr(self, '_schedule_multirow_rerender'):
                     self._schedule_multirow_rerender()
                 return
