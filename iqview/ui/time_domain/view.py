@@ -583,8 +583,6 @@ class TimeDomainView(Base1DPlotView):
                   self.marker_panel.center_v1, self.marker_panel.center_v2, self.marker_panel.center_v3]:
             w.blockSignals(True); w.clear(); w.blockSignals(False)
 
-        if not sorted_m: return
-
         # Update columns
         for i in range(2):
             if i < len(sorted_m):

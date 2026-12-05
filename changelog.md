@@ -30,6 +30,7 @@
 - **Descending FFT Size Dropdown Ordering**: Reversed the FFT Size dropdown lists in both the main sidebar (`SidePanel`) and Settings dialog (`SettingsDialog`) to order from largest to smallest (`65536` down to `32`), so scrolling up over the dropdown increases FFT size and scrolling down decreases it.
 
 ### Fixed
+- **Time Domain Empty-Marker Lock Button Reset (`iqview/ui/time_domain/view.py`)**: Removed the early return on empty markers in `TimeDomainView.update_marker_info()` so `set_locks_enabled(False, False)` and grid updates always run when 0 markers are placed.
 - **Time Domain `stats_region` `movable=False` (`iqview/ui/time_domain/view.py`)**: Created `TimeDomainView.stats_region` with `movable=False` (upholding the `InfiniteLine` rule) so dragging passes cleanly through `CustomViewBox` without desyncing `stats_bounds`.
 - **Time Domain Sample-Accurate Time Axis (`iqview/ui/time_domain/view.py`)**: Replaced `np.linspace(start_time, end_time, N)` (which stretched timestamps by `N / (N - 1)`) with exact `start_time + np.arange(N, dtype=np.float64) / sample_rate` on initialization and oversampling updates.
 - **1D Marker Panel `FILTER` Mode Delta/Center Lock Enablement (`iqview/ui/base_1d/marker_panel.py`)**: Stopped `update_mode_ui()` from permanently disabling `btn_lock_delta` and `btn_lock_center` when entering `FILTER` mode.
