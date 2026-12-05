@@ -701,26 +701,30 @@ class SidePanel(QFrame):
 
     def on_multirow_edit_finished(self):
         """Collect multi-row parameters and emit multirowChanged."""
-        try:
-            num_rows = max(1, int(float(self.num_rows_edit.text())))
-            self.num_rows_edit.setText(str(num_rows))
-        except ValueError:
+        def _parse_int_field(edit, min_val, fallback):
+            try:
+                raw = float(edit.text().strip())
+                if not np.isfinite(raw):
+                    raise ValueError("Non-finite value")
+                val = max(min_val, int(raw))
+                edit.setText(str(val))
+                return val, True
+            except (ValueError, OverflowError):
+                edit.setText(str(fallback))
+                return fallback, False
+
+        prev_rows = getattr(self.parent_window, '_multirow_num_rows', 1) if self.parent_window else 1
+        num_rows, ok_rows = _parse_int_field(self.num_rows_edit, 1, max(1, int(prev_rows)))
+        if not ok_rows:
             return
 
-        try:
-            start_sample = max(0, int(float(self.start_sample_edit.text())))
-        except ValueError:
-            start_sample = 0
+        prev_start = getattr(self.parent_window, '_multirow_start_sample', 0) if self.parent_window else 0
+        prev_spr   = getattr(self.parent_window, '_multirow_samples_per_row', 0) if self.parent_window else 0
+        prev_per   = getattr(self.parent_window, '_multirow_period', 0) if self.parent_window else 0
 
-        try:
-            spr = max(0, int(float(self.samples_per_row_edit.text())))
-        except ValueError:
-            spr = 0
-
-        try:
-            period = max(0, int(float(self.period_edit.text())))
-        except ValueError:
-            period = 0
+        start_sample, _ = _parse_int_field(self.start_sample_edit, 0, max(0, int(prev_start)))
+        spr, _          = _parse_int_field(self.samples_per_row_edit, 0, max(0, int(prev_spr)))
+        period, _       = _parse_int_field(self.period_edit, 0, max(0, int(prev_per)))
 
         self.multirowChanged.emit({
             'num_rows':        num_rows,
