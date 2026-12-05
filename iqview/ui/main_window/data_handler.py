@@ -210,6 +210,8 @@ class DataHandlerMixin:
         """Called by SpectrogramView whenever the visible range changes."""
         if self.data_source is None:
             return
+        if hasattr(self, 'spectrogram_stack') and self.spectrogram_stack.currentIndex() == 1:
+            return
 
         self._update_sidebar_from_single_view()
 
