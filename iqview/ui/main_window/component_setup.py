@@ -328,6 +328,7 @@ class UIComponentsMixin:
         self.spectrogram_stack = QStackedWidget()
         self.spectrogram_stack.addWidget(self.spectrogram_view.glw_plot)  # index 0
         self.spectrogram_stack.addWidget(self.multi_row_view)              # index 1
+        self.spectrogram_stack.currentChanged.connect(self._on_spectrogram_stack_changed)
         self.spectrogram_view.layout.addWidget(self.spectrogram_stack, 0, 1)
 
         self.spec_v_splitter.addWidget(self.spectrogram_view)
@@ -346,8 +347,20 @@ class UIComponentsMixin:
         self.set_interaction_mode('TIME')
         QTimer.singleShot(250, lambda: self.set_interaction_mode('TIME'))
 
+    def _on_spectrogram_stack_changed(self, index):
+        """Hide 1-Row scrollbars in Multi-Row mode and restore them when returning to 1-Row."""
+        if not hasattr(self, 'spectrogram_view') or self.spectrogram_view is None:
+            return
+        if index == 1:
+            self.spectrogram_view.x_scroll.hide()
+            self.spectrogram_view.y_scroll.hide()
+        else:
+            self.spectrogram_view.update_scrollbars()
+
     def _on_top_bar_splitter_moved(self, pos, index):
         """Refresh waterfall viewport resolution when vertical height changes."""
+        if hasattr(self, 'spectrogram_stack') and self.spectrogram_stack.currentIndex() == 1:
+            return
         if hasattr(self, 'spectrogram_view') and self.spectrogram_view.is_waterfall:
             if hasattr(self, 'on_viewport_changed'):
                 self.on_viewport_changed()

@@ -666,6 +666,14 @@ class SpectrogramView(QWidget):
 
     def update_scrollbars(self):
         if self._block_signals: return
+        if (
+            self.parent_window is not None
+            and hasattr(self.parent_window, 'spectrogram_stack')
+            and self.parent_window.spectrogram_stack.currentIndex() == 1
+        ):
+            self.x_scroll.hide()
+            self.y_scroll.hide()
+            return
         self._block_signals = True
         
         xr, yr = self.view_box.viewRange()
