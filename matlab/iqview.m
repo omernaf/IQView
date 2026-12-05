@@ -59,7 +59,16 @@ if strlength(options.Title) > 0
 end
 
 pb = java.lang.ProcessBuilder(cmd_args);
-pb.redirectErrorStream(true);
+% Redirect child stdout/stderr to the OS null sink instead of an unread pipe
+% to prevent blocking/deadlocking IQView once the OS pipe buffer fills (4 KB
+% on Windows, 64 KB on Linux).
+if ispc
+    null_sink = java.io.File('NUL');
+else
+    null_sink = java.io.File('/dev/null');
+end
+pb.redirectOutput(null_sink);
+pb.redirectError(null_sink);
 
 proc = pb.start();
 if ~isempty(data) && ~options.ForceTempFile
