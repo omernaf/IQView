@@ -30,6 +30,7 @@
 - **Descending FFT Size Dropdown Ordering**: Reversed the FFT Size dropdown lists in both the main sidebar (`SidePanel`) and Settings dialog (`SettingsDialog`) to order from largest to smallest (`65536` down to `32`), so scrolling up over the dropdown increases FFT size and scrolling down decreases it.
 
 ### Fixed
+- **Sidebar Numeric Input Validation (`iqview/ui/side_panel.py`)**: Rejected non-positive sample rates (`fs <= 0`) and `NaN`/`Inf` values in `SidePanel` (`fs_edit`, `fc_edit`, `norm_edit`, `overlap_edit`) with clean rollback, preventing downstream `ZeroDivisionError` and `NaN` poisoning.
 - **Marker Lock Toggles in Non-Marker Modes (`iqview/ui/marker_panel.py`)**: Resolved `ZOOM`/`MOVE` to `last_marker_mode` and guarded non-lockable modes (`PLUGINS`, `OVERLAY`, endless) in `MarkerPanel` lock handlers and `flip_m_lock()`, preventing `KeyError` crashes.
 - **Waterfall `LINE`/`HLINE` Overlay Drag Preview (`iqview/ui/widgets.py`)**: Fixed swapped X/Y view coordinates in `CustomViewBox.mouseDragEvent()` so `LINE` and `HLINE` overlay previews render at the cursor position in Waterfall mode.
 - **Plugin Plot View Initial Range & Subplot Zoom Persistence (`iqview/ui/plugin_plot_view.py`)**: Added a `_first_plot` guard and saved the previous subplot's Y-zoom under `prev_y_label` before updating `y_label_text`, preventing off-screen `[0, 1]` clipping on initial render, subplot switches, and plugin re-runs.

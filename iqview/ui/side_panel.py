@@ -585,6 +585,8 @@ class SidePanel(QFrame):
 
         try:
             val = float(text.replace("%", "").strip())
+            if not np.isfinite(val):
+                raise ValueError("Non-finite overlap")
             if val >= 100.0:
                 self.overlap_percent = 100.0
                 self.overlap_edit.setText("MAX")
@@ -601,14 +603,32 @@ class SidePanel(QFrame):
 
     def on_edit_finished(self):
         try:
-            self.fs = float(self.fs_edit.text())
-            self.fc = float(self.fc_edit.text())
+            new_fs = float(self.fs_edit.text())
+            if not np.isfinite(new_fs) or new_fs <= 0.0:
+                self.fs_edit.blockSignals(True)
+                self.fs_edit.setText(f"{self.fs:g}")
+                self.fs_edit.blockSignals(False)
+                return
+
+            new_fc = float(self.fc_edit.text())
+            if not np.isfinite(new_fc):
+                self.fc_edit.blockSignals(True)
+                self.fc_edit.setText(f"{self.fc:g}")
+                self.fc_edit.blockSignals(False)
+                return
+
+            self.fs = new_fs
+            self.fc = new_fc
             if hasattr(self, 'norm_edit'):
                 try:
-                    self.norm_db = float(self.norm_edit.text())
+                    new_norm = float(self.norm_edit.text())
+                    if not np.isfinite(new_norm):
+                        raise ValueError("Non-finite norm_db")
+                    self.norm_db = new_norm
                 except ValueError:
-                    self.norm_db = 0.0
-                    self.norm_edit.setText("0")
+                    self.norm_edit.blockSignals(True)
+                    self.norm_edit.setText(f"{self.norm_db:g}")
+                    self.norm_edit.blockSignals(False)
             
             self.update_derived_values()
             
@@ -623,7 +643,12 @@ class SidePanel(QFrame):
             }
             self.parametersChanged.emit(params)
         except ValueError:
-            pass
+            self.fs_edit.blockSignals(True)
+            self.fs_edit.setText(f"{self.fs:g}")
+            self.fs_edit.blockSignals(False)
+            self.fc_edit.blockSignals(True)
+            self.fc_edit.setText(f"{self.fc:g}")
+            self.fc_edit.blockSignals(False)
 
     # ------------------------------------------------------------------
     # Multi-row slots (Multi-Row tab)
