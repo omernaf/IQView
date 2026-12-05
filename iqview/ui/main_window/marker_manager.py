@@ -572,6 +572,9 @@ class MarkerManagerMixin:
                             half_delta_clamped = np.clip(abs(new_delta / 2), 0.0, max_half_delta)
                             sorted_m[0].setPos(center - half_delta_clamped); sorted_m[1].setPos(center + half_delta_clamped)
                     else:
+                        lock_m1 = self.marker_panel.btn_lock_m1.isChecked()
+                        lock_m2 = self.marker_panel.btn_lock_m2.isChecked()
+                        old_move_v = m_move.value()
                         if is_p1:
                             if abs(1 - k) > 1e-9:
                                 new_v = (g_prime - k * p_fixed) / (1 - k)
@@ -580,11 +583,13 @@ class MarkerManagerMixin:
                             if abs(k) > 1e-9:
                                 new_v = p_fixed + (g_prime - p_fixed) / k
                                 if f_min <= new_v <= f_max: m_move.setPos(new_v)
-                        
-                    # Crossing detection and swap
-                    if (active_markers[0].value() > active_markers[1].value()):
-                        active_markers[0], active_markers[1] = active_markers[1], active_markers[0]
-                        self.marker_panel.flip_m_lock()
+                        cur_move_v = m_move.value()
+                        crossed = (
+                            (lock_m1 and old_move_v >= p_fixed and cur_move_v < p_fixed) or
+                            (lock_m2 and old_move_v <= p_fixed and cur_move_v > p_fixed)
+                        )
+                        if crossed:
+                            self.marker_panel.flip_m_lock()
                 except ZeroDivisionError: pass
                 
             self.update_marker_info()
@@ -650,15 +655,17 @@ class MarkerManagerMixin:
                 self.active_drag_marker.setPos(2 * ct - potential_other_clamped)
                 other_marker.setPos(potential_other_clamped)
             else:
+                other_v = get_pos(other_marker)
                 self.active_drag_marker.setPos(new_v)
-                # Swap list order if the free marker crossed the locked one
+                # Flip lock ONLY when the free marker genuinely crosses the locked marker
                 lock_m1 = self.marker_panel.btn_lock_m1.isChecked()
                 lock_m2 = self.marker_panel.btn_lock_m2.isChecked()
-                if (lock_m1 or lock_m2) and len(active_markers) == 2:
-                    sorted_m = sorted(active_markers, key=lambda m: m.value())
-                    if active_markers[0] is not sorted_m[0]:  # order flipped
-                        active_markers[0], active_markers[1] = active_markers[1], active_markers[0]
-                        self.marker_panel.flip_m_lock()
+                crossed = (
+                    (lock_m1 and old_v >= other_v and new_v < other_v) or
+                    (lock_m2 and old_v <= other_v and new_v > other_v)
+                )
+                if crossed:
+                    self.marker_panel.flip_m_lock()
         else: self.active_drag_marker.setPos(new_v)
         self.update_marker_info()
 
