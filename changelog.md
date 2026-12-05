@@ -30,6 +30,7 @@
 - **Descending FFT Size Dropdown Ordering**: Reversed the FFT Size dropdown lists in both the main sidebar (`SidePanel`) and Settings dialog (`SettingsDialog`) to order from largest to smallest (`65536` down to `32`), so scrolling up over the dropdown increases FFT size and scrolling down decreases it.
 
 ### Fixed
+- **Waterfall Visible-View Data Export (`iqview/ui/export_dialog.py`)**: Selected the Y-axis view range (`yr`) instead of X-axis (`xr`) when exporting the visible spectrogram segment in Waterfall mode, preventing frequency bounds in Hz from being passed as time bounds in seconds.
 - **Short Capture Spectrogram Rendering (`iqview/dsp/utils.py`)**: Allowed `FileReaderThread` to render captures with length `<= window_size` (exact `== window_size` and zero-padded short captures `0 < N < window_size`) instead of emitting a blank zero-duration spectrogram.
 - **Lazy Spectrogram Ultra-Tight Zoom Coverage (`iqview/dsp/utils.py`)**: Padded `ViewportAwareReader` sample bounds by `±window_size // 2` and computed ceiling row count bounded by file length so zooming tighter than `window_size` samples renders centered spectrogram tiles across 100% of the viewport instead of going blank.
 - **Viewport & Multi-Row Trailing Unaligned Byte Truncation (`iqview/dsp/utils.py`)**: Truncated trailing partial bytes to complete sample/complex-pair boundaries (`read_mult * item_size`) before `np.frombuffer()` in `ViewportAwareReader.run()` and `MultiRowProcessor.run()`, preventing `ValueError` crashes on unaligned files or sliced byte streams.

@@ -620,8 +620,9 @@ class ExportDialog(QtWidgets.QDialog):
         apply_filter_export = False
         
         if self.radio_visible.isChecked():
-            xr, _ = s.spectrogram_view.view_box.viewRange()
-            start_sec, end_sec = xr[0], xr[1]
+            xr, yr = s.spectrogram_view.view_box.viewRange()
+            t_range = yr if getattr(s.spectrogram_view, 'is_waterfall', False) else xr
+            start_sec, end_sec = min(float(t_range[0]), float(t_range[1])), max(float(t_range[0]), float(t_range[1]))
         elif getattr(self, 'radio_filter', None) and self.radio_filter.isChecked():
             # Export data for the whole segment but explicitly run the filter on it
             start_sec, end_sec = 0, s.time_duration
