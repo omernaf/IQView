@@ -372,12 +372,16 @@ def run(samples: np.ndarray, info: PluginContext) -> PluginResult:
         n_total = len(working_bits)
         if n_total < width:
             result.log(f"Overlay #{overlay.id}: bit length ({n_total}) shorter than CRC width ({width}). Marked FAIL.")
-            overlay.color = "#e74c3c"
-            overlay.border_color = "#c0392b"
-            overlay.metadata["crc_valid"] = False
-            overlay.metadata["crc_hex"] = "0x0"
-            overlay.metadata["crc_calculated"] = f"0x{0:0{hex_len}x}"
-            result.update(overlay)
+            new_meta = dict(overlay.metadata or {})
+            new_meta["crc_valid"] = False
+            new_meta["crc_hex"] = "0x0"
+            new_meta["crc_calculated"] = f"0x{0:0{hex_len}x}"
+            result.update(
+                overlay.id,
+                color="#e74c3c",
+                border_color="#c0392b",
+                metadata=new_meta,
+            )
             fail_count += 1
             processed_count += 1
             continue
@@ -425,23 +429,24 @@ def run(samples: np.ndarray, info: PluginContext) -> PluginResult:
 
         # Visual color updates: Green for PASS, Red for FAIL
         if crc_valid:
-            overlay.color = "#2ecc71"
-            overlay.border_color = "#27ae60"
+            new_color = "#2ecc71"
+            new_border_color = "#27ae60"
             pass_count += 1
         else:
-            overlay.color = "#e74c3c"
-            overlay.border_color = "#c0392b"
+            new_color = "#e74c3c"
+            new_border_color = "#c0392b"
             fail_count += 1
 
-        # Strip CRC and update overlay payload bits
-        overlay.metadata["bits"]           = _bits_to_str(payload_bits)
-        overlay.metadata["hex"]            = _bits_to_hex(payload_bits)
-        overlay.metadata["num_bits"]       = len(payload_bits)
-        overlay.metadata["crc_valid"]      = bool(crc_valid)
-        overlay.metadata["crc_hex"]        = f"0x{rx_crc_val:0{hex_len}x}"
-        overlay.metadata["crc_calculated"] = f"0x{calc_crc:0{hex_len}x}"
-        overlay.metadata["crc_poly"]       = f"0x{poly:X}"
-        overlay.metadata["crc_bits"]       = width
+        # Strip CRC and build updated overlay metadata without mutating snapshot in-place
+        new_meta = dict(overlay.metadata or {})
+        new_meta["bits"]           = _bits_to_str(payload_bits)
+        new_meta["hex"]            = _bits_to_hex(payload_bits)
+        new_meta["num_bits"]       = len(payload_bits)
+        new_meta["crc_valid"]      = bool(crc_valid)
+        new_meta["crc_hex"]        = f"0x{rx_crc_val:0{hex_len}x}"
+        new_meta["crc_calculated"] = f"0x{calc_crc:0{hex_len}x}"
+        new_meta["crc_poly"]       = f"0x{poly:X}"
+        new_meta["crc_bits"]       = width
 
         base_hover = (getattr(overlay, "hover_str", "") or "").strip()
         kept_lines = [
@@ -457,11 +462,16 @@ def run(samples: np.ndarray, info: PluginContext) -> PluginResult:
         updated_hover = format_hover_bits(
             "\n".join(kept_lines),
             payload_bits,
-            hex_str=overlay.metadata["hex"],
+            hex_str=new_meta["hex"],
         )
-        overlay.hover_str = updated_hover
 
-        result.update(overlay, hover_str=updated_hover)
+        result.update(
+            overlay.id,
+            color=new_color,
+            border_color=new_border_color,
+            metadata=new_meta,
+            hover_str=updated_hover,
+        )
         processed_count += 1
 
     result.log(
