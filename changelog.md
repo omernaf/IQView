@@ -30,6 +30,7 @@
 - **Descending FFT Size Dropdown Ordering**: Reversed the FFT Size dropdown lists in both the main sidebar (`SidePanel`) and Settings dialog (`SettingsDialog`) to order from largest to smallest (`65536` down to `32`), so scrolling up over the dropdown increases FFT size and scrolling down decreases it.
 
 ### Fixed
+- **Ellipse Gabor Analyzer Long-Pulse FFT Truncation (`iqview/plugins/builtin/ellipse_gabor_analyzer.py`)**: Prevented `n_fft_hi` from falling below `len(z_sub)` (using `next_fast_len(len(z_sub))` for long segments) so ellipses longer than 65,536 samples no longer truncate centered pulses before computing `sigma_f`.
 - **Signal Comparator Real `.npy` Loader (`iqview/plugins/builtin/signal_comparator.py`)**: Converted `.npy` arrays via `np.asarray(arr, dtype=np.complex64).ravel()` instead of `.view(np.complex64)`, preventing crashes on odd-length or 2D arrays and preserving real-valued waveforms.
 - **Signal Comparator Mismatched-Length PSD Axis (`iqview/plugins/builtin/signal_comparator.py`)**: Preserved Signal 2's own frequency axis `freqs_psd2` for `obw2_hz`/`cfo2_hz` and interpolated onto the finer frequency grid for Plot 6 so comparing signals of different lengths no longer corrupts centroid/OBW measurements or plot axes.
 - **LoRa Auto-OBW on Tight Padded Overlays (`iqview/plugins/builtin/lora_demodulator.py`)**: Filtered out burst-contaminated edge frames from `quiet_psd` and tightened the out-of-band contrast gate in `_measure_lora_obw()` so padded bursts with `fs <= 1.15 * bw` no longer collapse OBW by 2×–4× or mis-snap bandwidth/SF.

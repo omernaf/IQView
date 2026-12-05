@@ -275,7 +275,11 @@ def _analyze_elliptical_region(
     sigma_t = max(np.sqrt(max(var_t, 0.0)) * _GAUSS_TRUNC_1PCT_COMP, 0.5 / fs)
 
     # Zero-padded high-resolution FFT for exact spectral spread sigma_f
-    n_fft_hi = min(65536, max(256, 1 << int(np.ceil(np.log2(len(z_sub) * 4)))))
+    # Never allow n_fft_hi < len(z_sub), which would truncate centered long pulses.
+    if len(z_sub) <= 16384:
+        n_fft_hi = min(65536, max(256, 1 << int(np.ceil(np.log2(max(1, len(z_sub)) * 4)))))
+    else:
+        n_fft_hi = max(65536, int(sp_fft.next_fast_len(len(z_sub))))
     Z_hi = sp_fft.fftshift(sp_fft.fft(z_sub, n=n_fft_hi))
     f_hi = sp_fft.fftshift(sp_fft.fftfreq(n_fft_hi, d=1.0 / fs))
     in_f_span = np.abs(f_hi) <= min(0.495 * fs, 1.15 * r_f_init)
