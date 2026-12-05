@@ -38,6 +38,21 @@ def postprocess_fft(fft_result, fft_size, psd_norm_db=0.0):
 
 from scipy import signal
 
+_SCIPY_WINDOW_ALIASES = {
+    "hanning": "hann",
+    "rectangular": "boxcar",
+    "rect": "boxcar",
+}
+
+
+def _normalize_scipy_window(window_name):
+    """Map UI display window names (e.g. 'Hanning', 'Rectangular') to SciPy window names."""
+    if isinstance(window_name, str):
+        key = window_name.strip().lower()
+        return _SCIPY_WINDOW_ALIASES.get(key, key)
+    return window_name
+
+
 def design_filter(fs, f_min, f_max, filter_type="Elliptic", order=8, rp=0.1, rs=60.0, filter_taps=101, fir_window="hamming", **kwargs):
     """
     Designs a baseband filter representing the target band.
@@ -74,7 +89,7 @@ def design_filter(fs, f_min, f_max, filter_type="Elliptic", order=8, rp=0.1, rs=
         filter_data = signal.bessel(order, cutoff, btype='low', output='sos', norm=b_norm)
     elif is_fir:
         numtaps = filter_taps
-        fir_win = fir_window.lower()
+        fir_win = _normalize_scipy_window(fir_window)
         # Design a REAL low-pass FIR filter
         filter_data = signal.firwin(numtaps, cutoff, window=fir_win)
     else: # Default: Elliptic
