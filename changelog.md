@@ -30,6 +30,7 @@
 - **Descending FFT Size Dropdown Ordering**: Reversed the FFT Size dropdown lists in both the main sidebar (`SidePanel`) and Settings dialog (`SettingsDialog`) to order from largest to smallest (`65536` down to `32`), so scrolling up over the dropdown increases FFT size and scrolling down decreases it.
 
 ### Fixed
+- **Sidebar Tab 2 Frequency Range Sync on `Fs`/`Fc` Edit (`iqview/ui/side_panel.py`)**: Remapped Tab 2's `freq_min_edit`/`freq_max_edit` proportionally whenever `Sample Rate` or `Center Freq` changes in `SidePanel.on_edit_finished()` so switching to Multi-Row never collapses the frequency axis to a 1 Hz sliver.
 - **`ScientificNumberEdit` `NaN`/`Inf` Guard (`iqview/ui/marker_panel.py`)**: Checked `math.isfinite(parsed)` and caught `OverflowError` in `ScientificNumberEdit.value()` so `"inf"` never crashes integer fields and `"NaN"` never silently converts into `min_val`.
 - **Overlay Row Deleted-Target Safety & Parented Scroll Timer (`iqview/ui/marker_panel.py`)**: Guarded overlay visibility/lock toggles against missing `_get_overlay_by_id()` results and replaced the unparented `QTimer.singleShot` in `set_selected_overlay()` with a parented `QTimer(self)`.
 - **Endless Marker List `ZeroDivisionError` Guard (`iqview/ui/marker_panel.py`)**: Guarded `rbw` computation against `rate <= 0` or `fft_size <= 0` in `MarkerPanel.update_endless_list()` so frequency endless markers never raise `ZeroDivisionError`.

@@ -617,8 +617,24 @@ class SidePanel(QFrame):
                 self.fc_edit.blockSignals(False)
                 return
 
+            old_fs, old_fc = self.fs, self.fc
             self.fs = new_fs
             self.fc = new_fc
+
+            # Keep Tab 2 Freq Min / Freq Max synchronized when Fs or Fc changes in Main tab
+            if (new_fs != old_fs or new_fc != old_fc) and hasattr(self, 'freq_min_edit') and hasattr(self, 'freq_max_edit'):
+                new_lo = new_fc - new_fs / 2.0
+                if old_fs > 0:
+                    old_lo = old_fc - old_fs / 2.0
+                    rel_lo = float(np.clip((self.freq_min_edit.get_hz() - old_lo) / old_fs, 0.0, 1.0))
+                    rel_hi = float(np.clip((self.freq_max_edit.get_hz() - old_lo) / old_fs, 0.0, 1.0))
+                    if rel_hi <= rel_lo:
+                        rel_lo, rel_hi = 0.0, 1.0
+                    self.freq_min_edit.set_hz(new_lo + rel_lo * new_fs)
+                    self.freq_max_edit.set_hz(new_lo + rel_hi * new_fs)
+                else:
+                    self.freq_min_edit.set_hz(new_lo)
+                    self.freq_max_edit.set_hz(new_fc + new_fs / 2.0)
             if hasattr(self, 'norm_edit'):
                 try:
                     new_norm = float(self.norm_edit.text())
