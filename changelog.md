@@ -30,6 +30,7 @@
 - **Descending FFT Size Dropdown Ordering**: Reversed the FFT Size dropdown lists in both the main sidebar (`SidePanel`) and Settings dialog (`SettingsDialog`) to order from largest to smallest (`65536` down to `32`), so scrolling up over the dropdown increases FFT size and scrolling down decreases it.
 
 ### Fixed
+- **Entire-Window Export Fresh Capture & Error Restore (`iqview/ui/export_dialog.py`)**: Bypassed the cached preview `_window_snapshot` during live Entire-Window image exports, used widget `.grab()` for the preview snapshot so the dialog doesn't overlap it, and wrapped hide/show in `try/finally` so capture errors never leave the modal dialog stuck hidden.
 - **Time Domain `.mat` Export Compatibility (`iqview/ui/export_dialog.py`)**: Included required `"InputCenter"` and `/ np.sqrt(10)` Keysight VSA amplitude normalization in Time Domain `.mat` exports so exported files re-open cleanly in IQView with identical power scaling.
 - **Export Dialog Support for `PluginPlotView` (`iqview/ui/export_dialog.py`)**: Recognized `PluginPlotView` controllers across image capture, data export (`.csv`, `.npy`, `.mat`), metadata preview/JSON, and theme fallback instead of falling through into the Spectrogram branch and crashing with `AttributeError`.
 - **Waterfall Visible-View Data Export (`iqview/ui/export_dialog.py`)**: Selected the Y-axis view range (`yr`) instead of X-axis (`xr`) when exporting the visible spectrogram segment in Waterfall mode, preventing frequency bounds in Hz from being passed as time bounds in seconds.

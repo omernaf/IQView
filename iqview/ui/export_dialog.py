@@ -372,15 +372,9 @@ class ExportDialog(QtWidgets.QDialog):
 
     # ------------------------------------------------------------------ preview
     def _cache_window_snapshot(self):
-        """Grab a screenshot of the main window once at dialog open time.
-        We do this on a timer so the export dialog itself is visible but
-        not overlapping the main window grab."""
-        screen = QtWidgets.QApplication.primaryScreen()
-        if screen:
-            pix = screen.grabWindow(self.ui_controller.winId())
-            self._window_snapshot = pix
-        else:
-            self._window_snapshot = self.ui_controller.grab()
+        """Grab a clean snapshot of the target widget for the preview pane
+        without capturing this export dialog on top of it."""
+        self._window_snapshot = self.ui_controller.grab()
         self.refresh_preview()
 
     def _on_scope_changed(self, checked):
@@ -427,13 +421,13 @@ class ExportDialog(QtWidgets.QDialog):
             return
         try:
             if self.radio_raw.isChecked():
-                if self.is_time_domain or self.is_freq_domain:
+                if self.is_time_domain or self.is_freq_domain or self.is_plugin_plot:
                     pix = self._capture_td_raw()
                 else:
                     img = self.ui_controller.spectrogram_view.capture_raw_image()
                     pix = QtGui.QPixmap.fromImage(img)
             elif self.radio_axes.isChecked():
-                if self.is_time_domain or self.is_freq_domain:
+                if self.is_time_domain or self.is_freq_domain or self.is_plugin_plot:
                     pix = self._capture_td_axes()
                 else:
                     img = self.ui_controller.spectrogram_view.capture_plot_with_axes()
@@ -458,7 +452,7 @@ class ExportDialog(QtWidgets.QDialog):
             self.preview_label.setText(f"Preview error: {e}")
             self.preview_size_label.setText("")
 
-    def get_selected_image(self):
+    def get_selected_image(self, fresh_window: bool = False):
         if self.radio_raw.isChecked():
             if self.is_time_domain or self.is_freq_domain or self.is_plugin_plot:
                 return self._capture_td_raw().toImage()
@@ -468,33 +462,41 @@ class ExportDialog(QtWidgets.QDialog):
                 return self._capture_td_axes().toImage()
             return self.ui_controller.spectrogram_view.capture_plot_with_axes()
         else:
-            # Entire Window — use cached snapshot if available (avoids dialog covering the window)
-            if self._window_snapshot is not None:
+            # Entire Window — bypass cached preview snapshot when capturing live export
+            if not fresh_window and self._window_snapshot is not None:
                 return self._window_snapshot.toImage()
             screen = QtWidgets.QApplication.primaryScreen()
-            if screen:
+            if screen and hasattr(self.ui_controller, 'winId'):
                 pixmap = screen.grabWindow(self.ui_controller.winId())
-                return pixmap.toImage()
-            return self.ui_controller.grab().toImage()
+                if not pixmap.isNull():
+                    self._window_snapshot = pixmap
+                    return pixmap.toImage()
+            pixmap = self.ui_controller.grab()
+            self._window_snapshot = pixmap
+            return pixmap.toImage()
 
-    def export_image_file(self):
+    def _capture_with_hidden_dialog(self):
+        """Capture the selected image, safely hiding/restoring the dialog for full-window captures."""
         is_window_capture = self.radio_window.isChecked()
-        if is_window_capture:
-            # Ensure the window is on top and updated
-            self.ui_controller.raise_()
-            self.ui_controller.activateWindow()
-            self.hide()
+        if not is_window_capture:
+            return self.get_selected_image(fresh_window=False)
+
+        self.ui_controller.raise_()
+        self.ui_controller.activateWindow()
+        self.hide()
+        try:
             # Give WM/DWM time to hide and redraw the composite buffer
             for _ in range(3):
                 QtWidgets.QApplication.processEvents()
             QtCore.QThread.msleep(300)
-            
-        img = self.get_selected_image()
-        
-        if is_window_capture:
+            return self.get_selected_image(fresh_window=True)
+        finally:
             self.show()
             self.raise_()
             self.activateWindow()
+
+    def export_image_file(self):
+        img = self._capture_with_hidden_dialog()
         fmt = self.combo_img_fmt.currentText().lower()
         
         path, _ = QtWidgets.QFileDialog.getSaveFileName(
@@ -504,26 +506,9 @@ class ExportDialog(QtWidgets.QDialog):
             if not path.lower().endswith(f".{fmt}"):
                 path += f".{fmt}"
             img.save(path)
-            # QtWidgets.QMessageBox.information(self, "Export Successful", f"Image saved to {path}")
 
     def export_image_clipboard(self):
-        is_window_capture = self.radio_window.isChecked()
-        if is_window_capture:
-            # Ensure the window is on top and updated
-            self.ui_controller.raise_()
-            self.ui_controller.activateWindow()
-            self.hide()
-            # Give WM/DWM time to hide and redraw the composite buffer
-            for _ in range(3):
-                QtWidgets.QApplication.processEvents()
-            QtCore.QThread.msleep(300)
-
-        img = self.get_selected_image()
-        
-        if is_window_capture:
-            self.show()
-            self.raise_()
-            self.activateWindow()
+        img = self._capture_with_hidden_dialog()
         QtWidgets.QApplication.clipboard().setImage(img)
         # Maybe a small temporary tooltip or status bar message?
         self.btn_copy_img.setText("Copied!")
