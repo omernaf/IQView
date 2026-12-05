@@ -30,6 +30,7 @@
 - **Descending FFT Size Dropdown Ordering**: Reversed the FFT Size dropdown lists in both the main sidebar (`SidePanel`) and Settings dialog (`SettingsDialog`) to order from largest to smallest (`65536` down to `32`), so scrolling up over the dropdown increases FFT size and scrolling down decreases it.
 
 ### Fixed
+- **Eye Diagram Mini-Overview Handle Theme Contrast (`iqview/ui/eye_diagram_dialog.py`)**: Styled mini-overview range handles with `get_palette(theme).text_main` on creation and in `refresh_theme()` so they remain clearly visible in Light Mode instead of white-on-white.
 - **Eye Diagram Baud Rate Nyquist Sync (`iqview/ui/eye_diagram_dialog.py`)**: Clamped Baud Rate mode spinbox and slider bounds to Nyquist (`fs / 2`) inside `_apply_nsps()` so controls stay synchronized with `nsps >= 2.0`.
 - **Eye Diagram Right-Edge Wrap-Around Continuity (`iqview/ui/eye_diagram_dialog.py`)**: Emitted both left-edge (`t1 - nsps -> t2`) and right-edge (`t1 -> t2 + nsps`) crossing segments for wrap-around sample pairs in `_eye_segments()`, closing the blank `[0.5 - 1/nsps, 0.5]` right-hand gap (50% blank at `nsps=2`).
 - **Eye Diagram Final-Sample Flyback Slash (`iqview/ui/eye_diagram_dialog.py`)**: Removed `invalid[-1] = False` in `_eye_segments()` so a wrap-around final sample pair is properly shifted back one period instead of drawing a backwards flyback slash across the eye diagram.
