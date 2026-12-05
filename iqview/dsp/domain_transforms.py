@@ -225,8 +225,10 @@ def compute_region_statistics(
     if len(y_data) == 0 or len(x_axis) == 0:
         return None
 
-    i_min = int(np.searchsorted(x_axis, r_min))
-    i_max = int(np.searchsorted(x_axis, r_max))
+    b1, b2 = sorted([float(r_min), float(r_max)])
+
+    i_min = int(np.searchsorted(x_axis, b1, side='left'))
+    i_max = int(np.searchsorted(x_axis, b2, side='right'))
 
     if is_freq_domain:
         i_min = max(0, i_min)
@@ -238,9 +240,15 @@ def compute_region_statistics(
     if i_min >= i_max:
         return None
 
-    slice_data = y_data[i_min:i_max]
-    if len(slice_data) == 0:
+    raw_slice = np.asarray(y_data[i_min:i_max])
+    if len(raw_slice) == 0:
         return None
+
+    finite_mask = np.isfinite(raw_slice)
+    if not np.any(finite_mask):
+        return None
+    valid_offsets = np.flatnonzero(finite_mask)
+    slice_data = raw_slice[valid_offsets]
 
     p_max = float(np.max(slice_data))
     p_min = float(np.min(slice_data))
@@ -250,12 +258,10 @@ def compute_region_statistics(
     p_90 = float(p_90_val)
     p_diff = p_90 - p_10
 
-    idx_max = int(i_min + np.argmax(slice_data))
-    idx_min = int(i_min + np.argmin(slice_data))
+    idx_max = int(i_min + valid_offsets[int(np.argmax(slice_data))])
+    idx_min = int(i_min + valid_offsets[int(np.argmin(slice_data))])
     x_max = float(x_axis[idx_max])
     x_min = float(x_axis[idx_min])
-
-    b1, b2 = sorted([float(r_min), float(r_max)])
 
     y_lower = y_label_text.lower()
     is_psd = ("psd" in y_lower or "db/hz" in y_lower)
