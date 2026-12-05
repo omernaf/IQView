@@ -577,10 +577,18 @@ class MarkerPanel(QFrame):
         theme = self.parent_window.settings_mgr.get("ui/theme", "Light") if hasattr(self, 'parent_window') else "Light"
         return get_theme_icon(name, theme)
 
+    def _resolve_lock_mode(self, mode=None):
+        """Resolve *mode* (or current_mode) to a valid lock_states key, or None."""
+        target = mode if mode else self.current_mode
+        if target in ('ZOOM', 'MOVE'):
+            target = getattr(self, 'last_marker_mode', 'TIME')
+        return target if target in self.lock_states else None
+
     def _clear_marker_locks(self, mode=None, keep=None):
         """Uncheck all marker-position locks except the one named in `keep`."""
-        target_mode = mode if mode else self.current_mode
-        if target_mode not in self.lock_states: return
+        target_mode = self._resolve_lock_mode(mode)
+        if target_mode is None:
+            return
 
         for key, btn in [
             ('m1',     self.btn_lock_m1),
@@ -611,29 +619,30 @@ class MarkerPanel(QFrame):
             if self.btn_lock_delta.isChecked(): self.on_lock_delta_toggled(False)
             if self.btn_lock_center.isChecked(): self.on_lock_center_toggled(False)
 
-    def on_lock_delta_toggled(self, checked):
-        self.lock_states[self.current_mode]['delta'] = checked
+    def _toggle_lock_key(self, key, btn, checked):
+        target_mode = self._resolve_lock_mode()
+        if target_mode is None:
+            if checked:
+                btn.blockSignals(True)
+                btn.setChecked(False)
+                btn.blockSignals(False)
+            return
+        self.lock_states[target_mode][key] = checked
         if checked:
-            self._clear_marker_locks(keep='delta')
-        self.parent_window.handle_lock_change('delta', checked)
+            self._clear_marker_locks(mode=target_mode, keep=key)
+        self.parent_window.handle_lock_change(key, checked)
+
+    def on_lock_delta_toggled(self, checked):
+        self._toggle_lock_key('delta', self.btn_lock_delta, checked)
 
     def on_lock_center_toggled(self, checked):
-        self.lock_states[self.current_mode]['center'] = checked
-        if checked:
-            self._clear_marker_locks(keep='center')
-        self.parent_window.handle_lock_change('center', checked)
+        self._toggle_lock_key('center', self.btn_lock_center, checked)
 
     def on_lock_m1_toggled(self, checked):
-        self.lock_states[self.current_mode]['m1'] = checked
-        if checked:
-            self._clear_marker_locks(keep='m1')
-        self.parent_window.handle_lock_change('m1', checked)
+        self._toggle_lock_key('m1', self.btn_lock_m1, checked)
 
     def on_lock_m2_toggled(self, checked):
-        self.lock_states[self.current_mode]['m2'] = checked
-        if checked:
-            self._clear_marker_locks(keep='m2')
-        self.parent_window.handle_lock_change('m2', checked)
+        self._toggle_lock_key('m2', self.btn_lock_m2, checked)
 
     def on_filter_clicked(self):
         """Handle BPF/BSF exclusivity and notify parent."""
@@ -656,12 +665,14 @@ class MarkerPanel(QFrame):
         m2 = self.btn_lock_m2.isChecked()
         if not m1 and not m2:
             return  # neither locked — nothing to flip
+        target_mode = self._resolve_lock_mode()
         self.btn_lock_m1.blockSignals(True)
         self.btn_lock_m2.blockSignals(True)
         self.btn_lock_m1.setChecked(m2)
         self.btn_lock_m2.setChecked(m1)
-        self.lock_states[self.current_mode]['m1'] = m2
-        self.lock_states[self.current_mode]['m2'] = m1
+        if target_mode is not None:
+            self.lock_states[target_mode]['m1'] = m2
+            self.lock_states[target_mode]['m2'] = m1
         self.btn_lock_m1.blockSignals(False)
         self.btn_lock_m2.blockSignals(False)
 
