@@ -954,6 +954,7 @@ class MarkerManagerMixin:
 
     def handle_marker_clear(self, mode):
         if mode == 'FILTER':
+            was_filtered = bool(getattr(self, 'filter_mode', None))
             # 1. Remove items from plot
             if self.filter_line:
                 self.spectrogram_view.plot_item.removeItem(self.filter_line)
@@ -970,12 +971,18 @@ class MarkerManagerMixin:
             self.filter_mode = None
             
             if hasattr(self.marker_panel, 'cb_bpf'):
+                self.marker_panel.cb_bpf.blockSignals(True)
+                self.marker_panel.cb_bsf.blockSignals(True)
                 self.marker_panel.cb_bpf.setChecked(False)
                 self.marker_panel.cb_bsf.setChecked(False)
-            if hasattr(self.marker_panel, 'cb_bpf'):
+                self.marker_panel.cb_bpf.blockSignals(False)
+                self.marker_panel.cb_bsf.blockSignals(False)
                 self.marker_panel.cb_bpf.setEnabled(False)
                 self.marker_panel.cb_bsf.setEnabled(False)
             self.marker_panel._clear_marker_locks(mode)
+            self.sync_multi_row_markers()
+            if was_filtered and hasattr(self, 'start_processing'):
+                self.start_processing()
         elif mode == 'TIME_ENDLESS':
             # go through the overlay system so the overlay list stays in sync
             for marker in list(self.markers_time_endless):
