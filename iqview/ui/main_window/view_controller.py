@@ -12,21 +12,48 @@ from ..detached_window import DetachedViewWindow
 
 class ViewControllerMixin:
     def on_parameters_changed(self, params):
+        old_rate, old_fc = self.rate, self.fc
         old_norm_db = getattr(self, 'norm_db', 0.0)
-        new_norm_db = float(params.get('norm_db', 0.0))
+
+        try:
+            new_rate = float(params['fs'])
+            new_fc = float(params['fc'])
+            new_norm_db = float(params.get('norm_db', 0.0))
+        except (KeyError, TypeError, ValueError):
+            if hasattr(self, 'sidebar'):
+                self.sidebar.update_params(fs=old_rate, fc=old_fc, norm_db=old_norm_db)
+            return
+
+        if not np.isfinite(new_rate) or new_rate <= 0.0 or not np.isfinite(new_fc) or not np.isfinite(new_norm_db):
+            if hasattr(self, 'sidebar'):
+                self.sidebar.update_params(fs=old_rate, fc=old_fc, norm_db=old_norm_db)
+            return
+
+        rate_changed = (old_rate != new_rate)
+        fc_changed = (old_fc != new_fc)
         norm_changed = (old_norm_db != new_norm_db)
+        in_multirow = (
+            getattr(self, '_multirow_num_rows', 1) > 1
+            or (hasattr(self, 'spectrogram_stack') and self.spectrogram_stack.currentIndex() == 1)
+        )
 
         needs_reprocess = (self.fft_size != params['fft_size'] or 
                            self.overlap_percent != params['overlap_percent'] or
                            self.window_type != params['window_type'] or
                            getattr(self, 'window_size', None) != params.get('window_size', params['fft_size']) or
-                           norm_changed)
+                           norm_changed or
+                           (in_multirow and (rate_changed or fc_changed)))
         
-        old_rate, old_fc = self.rate, self.fc
-        self.rate, self.fc = params['fs'], params['fc']
+        self.rate, self.fc = new_rate, new_fc
         self.norm_db = new_norm_db
         self.fft_size, self.window_type, self.overlap_percent = params['fft_size'], params['window_type'], params['overlap_percent']
         self.window_size = params.get('window_size', params['fft_size'])
+
+        # Invalidate cached baseband IQ on all overlays when fs, fc, or norm_db changes
+        if rate_changed or fc_changed or norm_changed:
+            for ov in getattr(self, 'overlays', []):
+                ov.iq = None
+                ov.fs = None
         
         if hasattr(self, '_add_recent_file') and getattr(self, 'file_path', None):
             self._add_recent_file(self.file_path, type_str=getattr(self, 'current_type_str', None), fs=self.rate, fc=self.fc)
@@ -48,22 +75,21 @@ class ViewControllerMixin:
                     if bounds and bounds[0] is not None and bounds[1] is not None:
                         self.spectrogram_view.level_region.setBounds([bounds[0] + total_delta_db, bounds[1] + total_delta_db])
                 self.spectrogram_view.level_region.setRegion([low + total_delta_db, high + total_delta_db])
-        
-        if needs_reprocess:
-            self.start_processing()
             
-        # Remap current view and markers when fs or fc changed.
-        # Works in both full-file and lazy mode (no full_spectrogram_cache required).
-        old_duration = self.time_duration
+        # Remap current view, markers, endless markers, and filter bounds BEFORE reprocessing
+        # so lazy/viewport/filter workers read the updated coordinates.
+        old_duration = getattr(self, 'time_duration', 0.0)
         waterfall = self.spectrogram_view.is_waterfall
-        if old_duration > 0:
+        scale_t = 1.0
+        if old_duration > 0 and old_rate > 0:
             old_bottom = old_fc - old_rate / 2
 
             # Recompute duration: sample count stays the same, only rate changed
-            if hasattr(self, 'total_samples_in_cache'):
+            if hasattr(self, 'total_samples_in_cache') and self.total_samples_in_cache:
                 self.time_duration = self.total_samples_in_cache / self.rate
-            elif self.rate > 0:
+            else:
                 self.time_duration = (old_duration * old_rate) / self.rate
+            scale_t = self.time_duration / old_duration
 
             # Also update the viewport full-range records used by zoom-out
             self.spectrogram_view.full_t_range = (0.0, self.time_duration)
@@ -98,28 +124,79 @@ class ViewControllerMixin:
                     new_bottom + rel_f_max * self.rate, padding=0)
             self.spectrogram_view.update_view_limits()
 
-            for marker in self.markers_time:
-                marker.setPos((marker.value() / old_duration) * self.time_duration)
-            for marker in self.markers_freq:
-                rel_f = (marker.value() - old_bottom) / old_rate
-                marker.setPos(new_bottom + rel_f * self.rate)
+            if rate_changed or fc_changed:
+                for marker in self.markers_time:
+                    marker.setPos(marker.value() * scale_t)
+                for marker in getattr(self, 'markers_time_endless', []):
+                    marker.setPos(marker.value() * scale_t)
+                for marker in self.markers_freq:
+                    rel_f = (marker.value() - old_bottom) / old_rate
+                    marker.setPos(new_bottom + rel_f * self.rate)
+                for marker in getattr(self, 'markers_freq_endless', []):
+                    rel_f = (marker.value() - old_bottom) / old_rate
+                    marker.setPos(new_bottom + rel_f * self.rate)
 
-            if not needs_reprocess:
-                if getattr(self, 'full_spectrogram_cache', None) is not None:
-                    if total_delta_db != 0.0:
-                        self.full_spectrogram_cache = self.full_spectrogram_cache + np.float32(total_delta_db)
-                    self.spectrogram_view.update_spectrogram(
-                        self.full_spectrogram_cache, self.fc, self.rate, 0.0, self.time_duration, auto_range=False
-                    )
-                elif getattr(self.spectrogram_view, '_last_spectrogram', None) is not None:
-                    if total_delta_db != 0.0:
-                        self.spectrogram_view._last_spectrogram = self.spectrogram_view._last_spectrogram + np.float32(total_delta_db)
-                    scale_t = self.time_duration / old_duration
-                    t0 = (self.spectrogram_view._last_t_start or 0.0) * scale_t
-                    t1 = (self.spectrogram_view._last_t_end or old_duration) * scale_t
-                    self.spectrogram_view.update_lazy_tile(
-                        self.spectrogram_view._last_spectrogram, self.fc, self.rate, t0, t1, auto_range=False
-                    )
+                # Keep endless-marker backing overlays aligned with remapped markers
+                for ov in getattr(self, 'overlays', []):
+                    if getattr(ov, 'shape', None) == 'LINE' and getattr(ov, 't_start', None) is not None:
+                        ov.t_start = float(ov.t_start) * scale_t
+                        if getattr(ov, 't_end', None) is not None:
+                            ov.t_end = float(ov.t_end) * scale_t
+                    elif getattr(ov, 'shape', None) == 'HLINE' and getattr(ov, 'f_start', None) is not None:
+                        rel_f = (float(ov.f_start) - old_bottom) / old_rate
+                        ov.f_start = new_bottom + rel_f * self.rate
+                        if getattr(ov, 'f_end', None) is not None:
+                            rel_fe = (float(ov.f_end) - old_bottom) / old_rate
+                            ov.f_end = new_bottom + rel_fe * self.rate
+
+                # Remap active filter bounds and visuals so BPF/BSF stays locked to the same relative band
+                if getattr(self, 'filter_bounds', None):
+                    self.filter_bounds = [
+                        new_bottom + ((b - old_bottom) / old_rate) * self.rate
+                        for b in self.filter_bounds
+                    ]
+                    if len(self.filter_bounds) == 2 and getattr(self, 'filter_region', None):
+                        self.filter_region.setRegion(sorted(self.filter_bounds))
+                    elif len(self.filter_bounds) == 1 and getattr(self, 'filter_line', None):
+                        self.filter_line.setPos(self.filter_bounds[0])
+
+                if in_multirow and hasattr(self, 'multi_row_view'):
+                    f_cur = getattr(self.multi_row_view, '_current_freq_range', None)
+                    if f_cur is not None:
+                        self.multi_row_view._current_freq_range = (
+                            new_bottom + ((f_cur[0] - old_bottom) / old_rate) * self.rate,
+                            new_bottom + ((f_cur[1] - old_bottom) / old_rate) * self.rate,
+                        )
+
+        if needs_reprocess:
+            self.full_spectrogram_cache = None
+            self._full_spec_t_range = None
+            self.start_processing()
+        elif old_duration > 0 and old_rate > 0:
+            if getattr(self, 'full_spectrogram_cache', None) is not None:
+                if total_delta_db != 0.0:
+                    self.full_spectrogram_cache = self.full_spectrogram_cache + np.float32(total_delta_db)
+                cached_tr = getattr(self, '_full_spec_t_range', None)
+                if cached_tr is not None:
+                    t0, t1 = cached_tr[0] * scale_t, cached_tr[1] * scale_t
+                    self._full_spec_t_range = (t0, t1)
+                else:
+                    t0, t1 = 0.0, self.time_duration
+                self.spectrogram_view.update_spectrogram(
+                    self.full_spectrogram_cache, self.fc, self.rate, t0, t1,
+                    auto_range=False, total_duration=self.time_duration
+                )
+            elif getattr(self.spectrogram_view, '_last_spectrogram', None) is not None:
+                if total_delta_db != 0.0:
+                    self.spectrogram_view._last_spectrogram = self.spectrogram_view._last_spectrogram + np.float32(total_delta_db)
+                t0 = (self.spectrogram_view._last_t_start or 0.0) * scale_t
+                t1 = (self.spectrogram_view._last_t_end or old_duration) * scale_t
+                self.spectrogram_view.update_lazy_tile(
+                    self.spectrogram_view._last_spectrogram, self.fc, self.rate, t0, t1, auto_range=False
+                )
+
+        if in_multirow and hasattr(self, 'sync_multi_row_markers'):
+            self.sync_multi_row_markers()
         self.update_marker_info()
 
     def set_interaction_mode(self, mode):
