@@ -554,7 +554,7 @@ class MultiRowSpectrogramView(QWidget):
                     if t_max_o >= t_s and t_min_o <= t_e:
                         c = pg.mkColor(o.color)
                         c.setAlphaF(getattr(o, 'alpha', 0.25))
-                        reg = pg.LinearRegionItem(values=[t_min_o, t_max_o], orientation=(0 if is_waterfall else 1), brush=pg.mkBrush(c), pen=pg.mkPen(o.color, width=o.border_width), movable=False)
+                        reg = pg.LinearRegionItem(values=[t_min_o, t_max_o], orientation=('horizontal' if is_waterfall else 'vertical'), brush=pg.mkBrush(c), pen=pg.mkPen(o.color, width=o.border_width), movable=False)
                         reg.setZValue(z_ord)
                         if hover_tip:
                             reg.setToolTip(hover_tip)
@@ -566,7 +566,7 @@ class MultiRowSpectrogramView(QWidget):
                     f_max_o = max(o.points[0][1], o.points[1][1]) if len(o.points) >= 2 else 0.0
                     c = pg.mkColor(o.color)
                     c.setAlphaF(getattr(o, 'alpha', 0.25))
-                    reg = pg.LinearRegionItem(values=[f_min_o, f_max_o], orientation=(1 if is_waterfall else 0), brush=pg.mkBrush(c), pen=pg.mkPen(o.color, width=o.border_width), movable=False)
+                    reg = pg.LinearRegionItem(values=[f_min_o, f_max_o], orientation=('vertical' if is_waterfall else 'horizontal'), brush=pg.mkBrush(c), pen=pg.mkPen(o.color, width=o.border_width), movable=False)
                     reg.setZValue(z_ord)
                     if hover_tip:
                         reg.setToolTip(hover_tip)
