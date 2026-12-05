@@ -52,6 +52,7 @@ class ExportDialog(QtWidgets.QDialog):
         self.is_spectrogram = (class_name == "SpectrogramWindow")
         self.is_time_domain = (class_name == "TimeDomainView")
         self.is_freq_domain = (class_name == "FrequencyDomainView")
+        self.is_plugin_plot = (class_name == "PluginPlotView")
         self.setWindowTitle("Export Data & Image")
         enable_resizable_dialog(self)
         
@@ -212,6 +213,33 @@ class ExportDialog(QtWidgets.QDialog):
             range_layout.addWidget(self.radio_visible)
             range_layout.addWidget(self.radio_markers)
             layout.addWidget(range_group)
+        elif self.is_plugin_plot:
+            # ---- Plugin 1D Plot export ----
+            fmt_group = QtWidgets.QGroupBox("Data Format")
+            fmt_layout = QtWidgets.QVBoxLayout(fmt_group)
+            self.radio_mat = QtWidgets.QRadioButton("MATLAB (.mat)")
+            self.radio_npy = QtWidgets.QRadioButton("NumPy (.npy)  —  [X, Y] array")
+            self.radio_csv = QtWidgets.QRadioButton("CSV (.csv)  —  X, Y")
+            self.radio_csv.setChecked(True)
+            fmt_layout.addWidget(self.radio_mat)
+            fmt_layout.addWidget(self.radio_npy)
+            fmt_layout.addWidget(self.radio_csv)
+            layout.addWidget(fmt_group)
+
+            range_group = QtWidgets.QGroupBox("Data Range")
+            range_layout = QtWidgets.QVBoxLayout(range_group)
+            self.radio_full = QtWidgets.QRadioButton("Full Plot Trace")
+            self.radio_visible = QtWidgets.QRadioButton("Visible Range")
+            self.radio_markers = QtWidgets.QRadioButton("Between Markers (M1/M2)")
+            self.radio_full.setChecked(True)
+            has_two_markers = len(getattr(self.ui_controller, 'markers_time', [])) == 2
+            self.radio_markers.setEnabled(has_two_markers)
+            if not has_two_markers:
+                self.radio_markers.setToolTip("Place two X-axis markers to enable this option.")
+            range_layout.addWidget(self.radio_full)
+            range_layout.addWidget(self.radio_visible)
+            range_layout.addWidget(self.radio_markers)
+            layout.addWidget(range_group)
         else:
             # ---- Spectrogram / IQ data export ----
             fmt_group = QtWidgets.QGroupBox("Data Format")
@@ -274,7 +302,8 @@ class ExportDialog(QtWidgets.QDialog):
 
     def _get_source_name(self):
         s = self.ui_controller
-        src = getattr(s.parent_window if (self.is_time_domain or self.is_freq_domain) else s, 'data_source', 'N/A')
+        parent_obj = getattr(s, 'parent_window', None) if (self.is_time_domain or self.is_freq_domain or self.is_plugin_plot) else s
+        src = getattr(parent_obj, 'data_source', 'N/A') if parent_obj is not None else 'N/A'
         if isinstance(src, (bytes, bytearray)):
             return "<stdin>"
         return str(src)
@@ -307,6 +336,19 @@ class ExportDialog(QtWidgets.QDialog):
                 f"Segment Duration: {duration:.6f} s",
                 f"Samples: {len(s.samples)}",
                 f"Plot Mode: {s.y_label_text}",
+            ]
+        elif self.is_plugin_plot:
+            n_pts = len(getattr(s, 'current_plot_data', []))
+            x_lbl = getattr(s, 'x_label_text', 'X')
+            x_units = getattr(s, 'x_units_text', '')
+            y_lbl = getattr(s, 'y_label_text', 'Y')
+            md = [
+                f"Plugin: {getattr(s, '_plugin_name', 'Plugin')}",
+                f"Plot Tab: {getattr(s, '_custom_tab_title', 'Plots')}",
+                f"Source: {src_str}",
+                f"X-Axis: {x_lbl}" + (f" ({x_units})" if x_units else ""),
+                f"Y-Axis: {y_lbl}",
+                f"Points: {n_pts}",
             ]
         else:
             md = [
@@ -418,11 +460,11 @@ class ExportDialog(QtWidgets.QDialog):
 
     def get_selected_image(self):
         if self.radio_raw.isChecked():
-            if self.is_time_domain or self.is_freq_domain:
+            if self.is_time_domain or self.is_freq_domain or self.is_plugin_plot:
                 return self._capture_td_raw().toImage()
             return self.ui_controller.spectrogram_view.capture_raw_image()
         elif self.radio_axes.isChecked():
-            if self.is_time_domain or self.is_freq_domain:
+            if self.is_time_domain or self.is_freq_domain or self.is_plugin_plot:
                 return self._capture_td_axes().toImage()
             return self.ui_controller.spectrogram_view.capture_plot_with_axes()
         else:
@@ -615,6 +657,77 @@ class ExportDialog(QtWidgets.QDialog):
                 QtWidgets.QMessageBox.critical(self, "Export Error", f"Failed to export data: {str(e)}")
             return
 
+        elif self.is_plugin_plot:
+            # ---- Plugin 1D Plot export ----
+            x_axis = np.asarray(getattr(s, 'time_axis', []), dtype=np.float64)
+            y_vals = np.asarray(getattr(s, 'current_plot_data', []), dtype=np.float64)
+            n = min(len(x_axis), len(y_vals))
+            if n == 0:
+                QtWidgets.QMessageBox.warning(self, "Export Failed", "No plot data available to export.")
+                return
+            x_axis = x_axis[:n]
+            y_vals = y_vals[:n]
+
+            x_lo, x_hi = float(np.min(x_axis)), float(np.max(x_axis))
+            if self.radio_visible.isChecked():
+                xr, _ = s.view_box.viewRange()
+                x_lo, x_hi = min(float(xr[0]), float(xr[1])), max(float(xr[0]), float(xr[1]))
+            elif self.radio_markers.isChecked() and len(getattr(s, 'markers_time', [])) >= 2:
+                m1 = float(s.markers_time[0].value())
+                m2 = float(s.markers_time[1].value())
+                x_lo, x_hi = min(m1, m2), max(m1, m2)
+
+            mask = (x_axis >= x_lo) & (x_axis <= x_hi)
+            x_slice = x_axis[mask]
+            y_slice = y_vals[mask]
+            if len(y_slice) == 0:
+                QtWidgets.QMessageBox.warning(self, "Export Failed", "No points in selected range.")
+                return
+
+            is_mat = self.radio_mat.isChecked()
+            is_npy = self.radio_npy.isChecked()
+            if is_mat:
+                ext, filter_str = "mat", "MATLAB Files (*.mat)"
+            elif is_npy:
+                ext, filter_str = "npy", "NumPy Files (*.npy)"
+            else:
+                ext, filter_str = "csv", "CSV Files (*.csv)"
+
+            path, _ = QtWidgets.QFileDialog.getSaveFileName(self, "Export Plot Data", "", filter_str)
+            if not path:
+                return
+            if not path.lower().endswith(f".{ext}"):
+                path += f".{ext}"
+
+            try:
+                x_hdr = str(getattr(s, 'x_label_text', 'X')).replace(' ', '_')
+                y_hdr = str(getattr(s, 'y_label_text', 'Y')).replace(' ', '_')
+                if is_mat:
+                    scipy.io.savemat(path, {
+                        "X": x_slice,
+                        "Y": y_slice,
+                        "x_label": getattr(s, 'x_label_text', 'X'),
+                        "x_units": getattr(s, 'x_units_text', ''),
+                        "y_label": getattr(s, 'y_label_text', 'Y'),
+                    })
+                elif is_npy:
+                    np.save(path, np.column_stack((x_slice, y_slice)))
+                else:
+                    np.savetxt(
+                        path,
+                        np.column_stack((x_slice, y_slice)),
+                        delimiter=",",
+                        header=f"{x_hdr},{y_hdr}",
+                        comments="",
+                    )
+                if self.chk_auto_metadata.isChecked():
+                    json_path = os.path.splitext(path)[0] + '.json'
+                    self.export_metadata_json(auto_path=json_path)
+                QtWidgets.QMessageBox.information(self, "Export Successful", f"Data exported to {os.path.basename(path)}")
+            except Exception as e:
+                QtWidgets.QMessageBox.critical(self, "Export Error", f"Failed to export data: {str(e)}")
+            return
+
         # ---- Spectrogram / IQ export ----
         start_sec, end_sec = 0, s.time_duration
         apply_filter_export = False
@@ -758,6 +871,18 @@ class ExportDialog(QtWidgets.QDialog):
             }
             if len(s.markers_freq) >= 1: meta["freq_marker_1_hz"] = s.markers_freq[0].value()
             if len(s.markers_freq) >= 2: meta["freq_marker_2_hz"] = s.markers_freq[1].value()
+        elif self.is_plugin_plot:
+            meta = {
+                "plugin": getattr(s, '_plugin_name', 'Plugin'),
+                "plot_tab": getattr(s, '_custom_tab_title', 'Plots'),
+                "source": src_str,
+                "x_label": getattr(s, 'x_label_text', 'X'),
+                "x_units": getattr(s, 'x_units_text', ''),
+                "y_label": getattr(s, 'y_label_text', 'Y'),
+                "num_points": len(getattr(s, 'current_plot_data', [])),
+            }
+            if len(getattr(s, 'markers_time', [])) >= 1: meta["marker_1"] = s.markers_time[0].value()
+            if len(getattr(s, 'markers_time', [])) >= 2: meta["marker_2"] = s.markers_time[1].value()
         else:
             meta = {
                 "source": src_str,
@@ -791,7 +916,8 @@ class ExportDialog(QtWidgets.QDialog):
             get_scrollbar_stylesheet,
             get_splitter_stylesheet,
         )
-        theme = self.ui_controller.settings_mgr.get("ui/theme", "Dark")
+        sm = getattr(self.ui_controller, 'settings_mgr', None)
+        theme = sm.get("ui/theme", "Dark") if sm is not None else "Dark"
         p = get_palette(theme)
         
         self.setStyleSheet(f"""
