@@ -30,6 +30,7 @@
 - **Descending FFT Size Dropdown Ordering**: Reversed the FFT Size dropdown lists in both the main sidebar (`SidePanel`) and Settings dialog (`SettingsDialog`) to order from largest to smallest (`65536` down to `32`), so scrolling up over the dropdown increases FFT size and scrolling down decreases it.
 
 ### Fixed
+- **Frequency Domain Filter Drag Replot Storm (`iqview/ui/frequency_domain/view.py`)**: Disconnected `filter_region.sigRegionChangeFinished` (which fired synchronously on every programmatic `setRegion()` during dragging) and invoked `_apply_filter_and_replot()` only on drag finish (`CustomViewBox` release) or single-click placement (`not drag_mode`).
 - **Frequency Domain `stats_region` `movable=False` (`iqview/ui/frequency_domain/view.py`)**: Created `FrequencyDomainView.stats_region` with `movable=False` (upholding the `InfiniteLine` rule) so dragging routes through `CustomViewBox` without desyncing `stats_bounds`.
 - **Time Domain Shadow Grid Persistence & Light Mode Axis Text (`iqview/ui/time_domain/view.py`)**: Rebuilt active `TIME`/`MAG` shadow grid lines after `plot_item.clear()` in `_update_plot()` and applied `setTextPen(p.text_dim)` to both axes in `refresh_plot_style()`.
 - **Time Domain Empty-Marker Lock Button Reset (`iqview/ui/time_domain/view.py`)**: Removed the early return on empty markers in `TimeDomainView.update_marker_info()` so `set_locks_enabled(False, False)` and grid updates always run when 0 markers are placed.

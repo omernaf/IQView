@@ -201,7 +201,6 @@ class FrequencyDomainView(Base1DPlotView):
         self.filter_region.setZValue(8)
         self.filter_region.hide()
         self.plot_item.addItem(self.filter_region)
-        self.filter_region.sigRegionChangeFinished.connect(self.on_filter_region_finished)
         
         # --- Process Data ---
         self.compute_fft()
@@ -1020,6 +1019,8 @@ class FrequencyDomainView(Base1DPlotView):
             self.filter_placed = True
             if hasattr(self.marker_panel, 'set_filter_checkboxes_enabled'):
                 self.marker_panel.set_filter_checkboxes_enabled(True)
+            if not drag_mode and self.filter_mode:
+                self._apply_filter_and_replot()
             self.update_marker_info()
             return
 
@@ -1053,6 +1054,8 @@ class FrequencyDomainView(Base1DPlotView):
                         if self.filter_line: self.filter_line.setPos(val)
                     else:
                         if self.filter_region: self.filter_region.setRegion(self.filter_bounds)
+                        if not drag_mode and self.filter_mode:
+                            self._apply_filter_and_replot()
                     self.update_marker_info()
                     return
 
@@ -1100,6 +1103,8 @@ class FrequencyDomainView(Base1DPlotView):
             self.filter_placed = True
             if hasattr(self.marker_panel, 'set_filter_checkboxes_enabled'):
                 self.marker_panel.set_filter_checkboxes_enabled(True)
+            if not drag_mode and self.filter_mode:
+                self._apply_filter_and_replot()
 
         self.update_marker_info()
 
