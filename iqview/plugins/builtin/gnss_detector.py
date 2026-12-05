@@ -586,8 +586,13 @@ def pcps_search_channel(
     samples_per_ms = len(sampled_code_1ms)
     if samples_per_ms <= 0 or len(baseband_iq) < samples_per_ms:
         return None
-    usable_blocks = min(int(num_blocks), len(baseband_iq) // samples_per_ms)
-    if usable_blocks <= 0:
+    exact_samples_per_ms = 1e-3 * float(fs_channel)
+    block_starts = [
+        int(round(b * exact_samples_per_ms))
+        for b in range(int(num_blocks))
+        if int(round(b * exact_samples_per_ms)) + samples_per_ms <= len(baseband_iq)
+    ]
+    if not block_starts:
         return None
 
     code_fft_conj = np.conj(sp_fft.fft(sampled_code_1ms))
@@ -598,8 +603,8 @@ def pcps_search_channel(
     # 2D search loop: wipe Doppler per candidate bin and circular-correlate
     for d_idx, fd in enumerate(doppler_bins):
         wipe_carrier = np.exp(-1j * 2.0 * np.pi * fd * t_1ms).astype(np.complex64)
-        for b in range(usable_blocks):
-            blk = baseband_iq[b * samples_per_ms : (b + 1) * samples_per_ms] * wipe_carrier
+        for b_start in block_starts:
+            blk = baseband_iq[b_start : b_start + samples_per_ms] * wipe_carrier
             R = sp_fft.ifft(sp_fft.fft(blk) * code_fft_conj)
             corr_grid[d_idx] += np.abs(R).astype(np.float32) ** 2
 
