@@ -183,6 +183,17 @@ class SettingsManager:
 
     def get(self, key, default=None):
         val = self.settings.value(key, default)
+        expected_list = isinstance(default, list) or isinstance(self.DEFAULT_SETTINGS.get(key), list)
+        if expected_list:
+            if val is None:
+                if self.settings.contains(key):
+                    return []
+                return list(default) if isinstance(default, list) else list(self.DEFAULT_SETTINGS.get(key, []))
+            if isinstance(val, str):
+                return [] if val == "" else [val]
+            if isinstance(val, (list, tuple)):
+                return list(val)
+            return [val]
         if isinstance(val, str):
             if val.lower() == "true": return True
             if val.lower() == "false": return False
