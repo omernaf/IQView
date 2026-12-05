@@ -880,17 +880,29 @@ class CustomViewBox(pg.ViewBox):
         view_all_act.triggered.connect(self.ui_controller.reset_zoom)
         
         if is_spec:
-            uz_x = menu.addAction("Unzoom Time")
-            uz_y = menu.addAction("Unzoom Freq")
+            uz_time = menu.addAction("Unzoom Time")
+            uz_freq = menu.addAction("Unzoom Freq")
+            is_wf = bool(
+                hasattr(self.ui_controller, 'spectrogram_view')
+                and getattr(self.ui_controller.spectrogram_view, 'is_waterfall', False)
+            )
+            if is_wf:
+                # In Waterfall mode, Y = Time and X = Freq
+                uz_time.triggered.connect(self.ui_controller.reset_zoom_y)
+                uz_freq.triggered.connect(self.ui_controller.reset_zoom_x)
+            else:
+                uz_time.triggered.connect(self.ui_controller.reset_zoom_x)
+                uz_freq.triggered.connect(self.ui_controller.reset_zoom_y)
         elif type(self.ui_controller).__name__ == "TimeDomainView":
             uz_x = menu.addAction("Unzoom Time")
             uz_y = menu.addAction("Unzoom Amplitude")
+            uz_x.triggered.connect(self.ui_controller.reset_zoom_x)
+            uz_y.triggered.connect(self.ui_controller.reset_zoom_y)
         else:
             uz_x = menu.addAction("Unzoom Freq")
             uz_y = menu.addAction("Unzoom Magnitude")
-            
-        uz_x.triggered.connect(self.ui_controller.reset_zoom_x)
-        uz_y.triggered.connect(self.ui_controller.reset_zoom_y)
+            uz_x.triggered.connect(self.ui_controller.reset_zoom_x)
+            uz_y.triggered.connect(self.ui_controller.reset_zoom_y)
         
         clear_markers_act = menu.addAction("Clear All Markers")
         clear_markers_act.triggered.connect(self.ui_controller.clear_all_markers)
