@@ -30,6 +30,7 @@
 - **Descending FFT Size Dropdown Ordering**: Reversed the FFT Size dropdown lists in both the main sidebar (`SidePanel`) and Settings dialog (`SettingsDialog`) to order from largest to smallest (`65536` down to `32`), so scrolling up over the dropdown increases FFT size and scrolling down decreases it.
 
 ### Fixed
+- **MATLAB `.mat` Loader Validation (`iqview/utils/helpers.py`)**: Validated positive finite `XDelta`, finite `InputCenter`, and non-empty numeric `Y` inside `try/except` in `load_mat_file()` so malformed `.mat` files raise `MatFileFormatError` cleanly, and corrected the error message to clarify v4/v5/v7 support (instead of falsely claiming v7.3).
 - **Filename Standalone Hz Sample Rate Detection (`iqview/utils/helpers.py`)**: Extended the standalone `Hz` fallback in `detect_params_from_filename()` to also resolve missing `fs` when `fc` is already labeled (e.g. `capture_10MHz_fc_915MHz.cf32`) or when two standalone `Hz` values appear (e.g. `capture_2.4GHz_10MHz.cf32`).
 - **Filename Negative Center Frequency Parsing (`iqview/utils/helpers.py`)**: Preserved leading minus signs on negative center frequencies (`fc_-10MHz`, `fc=-10MHz`, `fc--10MHz`, `tone_-100MHz`) in `detect_params_from_filename()` while keeping single-dash delimiters (`center-2.4G`, `tone-100MHz`) positive.
 - **Filename Parameter Regex Backtracking (`iqview/utils/helpers.py`)**: Tightened the end boundary in `detect_params_from_filename()` to `(?![a-zA-Z0-9])` so trailing letters/units (e.g. `fs_1000ms`, `fs_1000foo`) no longer trigger backtracking truncation of digits.

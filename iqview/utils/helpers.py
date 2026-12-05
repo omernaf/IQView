@@ -235,7 +235,8 @@ def load_mat_file(path):
             f"Could not read '{os.path.basename(path)}' as a MATLAB .mat file.",
             detail=(
                 f"scipy.io.loadmat raised:\n  {exc}\n\n"
-                "Make sure the file is a valid MATLAB .mat file (v5 / v7.3 format)."
+                "Make sure the file is a valid MATLAB .mat file (v4 / v5 / v7 format; "
+                "MATLAB v7.3 HDF5 files are not directly supported — re-save with save(..., '-v7'))."
             ),
         ) from exc
 
@@ -255,9 +256,13 @@ def load_mat_file(path):
 
     # ── Extract and validate ──────────────────────────────────────────────────
     try:
-        y = data['Y'].flatten()
+        y = np.asarray(data['Y']).flatten()
+        if y.size == 0 or not np.issubdtype(y.dtype, np.number):
+            raise ValueError(f"Variable 'Y' must be a non-empty numeric array (got dtype={y.dtype}, size={y.size}).")
         x_delta = float(data['XDelta'].item()) if hasattr(data['XDelta'], 'item') else float(data['XDelta'])
         input_center = float(data['InputCenter'].item()) if hasattr(data['InputCenter'], 'item') else float(data['InputCenter'])
+        # Normalisation: samples = Y * sqrt(10)
+        samples = (y * np.sqrt(10)).astype(np.complex64)
     except Exception as exc:
         example = _MAT_FORMAT_EXAMPLE.format(found=found)
         raise MatFileFormatError(
@@ -265,16 +270,19 @@ def load_mat_file(path):
             detail=f"Error: {exc}\n\n{example}",
         ) from exc
 
-    if x_delta == 0:
+    if not np.isfinite(x_delta) or x_delta <= 0:
         raise MatFileFormatError(
-            f"XDelta is zero in '{os.path.basename(path)}' — cannot compute sample rate.",
-            detail="XDelta must be a non-zero scalar equal to 1 / sample_rate.",
+            f"Invalid XDelta ({x_delta}) in '{os.path.basename(path)}' — cannot compute sample rate.",
+            detail="XDelta must be a finite positive scalar equal to 1 / sample_rate.",
+        )
+
+    if not np.isfinite(input_center):
+        raise MatFileFormatError(
+            f"Invalid InputCenter ({input_center}) in '{os.path.basename(path)}'.",
+            detail="InputCenter must be a finite scalar center frequency in Hz.",
         )
 
     # ── Build output ──────────────────────────────────────────────────────────
-    # Normalisation: samples = Y * sqrt(10)
-    samples = (y * np.sqrt(10)).astype(np.complex64)
-
     fs = 1.0 / x_delta
     fc = input_center
 
