@@ -30,6 +30,7 @@
 - **Descending FFT Size Dropdown Ordering**: Reversed the FFT Size dropdown lists in both the main sidebar (`SidePanel`) and Settings dialog (`SettingsDialog`) to order from largest to smallest (`65536` down to `32`), so scrolling up over the dropdown increases FFT size and scrolling down decreases it.
 
 ### Fixed
+- **Persist User Overlays on Window Close (`iqview/ui/main_window/__init__.py`)**: Called `save_overlay_sidecar()` in `SpectrogramWindow.closeEvent()` so user-created overlays are saved automatically to the `.overlays` sidecar file when closing the app.
 - **`PluginChain` Step `preset_values` Key Namespacing (`iqview/plugins/chain.py`)**: Prefixed target parameter keys inside each step's `preset_values` mapping with `step{idx}.` in `PluginChain.get_params_spec()` so preset dropdowns (e.g. CRC Checker, XOR Mask) properly update sibling parameter widgets inside chain configuration dialogs.
 - **Overlay Drag Baseband Cache Invalidation (`iqview/ui/main_window/overlay_manager.py`)**: Cleared cached `overlay.iq` and `overlay.fs` in `_persist_overlay_drag()` after interactive move/resize operations so downstream plugins and inspectors re-extract IQ from the overlay's new time/frequency bounds instead of reusing stale pre-drag samples.
 - **Unload All Custom Plugins Built-In Preservation (`iqview/plugins/plugin_manager.py`)**: Removed the fallback `self._loaded_plugins.clear()` in `_unload_all_plugins()` when no custom plugins are loaded so clicking "Unload All Custom Plugins" never wipes out built-in plugins.

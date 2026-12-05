@@ -241,6 +241,12 @@ class SpectrogramWindow(QMainWindow, UIComponentsMixin, MarkerManagerMixin, Over
         # Widget is already parented to dv_window and will be destroyed with it.
 
     def closeEvent(self, event):
+        if hasattr(self, 'save_overlay_sidecar'):
+            try:
+                self.save_overlay_sidecar()
+            except Exception as exc:
+                print(f"[IQView] Failed to save overlay sidecar on close: {exc}")
+
         # Close all detached windows first
         for dv in list(self.detached_views):
             dv.close()
