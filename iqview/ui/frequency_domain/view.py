@@ -251,12 +251,24 @@ class FrequencyDomainView(Base1DPlotView):
     def on_operator_changed(self):
         """Called when the user selects a new preprocessing operator."""
         operator = self.operator_combo.currentText()
-        if operator != "Normal":
-            # Switch back to FREQ interaction mode if in FILTER mode (filter not supported directly in baseband)
+        is_normal = (operator == "Normal")
+        if hasattr(self.marker_panel, 'btn_bpf'):
+            self.marker_panel.btn_bpf.setEnabled(is_normal)
+        if not is_normal:
+            # Filter bounds are referenced to Normal baseband center_freq; disable filter under operators
             if self.interaction_mode == 'FILTER':
                 self.set_interaction_mode('FREQ')
-                self.marker_panel.update_mode_ui('FREQ')
-                self.marker_panel.update_headers('FREQ')
+            self.filter_mode = None
+            self._filtered_samples = None
+            if hasattr(self.marker_panel, 'cb_bpf'):
+                self.marker_panel.cb_bpf.blockSignals(True)
+                self.marker_panel.cb_bsf.blockSignals(True)
+                self.marker_panel.cb_bpf.setChecked(False)
+                self.marker_panel.cb_bsf.setChecked(False)
+                self.marker_panel.cb_bpf.blockSignals(False)
+                self.marker_panel.cb_bsf.blockSignals(False)
+            if hasattr(self.marker_panel, 'set_filter_checkboxes_enabled'):
+                self.marker_panel.set_filter_checkboxes_enabled(False)
             # Hide filter region
             if hasattr(self, 'filter_region'):
                 self.filter_region.hide()
@@ -357,6 +369,8 @@ class FrequencyDomainView(Base1DPlotView):
 
     def set_interaction_mode(self, mode):
         if mode == 'Y': mode = 'MAG'
+        if mode == 'FILTER' and hasattr(self, 'operator_combo') and self.operator_combo.currentText() != "Normal":
+            mode = 'FREQ'
         self.interaction_mode = mode
         self.zoom_mode = (mode == 'ZOOM')
         if mode not in ('ZOOM', 'MOVE'):
@@ -1150,6 +1164,10 @@ class FrequencyDomainView(Base1DPlotView):
 
     def on_filter_mode_changed(self, mode):
         """Called when BPF/BSF checkboxes toggle."""
+        if hasattr(self, 'operator_combo') and self.operator_combo.currentText() != "Normal":
+            self.filter_mode = None
+            self._filtered_samples = None
+            return
         self.filter_mode = mode if mode else None
         self._apply_filter_and_replot()
 
@@ -1163,7 +1181,9 @@ class FrequencyDomainView(Base1DPlotView):
         # which may differ, e.g. PSD key='power spectrum density (PSD)' vs label='PSD [dB]')
         saved_mode = getattr(self, '_current_plot_mode_key', 'magnitude')
 
-        if (self.filter_mode in ('bpf', 'bsf')
+        is_normal = (not hasattr(self, 'operator_combo')) or (self.operator_combo.currentText() == "Normal")
+        if (is_normal
+                and self.filter_mode in ('bpf', 'bsf')
                 and len(self.filter_bounds) == 2
                 and hasattr(self, 'samples') and len(self.samples) > 0):
             from iqview.dsp import apply_filter
