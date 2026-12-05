@@ -334,15 +334,11 @@ class Overlay:
         if seg is None or len(seg) == 0:
             return np.empty(0, dtype=np.complex64), fs
 
-        # If the source is real-valued (zero imaginary part), convert to analytic signal first
-        if np.max(np.abs(seg.imag)) < 1e-9 * (np.max(np.abs(seg.real)) + 1e-30):
-            try:
-                from scipy.signal import hilbert
-                seg = np.asarray(hilbert(seg.real.astype(np.float64)), dtype=np.complex64)
-            except Exception:
-                pass
-
         # Step A: Mix f_center to 0 Hz (new baseband)
+        # Note: Do NOT apply hilbert() here — complex DDC + LPF naturally isolates
+        # either positive or negative frequency bands of two-sided real signals
+        # without annihilating negative frequencies, inflating power by +3 dB, or
+        # corrupting I-only complex waveforms such as baseband BPSK (±1 + 0j).
         if baseband and has_freq_bounds:
             f_offset = self.f_center - fc
             if abs(f_offset) > 1e-6:
