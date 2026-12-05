@@ -1705,6 +1705,9 @@ class ScientificNumberEdit(QLineEdit):
                     "m": 1e-3, "u": 1e-6, "n": 1e-9,
                 }[sfx]
             parsed = float(raw) * mult
+            import math
+            if not math.isfinite(parsed):
+                return self._fallback
             if self._min_val is not None:
                 parsed = max(float(self._min_val), parsed)
             if self._max_val is not None:
@@ -1715,7 +1718,7 @@ class ScientificNumberEdit(QLineEdit):
                 res = float(parsed)
             self._fallback = res
             return res
-        except ValueError:
+        except (ValueError, OverflowError):
             return self._fallback
 
     def _normalize_display(self):
