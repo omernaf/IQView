@@ -62,8 +62,8 @@ def parse_args():
     src.add_argument('--stdin', action='store_true', help='Read IQ data from stdin (binary pipe)')
     
     parser.add_argument('-t', '--type', default=None, type=str, help='Data type (int16, float32, float64, complex64, complex128)')
-    parser.add_argument('-r', '--rate', type=float, default=float(sm.get("core/fs", 1e6)), help='Sample rate in Hz')
-    parser.add_argument('-c', '--fc', type=float, default=float(sm.get("core/fc", 0.0)), help='Center frequency in Hz')
+    parser.add_argument('-r', '--rate', type=float, default=None, help='Sample rate in Hz')
+    parser.add_argument('-c', '--fc', type=float, default=None, help='Center frequency in Hz')
     parser.add_argument('-s', '--fft', type=int, default=int(sm.get("core/fft_size", 1024)), help='FFT bin size')
     parser.add_argument('--norm', '--normalization', dest='norm_db', type=float, default=0.0, help='Normalization factor in dB (default: 0.0)')
     parser.add_argument('--debug', action='store_true', help='Enable verbose debug logging')
@@ -141,16 +141,10 @@ def main():
     
     # Priority: 1. User Input, 2. Auto-detection from filename, 3. App Settings
     type_str = args.type
-    fs = args.rate
-    fc = args.fc
-    
-    # We will check if rate or fc are still at their default values by reading the settings
-    # because argparse doesn't natively tell us if default was used if we used `default=` parameter
-    # A cleaner way is using `sys.argv`, but this is fine.
-    
-    # Identify if user explicitly set them 
-    user_rate = '-r' in sys.argv or '--rate' in sys.argv
-    user_fc = '-c' in sys.argv or '--fc' in sys.argv
+    user_rate = args.rate is not None
+    user_fc = args.fc is not None
+    fs = args.rate if user_rate else float(sm.get("core/fs", 1e6))
+    fc = args.fc if user_fc else float(sm.get("core/fc", 0.0))
 
     if file_path:
         if not type_str:
