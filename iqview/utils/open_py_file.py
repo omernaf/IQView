@@ -283,13 +283,18 @@ def _spawn_or_error(argv: List[str], message: str) -> OpenPyResult:
     if not argv:
         return OpenPyResult(message=message)
     try:
-        result = subprocess.run(argv, capture_output=True, text=True, timeout=20)
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        return OpenPyResult(message=str(exc))
-    if result.returncode == 0:
+        # Launch detached with DEVNULL pipes so GUI editors spawned by xdg-open/gio/open
+        # cannot hold stdout/stderr open and freeze IQView's UI thread.
+        subprocess.Popen(
+            argv,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
         return OpenPyResult()
-    detail = (result.stderr or result.stdout or "").strip()
-    return OpenPyResult(message=detail or message)
+    except OSError as exc:
+        return OpenPyResult(message=str(exc))
 
 
 def _split_command(command: str) -> List[str]:
