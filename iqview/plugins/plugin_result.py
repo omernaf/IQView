@@ -58,6 +58,7 @@ class PluginResult:
         self._adds:           List[Any]                    = []
         self._updates:        List[Tuple[str, Dict]]       = []
         self._removes:        List[str]                    = []
+        self._force_removes:  set[str]                     = set()
         self._replaces:       List[Tuple[str, Any]]        = []
         self._plots:          List[Dict[str, Any]]         = []
         self._plot_tab_title: Optional[str]                = None
@@ -110,13 +111,21 @@ class PluginResult:
         self._updates.append((str(overlay_id), fields))
         return self
 
-    def remove(self, overlay_id: Any) -> "PluginResult":
+    def remove(self, overlay_id: Any, *, force: bool = False) -> "PluginResult":
         """
         Queue removal of an overlay by *overlay_id* (or ``Overlay`` instance).
+
+        By default (``force=False``), removal is restricted to overlays owned by
+        the running plugin (``source == "plugin:<name>"``). Post-processing
+        plugins that intentionally merge or prune overlays from other sources
+        may pass ``force=True``.
         """
         if not isinstance(overlay_id, str) and hasattr(overlay_id, "id"):
             overlay_id = str(overlay_id.id)
-        self._removes.append(str(overlay_id))
+        oid = str(overlay_id)
+        self._removes.append(oid)
+        if force:
+            self._force_removes.add(oid)
         return self
 
     def replace(self, overlay_id: Any, new_overlay) -> "PluginResult":

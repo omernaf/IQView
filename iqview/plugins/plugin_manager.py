@@ -81,6 +81,7 @@ def _merge_plugin_results(target: PluginResult, part: PluginResult) -> None:
     target._adds.extend(part._adds)
     target._updates.extend(part._updates)
     target._removes.extend(part._removes)
+    target._force_removes.update(getattr(part, "_force_removes", ()))
     target._replaces.extend(part._replaces)
     target._plots.extend(part._plots)
     if part._plot_tab_title:
@@ -1316,13 +1317,14 @@ class PluginManagerMixin:
         plugin_source = f"plugin:{name}"
         n_added = n_updated = n_removed = n_replaced = 0
 
-        # 1. Removes — source-restricted: only overlays this plugin owns
+        # 1. Removes — source-restricted by default; explicit force=True allows cross-source removal
+        force_removes = getattr(result, "_force_removes", ())
         for oid in result._removes:
             existing = self._get_overlay_by_id(oid)
             if existing is None:
                 print(f"[IQView Plugin] remove: overlay {oid!r} not found, skipping.")
                 continue
-            if existing.source != plugin_source:
+            if existing.source != plugin_source and oid not in force_removes:
                 print(
                     f"[IQView Plugin] remove: overlay {oid!r} is owned by "
                     f"{existing.source!r}, not {plugin_source!r} — skipping."

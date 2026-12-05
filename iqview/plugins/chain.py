@@ -519,12 +519,13 @@ class PluginChain:
             # --- Apply step_res overlay operations to working_overlays in memory ---
 
             # 1. Removes
+            step_force_removes = getattr(step_res, "_force_removes", ())
             for oid in step_res._removes:
                 working_overlays = [w for w in working_overlays if w.id != oid]
                 if oid in chain_added_map:
                     del chain_added_map[oid]
                 elif oid in preexisting_ids:
-                    final_result.remove(oid)
+                    final_result.remove(oid, force=(oid in step_force_removes))
 
             # 2. Replaces
             for old_id, new_ov in step_res._replaces:

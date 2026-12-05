@@ -240,7 +240,7 @@ def run(samples: np.ndarray, info) -> PluginResult:
             n_updated += 1
 
     for oid in removed_ids:
-        result.remove(oid)
+        result.remove(oid, force=True)
 
     result.log(f"Updated {n_updated} overlay(s), removed/merged {len(removed_ids)} overlay(s)")
     info.progress(100, "Done")
