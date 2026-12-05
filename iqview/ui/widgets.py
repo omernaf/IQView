@@ -370,15 +370,24 @@ class CustomViewBox(pg.ViewBox):
 
         found_near = False
 
-        # ── 1. FILTER mode: BPF bounds (horizontal freq lines) ──────────────
+        # ── 1. FILTER mode: BPF bounds (vertical in Freq Domain & Waterfall, horizontal in Standard Spec) ──
         if not found_near and mode == 'FILTER':
+            is_spec = getattr(self.ui_controller, 'is_spectrogram', False)
+            is_wf = bool(
+                is_spec
+                and hasattr(self.ui_controller, 'spectrogram_view')
+                and getattr(self.ui_controller.spectrogram_view, 'is_waterfall', False)
+            )
+            filter_is_vert = (not is_spec) or is_wf
             filter_bounds = getattr(self.ui_controller, 'filter_bounds', [])
             sorted_fb = sorted(filter_bounds)
             for i, b_val in enumerate(sorted_fb):
-                if dist_to_horizontal(b_val) < HIT:
+                if dist_to_line(b_val, filter_is_vert) < HIT:
                     individually_locked = (i == 0 and lock_m1) or (i == 1 and lock_m2)
                     if not individually_locked or pair_locked:
-                        self.setCursor(Qt.CursorShape.SizeVerCursor)
+                        self.setCursor(
+                            Qt.CursorShape.SizeHorCursor if filter_is_vert else Qt.CursorShape.SizeVerCursor
+                        )
                         found_near = True
                         break
 
