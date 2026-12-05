@@ -570,11 +570,17 @@ class ExportDialog(QtWidgets.QDialog):
 
             try:
                 if is_mat:
+                    fc_val = float(getattr(
+                        s, 'center_freq',
+                        getattr(getattr(s, 'parent_window', None), 'fc', 0.0),
+                    ))
                     scipy.io.savemat(path, {
-                        "Y": data.astype(np.complex64),
+                        "Y": (data / np.sqrt(10)).astype(np.complex64),
                         "XDelta": 1.0 / s.rate,
+                        "InputCenter": fc_val,
                         "t_start": t_start_seg,
                         "t_end": t_end_seg,
+                        "source": self._get_source_name(),
                     })
                 elif is_npy:
                     np.save(path, data.astype(np.complex64))
