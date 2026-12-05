@@ -81,34 +81,41 @@ class DetachableTabBar(QTabBar):
         super().mouseMoveEvent(event)
 
     def mouseReleaseEvent(self, event):
+        if event.button() != Qt.MouseButton.LeftButton:
+            super().mouseReleaseEvent(event)
+            return
+
         if self._is_dragging_out and self._drag_tab_index > 0:
             self._hide_ghost()
-            global_pos = self.mapToGlobal(event.pos())
-
-            # The parent chain: DetachableTabBar → QTabWidget → central_widget → SpectrogramWindow
-            # self.window() is the reliable shortcut to the top-level QMainWindow.
-            main_window = self.window()
-            if hasattr(main_window, 'undock_tab'):
-                tab_idx = self._drag_tab_index
-
-                # Find which screen the cursor is on — handles multi-monitor
-                # setups where secondary screens may have negative coordinates
-                # (screen to the left of primary) or large positive coordinates
-                # (screen to the right).  max(0, ...) would be wrong for both cases.
-                from PyQt6.QtGui import QGuiApplication
-                screen = QGuiApplication.screenAt(global_pos) or QGuiApplication.primaryScreen()
-                sg = screen.geometry()
-
-                win_w, win_h = 1200, 800
-                x = global_pos.x() - win_w // 2           # centre under cursor
-                y = global_pos.y() - 30                   # just below release point
-                # Clamp so the window doesn't overshoot any edge of this screen
-                x = max(sg.left(), min(x, sg.right()  - win_w))
-                y = max(sg.top(),  min(y, sg.bottom() - win_h))
-
-                main_window.undock_tab(tab_idx, initial_pos=QPoint(x, y))
-
+            # Let QTabBar finalize its internal press/reorder state before undocking removes the tab
+            super().mouseReleaseEvent(event)
+            tab_idx = self._drag_tab_index
             self._reset_drag_state()
+
+            if tab_idx > 0:
+                global_pos = self.mapToGlobal(event.pos())
+
+                # The parent chain: DetachableTabBar → QTabWidget → central_widget → SpectrogramWindow
+                # self.window() is the reliable shortcut to the top-level QMainWindow.
+                main_window = self.window()
+                if hasattr(main_window, 'undock_tab'):
+                    # Find which screen the cursor is on — handles multi-monitor
+                    # setups where secondary screens may have negative coordinates
+                    # (screen to the left of primary) or large positive coordinates
+                    # (screen to the right).  max(0, ...) would be wrong for both cases.
+                    from PyQt6.QtGui import QGuiApplication
+                    screen = QGuiApplication.screenAt(global_pos) or QGuiApplication.primaryScreen()
+                    win_w, win_h = 1200, 800
+                    x = global_pos.x() - win_w // 2           # centre under cursor
+                    y = global_pos.y() - 30                   # just below release point
+                    if screen is not None:
+                        sg = screen.geometry()
+                        # Clamp so the window doesn't overshoot any edge of this screen
+                        x = max(sg.left(), min(x, sg.right()  - win_w))
+                        y = max(sg.top(),  min(y, sg.bottom() - win_h))
+
+                    main_window.undock_tab(tab_idx, initial_pos=QPoint(x, y))
+
             event.accept()
             return
 
@@ -192,7 +199,14 @@ class DetachableTabBar(QTabBar):
     # ------------------------------------------------------------------ #
 
     def _on_tab_moved(self, from_idx, to_idx):
-        """If any move would displace the Spectrogram tab from index 0, revert it."""
+        """Keep _drag_tab_index in sync during horizontal reorder and pin Spectrogram at 0."""
+        if self._drag_tab_index >= 0:
+            if self._drag_tab_index == from_idx:
+                self._drag_tab_index = to_idx
+            elif from_idx < self._drag_tab_index <= to_idx:
+                self._drag_tab_index -= 1
+            elif to_idx <= self._drag_tab_index < from_idx:
+                self._drag_tab_index += 1
         if to_idx == 0 or from_idx == 0:
             QTimer.singleShot(0, self._enforce_spectrogram_at_zero)
 
