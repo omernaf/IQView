@@ -152,8 +152,15 @@ class Base1DPlotView(QWidget):
         else:
             from scipy import signal as sp_signal
             num_out = max(2, int(round(len(base_samples) * factor)))
-            resampled = sp_signal.resample(base_samples, num_out).astype(base_samples.dtype, copy=False)
-            self.set_samples(resampled, base_rate * factor)
+            is_real = (
+                not np.iscomplexobj(base_samples)
+                or not np.any(base_samples.imag)
+            )
+            if is_real:
+                resampled = sp_signal.resample(base_samples.real, num_out).astype(base_samples.dtype, copy=False)
+            else:
+                resampled = sp_signal.resample(base_samples, num_out).astype(base_samples.dtype, copy=False)
+            self.set_samples(resampled, base_rate * (num_out / len(base_samples)))
 
     # ------------------------------------------------------------------
     # Keybinds & Tooltips
