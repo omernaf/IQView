@@ -33,18 +33,24 @@ if sys.platform == "win32":
 
 
 def parse_byte_value(val_str):
-    """Parse byte value supporting decimal integers, hex (0x..), and scientific notation (1e6)."""
+    """Parse byte value supporting decimal integers, signed/unsigned hex (0x..), and finite scientific notation (1e6)."""
+    import math
     if val_str is None:
         return None
-    val_str = str(val_str).strip().replace('_', '')
-    if not val_str:
+    raw = str(val_str).strip()
+    cleaned = raw.replace('_', '')
+    if not cleaned:
         return None
-    if val_str.lower().startswith('0x'):
-        return int(val_str, 16)
+    low = cleaned.lower()
+    if low.startswith(('0x', '+0x', '-0x')):
+        return int(cleaned, 16)
     try:
-        return int(val_str)
+        return int(cleaned)
     except ValueError:
-        return int(float(val_str))
+        f = float(cleaned)
+        if not math.isfinite(f):
+            raise ValueError(f"Byte offset must be finite (got {raw!r}).")
+        return int(f)
 
 
 def parse_args():
@@ -213,23 +219,27 @@ def main():
     start_byte = None
     stop_byte = None
 
-    if bytes_range_raw is not None:
-        parts = bytes_range_raw.split(':')
-        if len(parts) == 2:
-            if parts[0].strip():
+    try:
+        if bytes_range_raw is not None:
+            parts = bytes_range_raw.split(':')
+            if len(parts) == 2:
+                if parts[0].strip():
+                    start_byte = parse_byte_value(parts[0])
+                if parts[1].strip():
+                    stop_byte = parse_byte_value(parts[1])
+            elif len(parts) == 1:
                 start_byte = parse_byte_value(parts[0])
-            if parts[1].strip():
-                stop_byte = parse_byte_value(parts[1])
-        elif len(parts) == 1:
-            start_byte = parse_byte_value(parts[0])
+            else:
+                print(f"Error: Invalid --bytes format '{bytes_range_raw}'. Expected START:STOP (e.g. 3:10000, 1024:, :50000).", file=sys.stderr)
+                sys.exit(1)
         else:
-            print(f"Error: Invalid --bytes format '{bytes_range_raw}'. Expected START:STOP (e.g. 3:10000, 1024:, :50000).", file=sys.stderr)
-            sys.exit(1)
-    else:
-        if start_byte_raw is not None:
-            start_byte = parse_byte_value(start_byte_raw)
-        if stop_byte_raw is not None:
-            stop_byte = parse_byte_value(stop_byte_raw)
+            if start_byte_raw is not None:
+                start_byte = parse_byte_value(start_byte_raw)
+            if stop_byte_raw is not None:
+                stop_byte = parse_byte_value(stop_byte_raw)
+    except (ValueError, OverflowError) as exc:
+        print(f"Error: Invalid byte offset value: {exc}", file=sys.stderr)
+        sys.exit(1)
 
     if start_byte is not None and start_byte < 0:
         print(f"Error: Start byte must be non-negative (got {start_byte}).", file=sys.stderr)
