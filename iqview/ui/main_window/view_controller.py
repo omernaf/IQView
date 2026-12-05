@@ -219,11 +219,20 @@ class ViewControllerMixin:
             self.sidebar.freq_min_edit.set_hz(f_min)
             self.sidebar.freq_max_edit.set_hz(f_max)
 
+        prev_num_rows = getattr(self, '_multirow_num_rows', 1)
+
         if num_rows <= 1:
             # Return to single-row / standard mode
+            was_multirow = (prev_num_rows > 1) or (
+                hasattr(self, 'spectrogram_stack') and self.spectrogram_stack.currentIndex() == 1
+            )
             self._multirow_num_rows = 1
+            if was_multirow and hasattr(self, '_stop_all_workers'):
+                self._stop_all_workers()
             if hasattr(self, 'spectrogram_stack'):
                 self.spectrogram_stack.setCurrentIndex(0)
+            if was_multirow and hasattr(self, 'restore_1row_filter_ui'):
+                self.restore_1row_filter_ui()
             if hasattr(self, 'spectrogram_view') and self.spectrogram_view:
                 waterfall = self.spectrogram_view.is_waterfall
                 rate = max(getattr(self, 'rate', 1.0), 1.0)
@@ -241,9 +250,14 @@ class ViewControllerMixin:
                         self.spectrogram_view.plot_item.setXRange(f_min, f_max, padding=0)
                     else:
                         self.spectrogram_view.plot_item.setYRange(f_min, f_max, padding=0)
+            if was_multirow:
+                if hasattr(self, 'update_grid'):
+                    self.update_grid('TIME', force=True)
+                    self.update_grid('FREQ', force=True)
+                if self._has_data():
+                    self.start_processing()
             return
 
-        prev_num_rows = getattr(self, '_multirow_num_rows', 1)
         prev_start    = getattr(self, '_multirow_start_sample', 0)
         prev_spr      = getattr(self, '_multirow_samples_per_row', 0)
         prev_period   = getattr(self, '_multirow_period', 0)
