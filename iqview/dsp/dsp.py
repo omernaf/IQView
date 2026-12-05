@@ -156,6 +156,8 @@ def compute_psd(samples, fs=1.0, method='Welch', **kwargs):
     if len(samples) == 0:
         return np.array([]), np.array([])
 
+    detrend = kwargs.get('detrend', False)
+
     if method == 'Welch':
         # Welch's method: Overlapping segments and averaging
         # Default nperseg to 1024 or len(samples) if shorter
@@ -164,9 +166,10 @@ def compute_psd(samples, fs=1.0, method='Welch', **kwargs):
         
         freqs, psd = signal.welch(
             samples, fs, 
-            window=kwargs.get('window_type', 'hann'),
+            window=_normalize_scipy_window(kwargs.get('window_type', 'hann')),
             nperseg=nperseg,
             nfft=kwargs.get('nfft', nperseg),
+            detrend=detrend,
             scaling='density',
             return_onesided=False
         )
@@ -177,8 +180,9 @@ def compute_psd(samples, fs=1.0, method='Welch', **kwargs):
         # Periodogram method: Basic FFT-based estimate
         freqs, psd = signal.periodogram(
             samples, fs, 
-            window=kwargs.get('window_type', 'boxcar'),
+            window=_normalize_scipy_window(kwargs.get('window_type', 'boxcar')),
             nfft=kwargs.get('nfft', len(samples)),
+            detrend=detrend,
             scaling='density',
             return_onesided=False
         )
