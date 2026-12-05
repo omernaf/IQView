@@ -675,22 +675,24 @@ class CustomViewBox(pg.ViewBox):
                                     pg.QtCore.QPointF(xr_v[0], f0),
                                     pg.QtCore.QPointF(xr_v[1], f1)))
                         elif shape_val == 'LINE':
-                            # LINE = time line: vertical in standard, horizontal in waterfall
+                            # LINE = time line: vertical (at x=p1.x()) in standard,
+                            # horizontal (at y=p1.y()) in waterfall
                             xr_v = self.viewRange()[0]
                             yr_v = self.viewRange()[1]
                             if waterfall:
-                                path.moveTo(xr_v[0], t0)
-                                path.lineTo(xr_v[1], t0)
+                                path.moveTo(xr_v[0], f0)
+                                path.lineTo(xr_v[1], f0)
                             else:
                                 path.moveTo(t0, yr_v[0])
                                 path.lineTo(t0, yr_v[1])
                         elif shape_val == 'HLINE':
-                            # HLINE = freq line: horizontal in standard, vertical in waterfall
+                            # HLINE = freq line: horizontal (at y=p1.y()) in standard,
+                            # vertical (at x=p1.x()) in waterfall
                             xr_v = self.viewRange()[0]
                             yr_v = self.viewRange()[1]
                             if waterfall:
-                                path.moveTo(f0, yr_v[0])
-                                path.lineTo(f0, yr_v[1])
+                                path.moveTo(t0, yr_v[0])
+                                path.lineTo(t0, yr_v[1])
                             else:
                                 path.moveTo(xr_v[0], f0)
                                 path.lineTo(xr_v[1], f0)

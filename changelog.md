@@ -30,6 +30,7 @@
 - **Descending FFT Size Dropdown Ordering**: Reversed the FFT Size dropdown lists in both the main sidebar (`SidePanel`) and Settings dialog (`SettingsDialog`) to order from largest to smallest (`65536` down to `32`), so scrolling up over the dropdown increases FFT size and scrolling down decreases it.
 
 ### Fixed
+- **Waterfall `LINE`/`HLINE` Overlay Drag Preview (`iqview/ui/widgets.py`)**: Fixed swapped X/Y view coordinates in `CustomViewBox.mouseDragEvent()` so `LINE` and `HLINE` overlay previews render at the cursor position in Waterfall mode.
 - **Plugin Plot View Initial Range & Subplot Zoom Persistence (`iqview/ui/plugin_plot_view.py`)**: Added a `_first_plot` guard and saved the previous subplot's Y-zoom under `prev_y_label` before updating `y_label_text`, preventing off-screen `[0, 1]` clipping on initial render, subplot switches, and plugin re-runs.
 - **Frequency Domain Marker Readouts in Zoom/Pan Modes (`iqview/ui/frequency_domain/view.py`)**: Resolved `last_marker_mode` in `FrequencyDomainView.update_marker_info()` when in `ZOOM`/`MOVE`/`STATS` modes so holding `Ctrl`/`Space` no longer wipes `FREQ` readouts or clears marker locks.
 - **Frequency Domain Filter Bound Drag State (`iqview/ui/frequency_domain/view.py`)**: Stopped setting `active_drag_filter_bound_idx` on single clicks in `_place_filter_bound()` and guarded `_handle_extra_drag()` to `FILTER` mode so filter clicks no longer hijack subsequent marker drags.
