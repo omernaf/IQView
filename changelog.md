@@ -30,6 +30,7 @@
 - **Descending FFT Size Dropdown Ordering**: Reversed the FFT Size dropdown lists in both the main sidebar (`SidePanel`) and Settings dialog (`SettingsDialog`) to order from largest to smallest (`65536` down to `32`), so scrolling up over the dropdown increases FFT size and scrolling down decreases it.
 
 ### Fixed
+- **Settings Dialog Theme Switch After Plot Reset (`iqview/ui/settings_dialog.py`)**: Pruned deleted `PlotItemWidget` references in `_apply_theme_to_subwidgets()` so switching themes after clicking "Reset to Default" or drag-reordering plots no longer raises `RuntimeError`.
 - **Sidebar Numeric Input Validation (`iqview/ui/side_panel.py`)**: Rejected non-positive sample rates (`fs <= 0`) and `NaN`/`Inf` values in `SidePanel` (`fs_edit`, `fc_edit`, `norm_edit`, `overlap_edit`) with clean rollback, preventing downstream `ZeroDivisionError` and `NaN` poisoning.
 - **Marker Lock Toggles in Non-Marker Modes (`iqview/ui/marker_panel.py`)**: Resolved `ZOOM`/`MOVE` to `last_marker_mode` and guarded non-lockable modes (`PLUGINS`, `OVERLAY`, endless) in `MarkerPanel` lock handlers and `flip_m_lock()`, preventing `KeyError` crashes.
 - **Waterfall `LINE`/`HLINE` Overlay Drag Preview (`iqview/ui/widgets.py`)**: Fixed swapped X/Y view coordinates in `CustomViewBox.mouseDragEvent()` so `LINE` and `HLINE` overlay previews render at the cursor position in Waterfall mode.

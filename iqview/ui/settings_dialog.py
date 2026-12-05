@@ -933,9 +933,15 @@ class SettingsDialog(QDialog):
             w.setPalette(pal)
             w.setAutoFillBackground(True)
             
-        # Update registered plot widgets
+        # Update registered plot widgets, pruning any destroyed by Reset or drag-reorder
+        alive_plot_widgets = []
         for pw in self._themed_plot_widgets:
-            pw.set_theme(p)
+            try:
+                pw.set_theme(p)
+                alive_plot_widgets.append(pw)
+            except RuntimeError:
+                pass
+        self._themed_plot_widgets = alive_plot_widgets
 
     def _update_sidebar_style(self, theme_text):
         theme = theme_text.lower()
