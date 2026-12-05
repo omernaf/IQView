@@ -224,7 +224,8 @@ def _calc_crc(
     if refin:
         poly_rev = _ref_bits(poly, width)
         reg = _ref_bits(init, width)
-        for b in data_bits:
+        ref_input = _rev8_bits(data_bits)
+        for b in ref_input:
             bit_xor = (reg & 1) ^ int(b)
             reg = reg >> 1
             if bit_xor:
