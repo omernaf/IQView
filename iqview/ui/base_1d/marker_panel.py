@@ -472,15 +472,22 @@ class Base1DMarkerPanel(QFrame):
         self.btn_lock_delta.setEnabled(can_pair_lock)
         self.btn_lock_center.setEnabled(can_pair_lock)
 
-        if not m1_placed and self.btn_lock_m1.isChecked():
-            self.btn_lock_m1.setChecked(False)
-        if not m2_placed and self.btn_lock_m2.isChecked():
-            self.btn_lock_m2.setChecked(False)
-        if not can_pair_lock:
-            if self.btn_lock_delta.isChecked():
-                self.btn_lock_delta.setChecked(False)
-            if self.btn_lock_center.isChecked():
-                self.btn_lock_center.setChecked(False)
+        mode = getattr(self.controller, 'interaction_mode', self.primary_mode)
+        base_mode = self._resolve_base_mode(mode)
+        state = self.lock_states.get(base_mode)
+
+        for allowed, key, btn in (
+            (m1_placed, 'm1', self.btn_lock_m1),
+            (m2_placed, 'm2', self.btn_lock_m2),
+            (can_pair_lock, 'delta', self.btn_lock_delta),
+            (can_pair_lock, 'center', self.btn_lock_center),
+        ):
+            if not allowed and btn.isChecked():
+                btn.blockSignals(True)
+                btn.setChecked(False)
+                btn.blockSignals(False)
+                if state is not None:
+                    state[key] = False
 
     def _on_lock_toggled(self, lock_key, checked):
         mode = self.controller.interaction_mode

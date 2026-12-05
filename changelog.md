@@ -30,6 +30,7 @@
 - **Descending FFT Size Dropdown Ordering**: Reversed the FFT Size dropdown lists in both the main sidebar (`SidePanel`) and Settings dialog (`SettingsDialog`) to order from largest to smallest (`65536` down to `32`), so scrolling up over the dropdown increases FFT size and scrolling down decreases it.
 
 ### Fixed
+- **1D Marker Panel `set_locks_enabled` Re-Entrant Signal Guard (`iqview/ui/base_1d/marker_panel.py`)**: Wrapped programmatic `setChecked(False)` calls in `blockSignals(True)`/`blockSignals(False)` and synced `lock_states` directly inside `set_locks_enabled()` to prevent re-entrant signal cascades.
 - **1D Marker Panel Lock State Routing & Mutual Exclusion (`iqview/ui/base_1d/marker_panel.py`)**: Added `'FILTER'` and `'STATS'` entries to `lock_states` and used `_resolve_base_mode()` inside `_on_lock_toggled()` so toggling locks in `FILTER`/`STATS`/`ZOOM`/`MOVE` never corrupts `lock_states['MAG']` or leaves conflicting `Delta`+`Center` locks checked simultaneously.
 - **1D Marker Panel Lock Button Enabling (`iqview/ui/base_1d/marker_panel.py`)**: Stopped `_sync_lock_buttons_for_mode()` from unconditionally enabling all four lock buttons when 0 markers are placed, leaving marker-count enablement to `set_locks_enabled()`.
 - **1D Marker Drag `flip_m_lock` `KeyError` Under `Ctrl`/`Space` (`iqview/ui/base_1d/marker_panel.py`, `iqview/ui/base_1d/view.py`)**: Resolved `'ZOOM'`/`'MOVE'` to `last_marker_mode` in `_resolve_base_mode()`, guarded `flip_m_lock()` against unknown modes, and passed the dragged marker's axis mode from `update_drag()`.
