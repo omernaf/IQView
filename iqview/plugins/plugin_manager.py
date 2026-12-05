@@ -237,6 +237,7 @@ class PluginManagerMixin:
         self._plugin_worker: Optional[_PluginWorker] = None
         self._plugin_progress: Optional[QProgressDialog] = None
         self._plugin_launch_mode: Optional[str] = None
+        self._detached_plugin_threads: List[Tuple[QThread, _PluginWorker]] = []
         # Load built-in plugins first, then restore custom plugins saved from previous session
         self._load_builtin_plugins()
         self._load_persisted_plugins()
@@ -1137,7 +1138,9 @@ class PluginManagerMixin:
 
             if running:
                 if getattr(self._plugin_worker, "_cancelled", False):
-                    # Discard lingering cancelled thread so user is never locked out
+                    # Detach lingering cancelled thread so user is never locked out,
+                    # while still tracking it for safe shutdown in closeEvent.
+                    self._detached_plugin_threads.append((self._plugin_thread, self._plugin_worker))
                     self._plugin_thread = None
                     self._plugin_worker = None
                     running = False
@@ -1224,6 +1227,10 @@ class PluginManagerMixin:
                 self._plugin_thread = None
                 self._plugin_worker = None
                 self._plugin_launch_mode = None
+            self._detached_plugin_threads = [
+                pair for pair in getattr(self, "_detached_plugin_threads", [])
+                if pair[0] is not thread
+            ]
             if self._plugin_progress is progress_dialog:
                 try:
                     progress_dialog.close()
@@ -1240,6 +1247,41 @@ class PluginManagerMixin:
         self._plugin_thread = thread
         self._plugin_worker = worker
         thread.start()
+
+    def stop_plugin_threads(self, timeout_ms: int = 3000) -> None:
+        """Cooperatively cancel and wait for any running plugin QThreads before window destruction."""
+        if getattr(self, "_plugin_progress", None) is not None:
+            try:
+                self._plugin_progress.close()
+            except Exception:
+                pass
+            self._plugin_progress = None
+
+        candidates: List[Tuple[QThread, Optional[_PluginWorker]]] = []
+        if getattr(self, "_plugin_thread", None) is not None:
+            candidates.append((self._plugin_thread, getattr(self, "_plugin_worker", None)))
+        candidates.extend(list(getattr(self, "_detached_plugin_threads", [])))
+
+        self._plugin_thread = None
+        self._plugin_worker = None
+        self._detached_plugin_threads = []
+
+        for thread, worker in candidates:
+            if worker is not None:
+                try:
+                    worker.request_cancel()
+                except RuntimeError:
+                    pass
+            try:
+                if thread.isRunning():
+                    thread.requestInterruption()
+                    thread.quit()
+                    if not thread.wait(timeout_ms):
+                        # Detach from parent QObject so closing/destroying the window
+                        # never triggers fatal "QThread: Destroyed while thread is still running".
+                        thread.setParent(None)
+            except RuntimeError:
+                pass
 
     def _on_plugin_finished(self, name: str, result: object) -> None:
         """Called on the main thread when a plugin completes successfully."""

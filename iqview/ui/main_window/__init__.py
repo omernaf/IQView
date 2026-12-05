@@ -247,6 +247,8 @@ class SpectrogramWindow(QMainWindow, UIComponentsMixin, MarkerManagerMixin, Over
         if hasattr(self, '_log_viewer') and self._log_viewer is not None:
             self._log_viewer.close()
             
+        if hasattr(self, 'stop_plugin_threads'):
+            self.stop_plugin_threads()
         if hasattr(self, '_stop_all_workers'):
             self._stop_all_workers()
         elif hasattr(self, 'worker'):
