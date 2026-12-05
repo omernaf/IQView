@@ -205,16 +205,32 @@ class MultiRowSpectrogramView(QWidget):
             rate = self.parent_window.rate
             self.set_freq_range(fc - rate / 2.0, fc + rate / 2.0)
         else:
-            # X is time — reset each row's time range
-            for row in self.rows:
-                row['plot'].setXRange(row['t_start'], row['t_end'], padding=0)
+            # X is time — reset each row's visible time span without cascading sync loops
+            self._syncing = True
+            try:
+                for row in self.rows:
+                    t0 = row.get('t_vis_start', row['t_start'])
+                    t1 = row.get('t_vis_end', row['t_end'])
+                    row['plot'].setXRange(t0, t1, padding=0)
+                self._current_rel_time = (0.0, 1.0)
+            finally:
+                self._syncing = False
+            self._update_sidebar_inputs()
 
     def reset_zoom_y(self):
         is_waterfall = self.parent_window.spectrogram_view.is_waterfall
         if is_waterfall:
-            # Y is time — reset each row's time range
-            for row in self.rows:
-                row['plot'].setYRange(row['t_start'], row['t_end'], padding=0)
+            # Y is time — reset each row's visible time span without cascading sync loops
+            self._syncing = True
+            try:
+                for row in self.rows:
+                    t0 = row.get('t_vis_start', row['t_start'])
+                    t1 = row.get('t_vis_end', row['t_end'])
+                    row['plot'].setYRange(t0, t1, padding=0)
+                self._current_rel_time = (0.0, 1.0)
+            finally:
+                self._syncing = False
+            self._update_sidebar_inputs()
         else:
             # Y is freq
             fc = self.parent_window.fc
@@ -263,15 +279,22 @@ class MultiRowSpectrogramView(QWidget):
             self.set_freq_range(v_min, v_max)
         else:
             is_waterfall = self.parent_window.spectrogram_view.is_waterfall
-            for row in self.rows:
-                # Clamp to row's time segment
-                t_lo = max(v_min, row['t_start'])
-                t_hi = min(v_max, row['t_end'])
-                if t_hi > t_lo:
-                    if is_waterfall:
-                        row['plot'].setYRange(t_lo, t_hi, padding=0)
-                    else:
-                        row['plot'].setXRange(t_lo, t_hi, padding=0)
+            self._syncing = True
+            try:
+                for row in self.rows:
+                    # Clamp to row's visible time segment (not the 300% overlapping buffer)
+                    t_s = row.get('t_vis_start', row['t_start'])
+                    t_e = row.get('t_vis_end', row['t_end'])
+                    t_lo = max(v_min, t_s)
+                    t_hi = min(v_max, t_e)
+                    if t_hi > t_lo:
+                        if is_waterfall:
+                            row['plot'].setYRange(t_lo, t_hi, padding=0)
+                        else:
+                            row['plot'].setXRange(t_lo, t_hi, padding=0)
+            finally:
+                self._syncing = False
+            self._update_sidebar_inputs()
 
     # ------------------------------------------------------------------
     # Marker synchronization across all rows
