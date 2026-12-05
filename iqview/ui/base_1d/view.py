@@ -1005,12 +1005,13 @@ class Base1DPlotView(QWidget):
         eff_mode = self.interaction_mode
         if eff_mode in ["ZOOM", "MOVE"]:
             eff_mode = getattr(self.marker_panel, "last_marker_mode", self.primary_mode)
+        is_filter = eff_mode == "FILTER"
         is_primary = eff_mode in [self.primary_mode, self.primary_endless_mode]
 
         try:
             val = float(sender.text())
             x_axis = self._get_x_axis()
-            if is_primary:
+            if is_primary or is_filter:
                 curr_min, curr_max = float(x_axis[0]), float(x_axis[-1])
             else:
                 curr_min, curr_max = self._get_y_bounds()
@@ -1049,14 +1050,19 @@ class Base1DPlotView(QWidget):
                     if len(self.stats_bounds) != 2:
                         return
                     dv = self._sub_delta_to_primary_delta(val) if "v2" in name else val
-                    ct = sum(self.stats_bounds) / 2
-                    self.stats_bounds = [ct - dv / 2, ct + dv / 2]
+                    dv = max(0.0, float(dv))
+                    ct = sum(self.stats_bounds) / 2.0
+                    max_half = max(0.0, min(ct - x_min, x_max - ct))
+                    half = min(dv / 2.0, max_half)
+                    self.stats_bounds = [ct - half, ct + half]
                 elif "center" in name:
                     if len(self.stats_bounds) != 2:
                         return
                     ct = self._sub_unit_to_primary_val(val) if "v2" in name else val
                     dv = abs(self.stats_bounds[1] - self.stats_bounds[0])
-                    self.stats_bounds = [ct - dv / 2, ct + dv / 2]
+                    half = min(dv / 2.0, max(0.0, (x_max - x_min) / 2.0))
+                    ct = float(np.clip(ct, x_min + half, x_max - half))
+                    self.stats_bounds = [ct - half, ct + half]
 
                 self.stats_bounds.sort()
                 if len(self.stats_bounds) == 1:
@@ -1065,6 +1071,100 @@ class Base1DPlotView(QWidget):
                 else:
                     self.stats_region.setRegion(self.stats_bounds)
                 self.update_statistics()
+                return
+
+            lock_m1 = self.marker_panel.btn_lock_m1.isChecked()
+            lock_m2 = self.marker_panel.btn_lock_m2.isChecked()
+
+            if is_filter:
+                fbounds = getattr(self, "filter_bounds", None)
+                if not fbounds:
+                    self.update_marker_info()
+                    return
+                sorted_fb = sorted(fbounds)
+
+                if name.startswith("m"):
+                    idx = int(name[1])
+                    if idx >= len(sorted_fb):
+                        self.update_marker_info()
+                        return
+                    if (idx == 0 and lock_m1) or (idx == 1 and lock_m2):
+                        self.update_marker_info()
+                        return
+                    new_p = self._sub_unit_to_primary_val(val) if "v2" in name else val
+                    new_p = float(np.clip(new_p, curr_min, curr_max))
+
+                    if len(sorted_fb) == 2:
+                        other_idx = 1 - idx
+                        old_p = sorted_fb[idx]
+                        shift = new_p - old_p
+                        if self.marker_panel.btn_lock_delta.isChecked():
+                            new_o = sorted_fb[other_idx] + shift
+                            if curr_min <= new_o <= curr_max:
+                                sorted_fb[idx] = new_p
+                                sorted_fb[other_idx] = new_o
+                        elif self.marker_panel.btn_lock_center.isChecked():
+                            ct = (sorted_fb[0] + sorted_fb[1]) / 2.0
+                            new_o = 2.0 * ct - new_p
+                            if curr_min <= new_o <= curr_max:
+                                sorted_fb[idx] = new_p
+                                sorted_fb[other_idx] = new_o
+                        else:
+                            crossed = (
+                                (lock_m1 and idx == 1 and new_p < sorted_fb[0]) or
+                                (lock_m2 and idx == 0 and new_p > sorted_fb[1])
+                            )
+                            sorted_fb[idx] = new_p
+                            if crossed:
+                                self.marker_panel.flip_m_lock(eff_mode)
+                    else:
+                        sorted_fb[idx] = new_p
+                elif len(sorted_fb) == 2:
+                    p1, p2 = sorted_fb[0], sorted_fb[1]
+                    if "delta" in name:
+                        dv = self._sub_delta_to_primary_delta(val) if "v2" in name else val
+                        dv = max(0.0, float(dv))
+                        if lock_m1:
+                            sorted_fb = [p1, float(np.clip(p1 + dv, curr_min, curr_max))]
+                        elif lock_m2:
+                            sorted_fb = [float(np.clip(p2 - dv, curr_min, curr_max)), p2]
+                        else:
+                            ct = (p1 + p2) / 2.0
+                            max_half = max(0.0, min(ct - curr_min, curr_max - ct))
+                            half = min(dv / 2.0, max_half)
+                            sorted_fb = [ct - half, ct + half]
+                    elif "center" in name:
+                        ct = self._sub_unit_to_primary_val(val) if "v2" in name else val
+                        dv = abs(p2 - p1)
+                        crossed = False
+                        if lock_m1:
+                            m2_new = float(np.clip(2.0 * ct - p1, curr_min, curr_max))
+                            crossed = m2_new < p1
+                            sorted_fb = [p1, m2_new]
+                        elif lock_m2:
+                            m1_new = float(np.clip(2.0 * ct - p2, curr_min, curr_max))
+                            crossed = m1_new > p2
+                            sorted_fb = [m1_new, p2]
+                        else:
+                            half = min(dv / 2.0, max(0.0, (curr_max - curr_min) / 2.0))
+                            ct = float(np.clip(ct, curr_min + half, curr_max - half))
+                            sorted_fb = [ct - half, ct + half]
+                        if crossed:
+                            self.marker_panel.flip_m_lock(eff_mode)
+
+                sorted_fb.sort()
+                self.filter_bounds = list(sorted_fb)
+                if hasattr(self, "filter_marker_order"):
+                    self.filter_marker_order = list(sorted_fb)
+                if len(sorted_fb) == 1:
+                    if getattr(self, "filter_line", None):
+                        self.filter_line.setPos(sorted_fb[0])
+                elif len(sorted_fb) == 2:
+                    if getattr(self, "filter_region", None):
+                        self.filter_region.setRegion(sorted_fb)
+                self.update_marker_info()
+                if len(sorted_fb) == 2 and hasattr(self, "on_filter_region_finished"):
+                    self.on_filter_region_finished()
                 return
 
             active_markers = (
@@ -1077,6 +1177,9 @@ class Base1DPlotView(QWidget):
             if name.startswith("m"):
                 idx = int(name[1])
                 if idx >= len(sorted_markers):
+                    return
+                if (idx == 0 and lock_m1) or (idx == 1 and lock_m2):
+                    self.update_marker_info()
                     return
 
                 new_p = self._sub_unit_to_primary_val(val) if ("v2" in name and is_primary) else val
@@ -1097,8 +1200,9 @@ class Base1DPlotView(QWidget):
                             sorted_markers[idx].setValue(new_p)
                             sorted_markers[other_idx].setValue(new_o)
                     else:
-                        crossed = (idx == 0 and new_p > sorted_markers[1].value()) or (
-                            idx == 1 and new_p < sorted_markers[0].value()
+                        crossed = (
+                            (lock_m1 and idx == 1 and new_p < sorted_markers[0].value()) or
+                            (lock_m2 and idx == 0 and new_p > sorted_markers[1].value())
                         )
                         sorted_markers[idx].setValue(new_p)
                         if crossed:
@@ -1111,17 +1215,45 @@ class Base1DPlotView(QWidget):
                 p1, p2 = sorted_markers[0].value(), sorted_markers[1].value()
                 if "delta" in name:
                     dv = self._sub_delta_to_primary_delta(val) if ("v2" in name and is_primary) else val
-                    sorted_markers[0].setValue((p1 + p2) / 2 - dv / 2)
-                    sorted_markers[1].setValue((p1 + p2) / 2 + dv / 2)
+                    dv = max(0.0, float(dv))
+                    if lock_m1:
+                        m1_new = p1
+                        m2_new = float(np.clip(p1 + dv, curr_min, curr_max))
+                    elif lock_m2:
+                        m2_new = p2
+                        m1_new = float(np.clip(p2 - dv, curr_min, curr_max))
+                    else:
+                        ct = (p1 + p2) / 2.0
+                        max_half = max(0.0, min(ct - curr_min, curr_max - ct))
+                        half = min(dv / 2.0, max_half)
+                        m1_new, m2_new = ct - half, ct + half
+                    sorted_markers[0].setValue(m1_new)
+                    sorted_markers[1].setValue(m2_new)
                 elif "center" in name:
                     ct = self._sub_unit_to_primary_val(val) if ("v2" in name and is_primary) else val
                     dv = abs(p2 - p1)
-                    sorted_markers[0].setValue(ct - dv / 2)
-                    sorted_markers[1].setValue(ct + dv / 2)
+                    crossed = False
+                    if lock_m1:
+                        m1_new = p1
+                        m2_new = float(np.clip(2.0 * ct - p1, curr_min, curr_max))
+                        crossed = m2_new < m1_new
+                    elif lock_m2:
+                        m2_new = p2
+                        m1_new = float(np.clip(2.0 * ct - p2, curr_min, curr_max))
+                        crossed = m1_new > m2_new
+                    else:
+                        half = min(dv / 2.0, max(0.0, (curr_max - curr_min) / 2.0))
+                        ct = float(np.clip(ct, curr_min + half, curr_max - half))
+                        m1_new, m2_new = ct - half, ct + half
+                    sorted_markers[0].setValue(m1_new)
+                    sorted_markers[1].setValue(m2_new)
+                    if crossed:
+                        self.marker_panel.flip_m_lock(eff_mode)
+                active_markers.sort(key=lambda m: m.value())
 
             self.update_marker_info()
-        except Exception:
-            pass
+        except ValueError:
+            self.update_marker_info()
 
     def handle_marker_clear(self, mode):
         if mode == self.primary_mode:
