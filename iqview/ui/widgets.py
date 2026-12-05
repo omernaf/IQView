@@ -518,19 +518,24 @@ class CustomViewBox(pg.ViewBox):
                         curr_v = self.mapSceneToView(ev.scenePos())
                         
                         xr, yr = self.viewRange()
-                        if xr is not None and yr is not None:
-                            x_min, x_max = min(xr), max(xr)
-                            y_min, y_max = min(yr), max(yr)
-                            curr_v = pg.QtCore.QPointF(
-                                max(x_min, min(x_max, curr_v.x())),
-                                max(y_min, min(y_max, curr_v.y()))
-                            )
+                        if xr is None or yr is None:
+                            ev.accept()
+                            return
+                        x_min, x_max = min(xr), max(xr)
+                        y_min, y_max = min(yr), max(yr)
+                        curr_v = pg.QtCore.QPointF(
+                            max(x_min, min(x_max, curr_v.x())),
+                            max(y_min, min(y_max, curr_v.y()))
+                        )
                             
                         p1, p2 = self.zoom_start_v, curr_v
                         
-                        # Detect Zoom Type
+                        # Detect Zoom Type (guard against zero axis span)
                         dx, dy = abs(p2.x() - p1.x()), abs(p2.y() - p1.y())
-                        ndx, ndy = dx / (xr[1]-xr[0]), dy / (yr[1]-yr[0])
+                        x_span = abs(xr[1] - xr[0])
+                        y_span = abs(yr[1] - yr[0])
+                        ndx = (dx / x_span) if x_span > 1e-18 else 0.0
+                        ndy = (dy / y_span) if y_span > 1e-18 else 0.0
                         
                         path = pg.QtGui.QPainterPath()
                         theme = str(s.get("ui/theme", "Dark")).lower()

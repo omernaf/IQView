@@ -30,6 +30,7 @@
 - **Descending FFT Size Dropdown Ordering**: Reversed the FFT Size dropdown lists in both the main sidebar (`SidePanel`) and Settings dialog (`SettingsDialog`) to order from largest to smallest (`65536` down to `32`), so scrolling up over the dropdown increases FFT size and scrolling down decreases it.
 
 ### Fixed
+- **Rubberband Zoom Zero-Span & `None` ViewRange Guard (`iqview/ui/widgets.py`)**: Guarded `CustomViewBox.mouseDragEvent()` against `None` `viewRange()` and zero X/Y axis spans so rubberband zooming on degenerate ranges never raises `ZeroDivisionError` or `TypeError`.
 - **Constellation CFO Zero Sample Rate Guard (`iqview/ui/constellation_dialog.py`)**: Guarded frequency offset correction in `_process_constellation()` with `rate > 0` so a zero sample rate never divides by zero into all-`NaN` symbols.
 - **Constellation Low-Amplitude Auto-Range (`iqview/ui/constellation_dialog.py`)**: Added `_unit_circle`, `_cross_v`, and `_cross_h` with `ignoreBounds=True` so low-amplitude constellations (`|x| << 1`) auto-range cleanly to the data instead of collapsing to a dot inside the unit circle.
 - **Constellation Mini-Overview Handle Theme Contrast (`iqview/ui/constellation_dialog.py`)**: Styled mini-overview range handles with `get_palette(theme).text_main` on creation and in `refresh_theme()` so they remain clearly visible in Light Mode.
