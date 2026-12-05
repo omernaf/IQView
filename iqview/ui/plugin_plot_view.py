@@ -187,6 +187,7 @@ class PluginPlotView(Base1DPlotView):
         self.markers_y_dict = {}
         self.markers_y_endless_dict = {}
         self.zoom_y_dict = {}
+        self._first_plot = True
 
         self.grid_time_enabled = False
         self.grid_time_tracking = True
@@ -458,6 +459,7 @@ class PluginPlotView(Base1DPlotView):
             self.markers_y_endless_dict.setdefault(y_key, [])
 
         self.zoom_y_dict.clear()
+        self._first_plot = True
         if hasattr(self, "oversample_spin"):
             self.oversample_spin.blockSignals(True)
             self.oversample_spin.setValue(1.0)
@@ -519,6 +521,7 @@ class PluginPlotView(Base1DPlotView):
         self.trace_label.setVisible(is_multi)
         self.trace_combo.setVisible(is_multi)
 
+        prev_y_label = self.y_label_text
         self.time_axis = spec["x"]
         self.start_time = float(self.time_axis[0])
         self.rate = float(spec["fs"])
@@ -536,7 +539,7 @@ class PluginPlotView(Base1DPlotView):
             f"Range: {self.start_time:,.6f} to {x_end:,.6f}{unit_sfx}  |  Fs: {self.rate:g} Hz"
         )
 
-        self._render_current_subplot()
+        self._render_current_subplot(prev_y_label=prev_y_label)
 
     def _on_active_trace_changed(self, trace_name: str) -> None:
         if not trace_name or trace_name not in self._active_traces:
@@ -572,6 +575,7 @@ class PluginPlotView(Base1DPlotView):
         if not self.plots:
             return
         self.zoom_y_dict.clear()
+        self._first_plot = True
         self.select_subplot(self._active_plot_idx)
 
     def _get_y_bounds(self):
@@ -587,13 +591,15 @@ class PluginPlotView(Base1DPlotView):
             return 0.0, 1.0
         return min(mins), max(maxs)
 
-    def _render_current_subplot(self) -> None:
+    def _render_current_subplot(self, prev_y_label: str | None = None) -> None:
         from PyQt6.QtGui import QColor
 
         old_x_range = None
-        if hasattr(self, "view_box") and self.view_box.viewRect() is not None:
+        if not self._first_plot and hasattr(self, "view_box") and self.view_box.viewRect() is not None:
             old_x_range, old_y_range = self.view_box.viewRange()
-            self.zoom_y_dict[self.y_label_text] = old_y_range
+            save_key = prev_y_label if prev_y_label is not None else self.y_label_text
+            if save_key:
+                self.zoom_y_dict[save_key] = old_y_range
 
         active_data = self._active_traces.get(
             self._active_trace_name,
@@ -746,6 +752,7 @@ class PluginPlotView(Base1DPlotView):
             yMin=y_min_data - y_pad,
             yMax=y_max_data + y_pad,
         )
+        self._first_plot = False
 
         if hasattr(self, "stats_region") and self.stats_region.isVisible():
             self.update_statistics()
