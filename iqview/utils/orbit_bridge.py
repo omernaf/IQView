@@ -267,18 +267,32 @@ def _build_auto_overlays_for_segment(
         return []
 
     uw_bits_len = 0
-    if isinstance(uw_hex, str):
-        hex_clean = uw_hex.strip().lower().removeprefix("0x").replace(" ", "").replace("_", "")
-        if hex_clean:
-            uw_bits_len = len(hex_clean) * 4
+    explicit_len = meta.get("uw_bit_len")
+    if isinstance(explicit_len, (int, np.integer)) and int(explicit_len) > 0:
+        uw_bits_len = int(explicit_len)
+    else:
+        hex_bits = 0
+        if isinstance(uw_hex, str):
+            hex_clean = uw_hex.strip().lower().removeprefix("0x").replace(" ", "").replace("_", "")
+            if hex_clean:
+                hex_bits = len(hex_clean) * 4
 
-    if uw_bits_len <= 0:
-        # Fallback: infer from pre-sync minus post-sync bit length
+        inferred = 0
         post_bits = normalize_bits_value(meta.get("bits"))
         if post_bits is not None:
-            inferred = bit_len - start - len(post_bits)
-            if inferred > 0:
-                uw_bits_len = inferred
+            diff = bit_len - start - len(post_bits)
+            if diff > 0:
+                inferred = diff
+
+        # uw_hex_received is zero-padded to whole bytes (0..7 padding bits), so when
+        # `inferred` lies in [hex_bits - 7, hex_bits], it gives the exact unpadded bit length
+        # without being fooled by downstream CRC stripping (which inflates `inferred` > hex_bits).
+        if hex_bits > 0 and inferred > 0 and (hex_bits - 7) <= inferred <= hex_bits:
+            uw_bits_len = inferred
+        elif hex_bits > 0:
+            uw_bits_len = hex_bits
+        elif inferred > 0:
+            uw_bits_len = inferred
 
     if uw_bits_len <= 0:
         return []

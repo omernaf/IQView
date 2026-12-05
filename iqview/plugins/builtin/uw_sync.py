@@ -241,6 +241,7 @@ def run(samples: np.ndarray, info: PluginContext) -> PluginResult:
                 "num_bits":         len(payload_bits),
                 "uw_found":         True,
                 "uw_index":         int(found_idx),
+                "uw_bit_len":       int(L),
                 "uw_hex_received":  f"0x{rx_hex}",
                 "uw_match_pct":     round(found_match_pct, 2),
                 "uw_bit_errors":    int(found_errors),
