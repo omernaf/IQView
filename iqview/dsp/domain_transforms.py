@@ -296,12 +296,14 @@ def compute_region_statistics(
             p_mean = float(10.0 * np.log10(p_mean_lin + 1e-18))
             total_power = float(10.0 * np.log10(total_p_lin + 1e-15))
         else:
+            p_mean = float(np.mean(slice_data))
             if "magnitude^2" in y_lower:
-                lin_pow_slice = slice_data
+                total_power = float(np.sum(slice_data))
+            elif "magnitude" in y_lower:
+                total_power = float(np.sum(slice_data ** 2))
+                int_unit_str = "Linear²"
             else:
-                lin_pow_slice = slice_data ** 2
-            p_mean = float(np.mean(lin_pow_slice))
-            total_power = float(np.sum(lin_pow_slice))
+                total_power = float(np.sum(slice_data))
     else:
         if "[dB]" in y_label_text:
             factor = 10.0 if "magnitude^2" in y_lower else 20.0

@@ -30,6 +30,7 @@
 - **Descending FFT Size Dropdown Ordering**: Reversed the FFT Size dropdown lists in both the main sidebar (`SidePanel`) and Settings dialog (`SettingsDialog`) to order from largest to smallest (`65536` down to `32`), so scrolling up over the dropdown increases FFT size and scrolling down decreases it.
 
 ### Fixed
+- **Frequency Domain Non-dB Region Statistics Mean (`iqview/dsp/domain_transforms.py`)**: Stopped squaring non-dB Frequency Domain traces (`magnitude`, `real`, `imag`, `phase`, `unwrapped phase`) before computing `p_mean` in `compute_region_statistics()` so linear and signed traces report true means in their displayed units.
 - **PSD Center-Frequency (`fc`) Preservation (`iqview/dsp/dsp.py`)**: Passed `detrend=False` (default) and normalized window aliases in `compute_psd()` for both `Welch` and `Periodogram` so signals centered at `fc` (0 Hz baseband) are no longer nulled by SciPy's default mean removal.
 - **FIR Filter `"Hanning"` / `"Rectangular"` Window Names (`iqview/dsp/dsp.py`)**: Normalized UI window display names (`"Hanning"` → `"hann"`, `"Rectangular"` → `"boxcar"`) in `design_filter()` so selecting those FIR windows in Settings no longer crashes `scipy.signal.firwin()`.
 - **PyPI Publish CI Workflow (`publish.yml`)**: Created `dist/` (`mkdir -p dist`) before `cp -f dist_pypi/* dist/` so clean GitHub Actions runners no longer fail when copying built sdist/wheel artifacts.
