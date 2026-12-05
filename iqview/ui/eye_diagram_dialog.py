@@ -114,7 +114,19 @@ def _eye_segments(x: np.ndarray, nsps: float, offset: float = 0.0):
     x2 = x2.copy()
 
     invalid = t1 > t2
-    t1[invalid] -= nsps          # shift all wrap-around segments (including final pair) back one period
+    if np.any(invalid):
+        # Emit BOTH the left-edge crossing (t1 - nsps -> t2) and the right-edge
+        # crossing (t1 -> t2 + nsps) so [0.5 - 1/nsps, 0.5] is never blank.
+        t1_r = t1[invalid]
+        t2_r = t2[invalid] + nsps
+        x1_r = x1[invalid]
+        x2_r = x2[invalid]
+
+        t1[invalid] -= nsps
+        t1 = np.concatenate((t1, t1_r))
+        t2 = np.concatenate((t2, t2_r))
+        x1 = np.concatenate((x1, x1_r))
+        x2 = np.concatenate((x2, x2_r))
 
     # Normalise time axis to [-0.5, 0.5]
     t1 = (t1 / nsps - 0.5).astype(np.float32)
