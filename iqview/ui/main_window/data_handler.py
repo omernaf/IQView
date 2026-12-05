@@ -326,10 +326,15 @@ class DataHandlerMixin:
             # Zoomed in past threshold — launch a viewport-aware high-res render
             self._do_lazy_render()   # reuses all existing lazy machinery
         else:
-            # Zoomed out enough — restore the full cached spectrogram
+            # Zoomed out enough — stop any in-flight high-res lazy render so it
+            # cannot overwrite the restored full cached spectrogram, and preserve
+            # the original DSP window-center aligned (t_start, t_end) bounds.
+            self._stop_worker_attr('lazy_worker')
+            cached_t0, cached_t1 = getattr(self, '_full_spec_t_range', (0.0, self.time_duration))
             self.spectrogram_view.update_spectrogram(
                 self.full_spectrogram_cache, self.fc, self.rate,
-                0.0, self.time_duration, auto_range=False
+                cached_t0, cached_t1, auto_range=False,
+                total_duration=self.time_duration,
             )
 
     def _do_lazy_render(self):
@@ -443,6 +448,7 @@ class DataHandlerMixin:
             "QProgressBar::chunk { background-color: transparent; }"
         )
         self.full_spectrogram_cache = full_spectrogram
+        self._full_spec_t_range = (t_start, t_end)
         total_duration = self._estimate_file_duration()
         self.time_duration = total_duration
         self.total_samples_in_cache = int(round(total_duration * self.rate))
