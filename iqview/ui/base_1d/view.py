@@ -643,11 +643,13 @@ class Base1DPlotView(QWidget):
         prim_markers = self._get_primary_markers()
         prim_endless_markers = self._get_primary_endless_markers()
         for i, m in enumerate(active_markers):
-            is_m_locked = (i == 0 and self.marker_panel.btn_lock_m1.isChecked()) or (
-                i == 1 and self.marker_panel.btn_lock_m2.isChecked()
-            )
-            if is_m_locked and len(active_markers) == 2:
-                if not (self.marker_panel.btn_lock_delta.isChecked() or self.marker_panel.btn_lock_center.isChecked()):
+            if not is_endless and len(active_markers) == 2:
+                is_m_locked = (i == 0 and self.marker_panel.btn_lock_m1.isChecked()) or (
+                    i == 1 and self.marker_panel.btn_lock_m2.isChecked()
+                )
+                if is_m_locked and not (
+                    self.marker_panel.btn_lock_delta.isChecked() or self.marker_panel.btn_lock_center.isChecked()
+                ):
                     continue
 
             m_is_primary = m in prim_markers or m in prim_endless_markers
@@ -660,7 +662,7 @@ class Base1DPlotView(QWidget):
                 found_marker = m
 
         if found_marker:
-            if len(active_markers) == 2 and (
+            if not is_endless and len(active_markers) == 2 and (
                 self.marker_panel.btn_lock_delta.isChecked() or self.marker_panel.btn_lock_center.isChecked()
             ):
                 old_v = found_marker.value()
