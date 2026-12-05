@@ -979,10 +979,8 @@ class MarkerPanel(QFrame):
             rd['btn_inspect'].clicked.connect(lambda _, o=oid: self.parent_window.inspect_overlay(o))
             if hasattr(self.parent_window, 'open_overlay_in_orbit'):
                 rd['btn_orbit'].clicked.connect(lambda _, o=oid: self.parent_window.open_overlay_in_orbit(o))
-            rd['btn_vis'].clicked.connect(lambda _, o=oid: self.parent_window.update_overlay(
-                o, visible=not self.parent_window._get_overlay_by_id(o).visible))
-            rd['btn_lock'].clicked.connect(lambda _, o=oid: self.parent_window.update_overlay(
-                o, locked=not getattr(self.parent_window._get_overlay_by_id(o), 'locked', False)))
+            rd['btn_vis'].clicked.connect(lambda _, o=oid: self._toggle_overlay_visible(o))
+            rd['btn_lock'].clicked.connect(lambda _, o=oid: self._toggle_overlay_locked(o))
             rd['btn_edit'].clicked.connect(lambda _, o=oid: self._on_overlay_edit(o))
             rd['btn_del'].clicked.connect(lambda _, o=oid: self.parent_window.remove_overlay(o))
 
@@ -1012,12 +1010,37 @@ class MarkerPanel(QFrame):
 
         if scroll_to_row and target_widget is not None and hasattr(self, 'overlay_scroll'):
             self.overlay_scroll.ensureWidgetVisible(target_widget, 0, 24)
-            from PyQt6.QtCore import QTimer
-            QTimer.singleShot(
-                0,
-                lambda w=target_widget: self.overlay_scroll.ensureWidgetVisible(w, 0, 24)
-                if w is not None else None,
-            )
+            self._scroll_target_overlay_id = overlay_id
+            if not hasattr(self, '_scroll_ensure_timer') or self._scroll_ensure_timer is None:
+                from PyQt6.QtCore import QTimer
+                self._scroll_ensure_timer = QTimer(self)
+                self._scroll_ensure_timer.setSingleShot(True)
+                self._scroll_ensure_timer.timeout.connect(self._ensure_selected_overlay_visible)
+            self._scroll_ensure_timer.start(0)
+
+    def _toggle_overlay_visible(self, overlay_id):
+        ov = self.parent_window._get_overlay_by_id(overlay_id)
+        if ov is not None:
+            self.parent_window.update_overlay(overlay_id, visible=not ov.visible)
+
+    def _toggle_overlay_locked(self, overlay_id):
+        ov = self.parent_window._get_overlay_by_id(overlay_id)
+        if ov is not None:
+            self.parent_window.update_overlay(overlay_id, locked=not getattr(ov, 'locked', False))
+
+    def _ensure_selected_overlay_visible(self):
+        target_id = getattr(self, '_scroll_target_overlay_id', None)
+        if target_id is None or not hasattr(self, 'overlay_scroll') or not hasattr(self, '_overlay_rows'):
+            return
+        for rd in self._overlay_rows:
+            if rd.get('overlay_id') == target_id:
+                w = rd.get('widget')
+                if w is not None:
+                    try:
+                        self.overlay_scroll.ensureWidgetVisible(w, 0, 24)
+                    except RuntimeError:
+                        pass
+                break
 
     def _show_endless_rows(self):
         """Switch the scroll area back to showing endless-marker rows."""

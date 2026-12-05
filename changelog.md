@@ -30,6 +30,7 @@
 - **Descending FFT Size Dropdown Ordering**: Reversed the FFT Size dropdown lists in both the main sidebar (`SidePanel`) and Settings dialog (`SettingsDialog`) to order from largest to smallest (`65536` down to `32`), so scrolling up over the dropdown increases FFT size and scrolling down decreases it.
 
 ### Fixed
+- **Overlay Row Deleted-Target Safety & Parented Scroll Timer (`iqview/ui/marker_panel.py`)**: Guarded overlay visibility/lock toggles against missing `_get_overlay_by_id()` results and replaced the unparented `QTimer.singleShot` in `set_selected_overlay()` with a parented `QTimer(self)`.
 - **Endless Marker List `ZeroDivisionError` Guard (`iqview/ui/marker_panel.py`)**: Guarded `rbw` computation against `rate <= 0` or `fft_size <= 0` in `MarkerPanel.update_endless_list()` so frequency endless markers never raise `ZeroDivisionError`.
 - **Main Marker Panel `update_headers` Lock Enablement (`iqview/ui/marker_panel.py`)**: Stopped `MarkerPanel.update_headers()` from unconditionally enabling all four lock buttons when 0 markers are placed, leaving marker-count enablement to `set_locks_enabled()`.
 - **Main Marker Panel `set_locks_enabled` Phantom Active Locks (`iqview/ui/marker_panel.py`)**: Visually unchecked disabled lock buttons inside `blockSignals(True)` and cleared their `lock_states` entries in `MarkerPanel.set_locks_enabled()` so removed markers never leave phantom checked locks.
