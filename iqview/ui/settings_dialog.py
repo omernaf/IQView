@@ -762,27 +762,34 @@ class SettingsDialog(QDialog):
 
     def save_settings(self):
         try:
+            import math
             # Stage all parsed values before writing anything to QSettings so a
             # validation failure never commits partial mutations to disk.
             pending = []
-            pending.append(("core/fs", float(self.fs_edit.text())))
-            pending.append(("core/fc", float(self.fc_edit.text())))
+            fs_val = float(self.fs_edit.text())
+            if not math.isfinite(fs_val) or fs_val <= 0.0:
+                raise ValueError("Sample Rate must be a finite positive number.")
+            fc_val = float(self.fc_edit.text())
+            if not math.isfinite(fc_val):
+                raise ValueError("Center Frequency must be a finite number.")
+
+            pending.append(("core/fs", fs_val))
+            pending.append(("core/fc", fc_val))
             pending.append(("core/type", self.type_combo.currentText()))
             pending.append(("core/fft_size", int(self.fft_combo.currentText())))
             ov_text = self.overlap_edit.text().strip()
             if ov_text.upper() == "MAX" or ov_text in ("100", "100.0", "100%"):
                 pending.append(("core/overlap", 100.0))
             else:
-                try:
-                    clean_ov = ov_text[:-1].strip() if ov_text.endswith("%") else ov_text
-                    ov_val = float(clean_ov)
-                    if ov_val < 0.0:
-                        ov_val = 0.0
-                    elif ov_val > 100.0:
-                        ov_val = 100.0
-                    pending.append(("core/overlap", ov_val))
-                except ValueError:
-                    pending.append(("core/overlap", 100.0))
+                clean_ov = ov_text[:-1].strip() if ov_text.endswith("%") else ov_text
+                ov_val = float(clean_ov)
+                if not math.isfinite(ov_val):
+                    raise ValueError("Overlap must be a finite number between 0 and 100.")
+                if ov_val < 0.0:
+                    ov_val = 0.0
+                elif ov_val > 100.0:
+                    ov_val = 100.0
+                pending.append(("core/overlap", ov_val))
             pending.append(("core/window_type", self.window_combo.currentText()))
             pending.append(("ui/theme", self.theme_combo.currentText()))
             pending.append(("ui/colormap", self.cmap_combo.currentText()))
@@ -819,10 +826,16 @@ class SettingsDialog(QDialog):
                 pending.append((skey, edit_w.text().strip()))
 
             # Filter Settings
+            ripple_val = float(self.filter_ripple_edit.text())
+            if not math.isfinite(ripple_val) or ripple_val <= 0.0:
+                raise ValueError("Filter passband ripple must be a finite positive number.")
+            stopband_val = float(self.filter_stopband_edit.text())
+            if not math.isfinite(stopband_val) or stopband_val <= 0.0:
+                raise ValueError("Filter stopband attenuation must be a finite positive number.")
             pending.append(("core/filter_type", self.filter_type_combo.currentText()))
             pending.append(("core/filter_order", self.filter_order_spin.value()))
-            pending.append(("core/filter_ripple", float(self.filter_ripple_edit.text())))
-            pending.append(("core/filter_stopband", float(self.filter_stopband_edit.text())))
+            pending.append(("core/filter_ripple", ripple_val))
+            pending.append(("core/filter_stopband", stopband_val))
             pending.append(("core/filter_taps", self.filter_taps_spin.value()))
             pending.append(("core/fir_window", self.fir_window_combo.currentText()))
             pending.append(("core/filter_bessel_norm", self.filter_bessel_norm_combo.currentText()))
