@@ -33,7 +33,7 @@ Divides the active frequency span `[f_start, f_end]` into uniform or overlapping
 
 1. **Channel Grid Deduction**: Channel center frequencies are placed at `f_k = ref_channel_fc + k * channel_spacing * (1 - overlap)` within `[f_start, f_end]`.
 2. **Single-FFT Frequency-Domain DDC**: A single multithreaded wideband FFT is computed once. Each channel slices its passband bins, applies a zero-phase Butterworth low-pass response, and executes a narrowband IFFT of rate `ch_fs = channel_spacing`.
-3. **FIR Envelope (Moving Average)**: Computes the instantaneous magnitude `|IQ|` and smooths it with an `L`-tap moving average filter (`FIR`).
+3. **FIR Envelope (Moving Average)**: Computes the instantaneous power `|IQ|²` and smooths it with an `L`-tap moving average filter (`FIR`).
 4. **Dual-Alpha IIR & M-out-of-N State Machine**:
    - **INIT (Gray)**: Runs for `init_chunks * chunk_size` samples using `alpha_low` so the noise-floor IIR converges before detection starts.
    - **IDLE (Red)**: Tracks the noise floor with `y[n] = alpha_low * x[n] + (1 - alpha_low) * y[n-1]`. Each sample where `x[n] > threshold * y[n-1]` counts as a hit. When `M` hits occur within the last `N` samples, the detector transitions to **ACTIVE** (burst start at `i - M + 1`) and resets the IIR state to the current FIR value `y = x[n]`.
@@ -448,7 +448,7 @@ def run(samples: np.ndarray, info) -> PluginResult:
     if channel_spacing <= 0 or fs <= 0:
         return result
 
-    thresh_mult = float(10.0 ** (threshold_db / 10.0))
+    thresh_mult = float(10.0 ** (float(np.clip(threshold_db, -100.0, 200.0)) / 10.0))
 
     channel_fcs = _compute_channel_centers(
         f_start, f_end, ref_channel_fc, channel_spacing, overlap
@@ -514,13 +514,13 @@ def run(samples: np.ndarray, info) -> PluginResult:
         if len(ch_iq) < max(L, n):
             continue
 
-        mag = np.abs(ch_iq).astype(np.float64)
+        pwr = (ch_iq.real.astype(np.float64) ** 2 + ch_iq.imag.astype(np.float64) ** 2)
         if L > 1:
-            ma = sp_signal.lfilter(ma_kernel, [1.0], mag)
+            ma = sp_signal.lfilter(ma_kernel, [1.0], pwr)
             for k in range(min(L - 1, len(ma))):
-                ma[k] = np.mean(mag[: k + 1])
+                ma[k] = np.mean(pwr[: k + 1])
         else:
-            ma = mag
+            ma = pwr
 
         want_debug = debug and (len(debug_active_channels) < MAX_DEBUG_CHANNELS)
 
@@ -606,7 +606,7 @@ def run(samples: np.ndarray, info) -> PluginResult:
                 fs=ch_fs,
                 x_label="Time",
                 x_units="s",
-                y_label="Amplitude",
+                y_label="Power",
                 regions=regions,
             )
 
