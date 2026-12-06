@@ -356,23 +356,46 @@ def _build_custom_syndrome_table(G_raw: np.ndarray) -> Tuple[np.ndarray, int, in
     H, pivots = _null_space_gf2(G_raw)
     G_R = _right_inverse_gf2(G_raw, pivots)
 
-    synd_table = {}
+    zero_synd = tuple(0 for _ in range(H.shape[0]))
+    synd_table: Dict[tuple, np.ndarray] = {}
+
+    # Weight-1 coset leaders: only include syndromes with a UNIQUE non-zero weight-1 error
+    # (prevents miscorrecting detectable-only errors in d_min <= 2 codes like SPC [5,4]).
+    level1: Dict[tuple, Optional[np.ndarray]] = {}
     for i in range(n):
         e = np.zeros(n, dtype=np.uint8)
         e[i] = 1
         s = tuple(int(x) for x in ((e @ H.T) % 2))
-        if s not in synd_table:
+        if s == zero_synd:
+            continue
+        if s not in level1:
+            level1[s] = e
+        else:
+            level1[s] = None  # Ambiguous syndrome (multiple weight-1 errors collide)
+    for s, e in level1.items():
+        if e is not None:
             synd_table[s] = e
 
+    # Weight-2 coset leaders: only include syndromes disjoint from weight-1 syndromes
+    # that correspond to a UNIQUE weight-2 error (prevents miscorrecting 2-bit errors
+    # in d_min = 4 SECDED codes like Extended Hamming (8,4)).
     if n <= 16:
+        level2: Dict[tuple, Optional[np.ndarray]] = {}
         for i in range(n):
             for j in range(i + 1, n):
                 e = np.zeros(n, dtype=np.uint8)
                 e[i] = 1
                 e[j] = 1
                 s = tuple(int(x) for x in ((e @ H.T) % 2))
-                if s not in synd_table:
-                    synd_table[s] = e
+                if s == zero_synd or s in level1:
+                    continue
+                if s not in level2:
+                    level2[s] = e
+                else:
+                    level2[s] = None  # Ambiguous syndrome (multiple weight-2 errors collide)
+        for s, e in level2.items():
+            if e is not None:
+                synd_table[s] = e
     return H, k, n, synd_table, G_R
 
 
