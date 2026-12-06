@@ -1,4 +1,13 @@
+import os
 from PyQt6.QtGui import QColor
+
+
+def _asset_url(filename: str) -> str:
+    """Return a QSS-safe forward-slash path to an asset inside iqview/resources/assets/."""
+    path = os.path.normpath(
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "resources", "assets", filename)
+    )
+    return path.replace("\\", "/")
 
 class Palette:
     def __init__(self, **kwargs):
@@ -50,6 +59,8 @@ def get_palette(theme_name):
 
 def get_main_stylesheet(theme_name):
     p = get_palette(theme_name)
+    is_light = (theme_name == "Light")
+    chevron_down = _asset_url("chevron_down_light.svg" if is_light else "chevron_down_dark.svg")
     return f"""
         QMainWindow, QWidget#central, QDialog {{ 
             background-color: {p.bg_main}; 
@@ -150,9 +161,21 @@ def get_main_stylesheet(theme_name):
             background-color: {p.bg_input}; 
             color: {p.text_main}; 
             border: 1px solid {p.border}; 
-            border-radius: 4px; padding: 2px 6px; font-size: 11px; 
+            border-radius: 4px; padding: 2px 22px 2px 6px; font-size: 11px; 
         }}
-        QComboBox::drop-down {{ border: none; width: 18px; }}
+        QComboBox:hover {{ border-color: {p.border_light}; }}
+        QComboBox:focus {{ border-color: {p.accent}; }}
+        QComboBox::drop-down {{
+            subcontrol-origin: padding;
+            subcontrol-position: top right;
+            width: 20px;
+            border: none;
+        }}
+        QComboBox::down-arrow {{
+            image: url("{chevron_down}");
+            width: 11px;
+            height: 11px;
+        }}
         
         /* Force the popup dropdown list to be fully opaque and hide background */
         QComboBox QAbstractItemView, QComboBox QListView, QComboBox QAbstractItemView::viewport {{ 
@@ -272,9 +295,13 @@ def get_compact_dialog_stylesheet():
             font-size: 11px;
             padding: 3px 8px;
         }
-        QDialog QLineEdit, QDialog QSpinBox, QDialog QDoubleSpinBox, QDialog QComboBox {
+        QDialog QLineEdit, QDialog QSpinBox, QDialog QDoubleSpinBox {
             font-size: 11px;
             padding: 2px 6px;
+        }
+        QDialog QComboBox {
+            font-size: 11px;
+            padding: 2px 22px 2px 6px;
         }
         QDialog QPlainTextEdit, QDialog QTextEdit, QDialog QTextBrowser {
             font-size: 11px;
