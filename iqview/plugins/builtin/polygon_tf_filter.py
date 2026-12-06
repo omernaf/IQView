@@ -842,16 +842,90 @@ def _detect_sweep_polygons(
 
     # Stream in memory-safe batches (~2M samples max per chunk)
     batch_dur = min(max(0.05, float(info.duration)), max(0.05, 2_000_000.0 / fs))
-    overlap_dur = min(0.005, 0.1 * batch_dur)
+    overlap_dur = min(0.010, 0.15 * batch_dur)
 
-    detected_tracks_t: Dict[str, np.ndarray] = {}
-    detected_tracks_f: Dict[str, np.ndarray] = {}
-    n_created = 0
+    raw_tracks: List[Dict[str, Any]] = []
+    batch_counter = 0
 
     palette = ["#00E5FF", "#FF9100", "#76FF03", "#EA80FC", "#FFD740", "#FF5252"]
 
-    def _process_chunk(chunk: np.ndarray, t0_chunk: float) -> None:
-        nonlocal n_created
+    def _tracks_match(prev: Dict[str, Any], new_tr: Dict[str, Any]) -> bool:
+        dt_tol = 2.5 * max(prev["dt_hop"], new_tr["dt_hop"])
+        t_ov0 = max(float(prev["t_arr"][0]), float(new_tr["t_arr"][0]))
+        t_ov1 = min(float(prev["t_arr"][-1]), float(new_tr["t_arr"][-1]))
+        if t_ov1 < t_ov0 - dt_tol:
+            return False
+
+        df_tol = 2.0 * max(prev["df_bin"], new_tr["df_bin"])
+        if t_ov1 >= t_ov0:
+            # Compare envelopes over overlapping time region
+            p_m = (prev["t_arr"] >= t_ov0 - 0.5 * prev["dt_hop"]) & (prev["t_arr"] <= t_ov1 + 0.5 * prev["dt_hop"])
+            n_m = (new_tr["t_arr"] >= t_ov0 - 0.5 * new_tr["dt_hop"]) & (new_tr["t_arr"] <= t_ov1 + 0.5 * new_tr["dt_hop"])
+            if not np.any(p_m) or not np.any(n_m):
+                return False
+            p_lo, p_hi = float(np.median(prev["flo_arr"][p_m])), float(np.median(prev["fhi_arr"][p_m]))
+            n_lo, n_hi = float(np.median(new_tr["flo_arr"][n_m])), float(np.median(new_tr["fhi_arr"][n_m]))
+            p_fc = float(np.median(prev["fc_arr"][p_m]))
+            n_fc = float(np.median(new_tr["fc_arr"][n_m]))
+            return (max(p_lo, n_lo) <= min(p_hi, n_hi) + df_tol) or (abs(p_fc - n_fc) <= df_tol)
+        else:
+            # Touching across seam without overlap: compare adjacent endpoints
+            if prev["t_arr"][-1] <= new_tr["t_arr"][0]:
+                p_lo, p_hi, p_fc = float(prev["flo_arr"][-1]), float(prev["fhi_arr"][-1]), float(prev["fc_arr"][-1])
+                n_lo, n_hi, n_fc = float(new_tr["flo_arr"][0]), float(new_tr["fhi_arr"][0]), float(new_tr["fc_arr"][0])
+            else:
+                p_lo, p_hi, p_fc = float(prev["flo_arr"][0]), float(prev["fhi_arr"][0]), float(prev["fc_arr"][0])
+                n_lo, n_hi, n_fc = float(new_tr["flo_arr"][-1]), float(new_tr["fhi_arr"][-1]), float(new_tr["fc_arr"][-1])
+            return (max(p_lo, n_lo) <= min(p_hi, n_hi) + df_tol) or (abs(p_fc - n_fc) <= df_tol)
+
+    def _merge_tracks(prev: Dict[str, Any], new_tr: Dict[str, Any]) -> Dict[str, Any]:
+        # If one track is essentially a duplicate within the batch overlap region,
+        # keep the detection farther from its batch boundary.
+        t_ov0 = max(float(prev["t_arr"][0]), float(new_tr["t_arr"][0]))
+        t_ov1 = min(float(prev["t_arr"][-1]), float(new_tr["t_arr"][-1]))
+        t_u0 = min(float(prev["t_arr"][0]), float(new_tr["t_arr"][0]))
+        t_u1 = max(float(prev["t_arr"][-1]), float(new_tr["t_arr"][-1]))
+        union_span = max(t_u1 - t_u0, 1e-12)
+        ov_span = max(0.0, t_ov1 - t_ov0)
+        if ov_span >= 0.85 * union_span:
+            winner = new_tr if new_tr["edge_margin"] > prev["edge_margin"] else prev
+            merged = dict(winner)
+            merged["batch_idx"] = max(prev["batch_idx"], new_tr["batch_idx"])
+            return merged
+
+        # Stitch continuation across the batch seam at the midpoint of the overlap
+        # (avoiding edge STFT artifacts on both halves).
+        if prev["t_arr"][0] <= new_tr["t_arr"][0]:
+            left, right = prev, new_tr
+        else:
+            left, right = new_tr, prev
+
+        t_split = 0.5 * (t_ov0 + t_ov1) if t_ov1 >= t_ov0 else 0.5 * (float(left["t_arr"][-1]) + float(right["t_arr"][0]))
+        l_mask = left["t_arr"] <= t_split
+        r_mask = right["t_arr"] > t_split
+        t_cat = np.concatenate([left["t_arr"][l_mask], right["t_arr"][r_mask]])
+        fc_cat = np.concatenate([left["fc_arr"][l_mask], right["fc_arr"][r_mask]])
+        flo_cat = np.concatenate([left["flo_arr"][l_mask], right["flo_arr"][r_mask]])
+        fhi_cat = np.concatenate([left["fhi_arr"][l_mask], right["fhi_arr"][r_mask]])
+        w_cat = np.concatenate([left["w_arr"][l_mask], right["w_arr"][r_mask]])
+
+        order = np.argsort(t_cat)
+        return {
+            "t_arr": t_cat[order],
+            "fc_arr": fc_cat[order],
+            "flo_arr": flo_cat[order],
+            "fhi_arr": fhi_cat[order],
+            "w_arr": w_cat[order],
+            "snr_sum": prev["snr_sum"] + new_tr["snr_sum"],
+            "snr_cnt": prev["snr_cnt"] + new_tr["snr_cnt"],
+            "peak_snr_db": max(prev["peak_snr_db"], new_tr["peak_snr_db"]),
+            "dt_hop": min(prev["dt_hop"], new_tr["dt_hop"]),
+            "df_bin": min(prev["df_bin"], new_tr["df_bin"]),
+            "batch_idx": max(prev["batch_idx"], new_tr["batch_idx"]),
+            "edge_margin": max(prev["edge_margin"], new_tr["edge_margin"]),
+        }
+
+    def _process_chunk(chunk: np.ndarray, t0_chunk: float, t1_chunk: float, b_idx: int) -> None:
         if len(chunk) < 128 or info.is_cancelled():
             return
 
@@ -905,17 +979,20 @@ def _detect_sweep_polygons(
         if num_comp == 0:
             return
 
+        is_first_batch = t0_chunk <= float(info.t_start) + 0.5 / fs
+        is_last_batch = t1_chunk >= float(info.t_end) - 0.5 / fs
+
         slices = ndimage.find_objects(labeled)
         for comp_idx, slc in enumerate(slices, start=1):
             if slc is None or info.is_cancelled():
                 continue
             f_slc, t_slc = slc
-            if (t_slc.stop - t_slc.start) < 4:
+            if (t_slc.stop - t_slc.start) < 2:
                 continue
 
             sub_mask = labeled[f_slc, t_slc] == comp_idx
             n_pix = int(np.count_nonzero(sub_mask))
-            if n_pix < 8:
+            if n_pix < 4:
                 continue
 
             sub_psd_db = psd_db[f_slc, t_slc]
@@ -956,7 +1033,7 @@ def _detect_sweep_polygons(
                 f_hi_env.append(float(f_ks[-1]) + margin_f)
                 col_weights.append(max(w_sum, 1e-30))
 
-            if len(cols_valid) < 4:
+            if len(cols_valid) < 2:
                 continue
 
             t_arr = np.asarray(cols_valid, dtype=np.float64)
@@ -965,109 +1042,39 @@ def _detect_sweep_polygons(
             fhi_arr = np.asarray(f_hi_env, dtype=np.float64)
             w_arr = np.asarray(col_weights, dtype=np.float64)
 
-            # Suppress 1-frame turn-on/turn-off key-click splatter & smooth ribbon edges
-            if len(flo_arr) >= 5:
-                flo_arr = ndimage.median_filter(flo_arr, size=3, mode="nearest")
-                fhi_arr = ndimage.median_filter(fhi_arr, size=3, mode="nearest")
-                fc_clean = ndimage.median_filter(fc_arr, size=3, mode="nearest")
-                k3 = np.array([0.25, 0.5, 0.25])
-                flo_arr = np.convolve(np.pad(flo_arr, 1, mode="edge"), k3, mode="valid")
-                fhi_arr = np.convolve(np.pad(fhi_arr, 1, mode="edge"), k3, mode="valid")
-            else:
-                fc_clean = fc_arr
+            t_mid_tr = 0.5 * (float(t_arr[0]) + float(t_arr[-1]))
+            left_m = float("inf") if is_first_batch else (t_mid_tr - t0_chunk)
+            right_m = float("inf") if is_last_batch else (t1_chunk - t_mid_tr)
 
-            # Expand start and end time by half an STFT hop
-            t_arr_pad = t_arr.copy()
-            t_arr_pad[0] = max(0.0, t_arr_pad[0] - 0.5 * dt_hop)
-            t_arr_pad[-1] = t_arr_pad[-1] + 0.5 * dt_hop
-
-            body_cols = w_arr >= 0.05 * float(np.max(w_arr))
-            fc_body = fc_clean[body_cols] if np.count_nonzero(body_cols) >= 2 else fc_clean
-            freq_drift_hz = float(np.max(fc_body) - np.min(fc_body))
-            mean_inst_bw = max(float(np.mean(fhi_arr - flo_arr)), df_bin)
-
-            # Weighted linear regression for sweep rate (Hz/s)
-            t_rel_c = t_arr - t_arr[0]
-            wn = w_arr / max(float(np.sum(w_arr)), 1e-30)
-            t_bar = float(np.sum(wn * t_rel_c))
-            f_bar = float(np.sum(wn * fc_arr))
-            denom_t = float(np.sum(wn * (t_rel_c - t_bar) ** 2))
-            slope_hz_s = (
-                float(np.sum(wn * (t_rel_c - t_bar) * (fc_arr - f_bar)) / denom_t)
-                if denom_t > 1e-24
-                else 0.0
-            )
-            sweep_khz_ms = slope_hz_s / 1e6
-
-            # Build closed contour vertices (upper forward + lower reverse)
-            raw_verts = [(float(t_arr_pad[i]), float(fhi_arr[i])) for i in range(len(t_arr_pad))] + [
-                (float(t_arr_pad[i]), float(flo_arr[i])) for i in range(len(t_arr_pad) - 1, -1, -1)
-            ]
-            simp_verts = _simplify_closed_polygon(raw_verts, rel_tol=0.018, max_vertices=20)
-
-            p_area = _polygon_shoelace_area(simp_verts)
-            dur_tot = max(float(t_arr_pad[-1] - t_arr_pad[0]), 1e-12)
-            bw_tot = max(float(np.max(fhi_arr) - np.min(flo_arr)), 1e-12)
-            r_area = dur_tot * bw_tot
-            fill_ratio = float(np.clip(p_area / r_area, 1e-4, 1.0))
-
-            # Non-stationarity gate: require genuine center-frequency excursion across time
-            is_swept = freq_drift_hz >= 1.15 * mean_inst_bw
-            if only_nonstationary and not is_swept:
-                continue
-
-            snr_adv_db = float(-10.0 * np.log10(fill_ratio))
-            mean_snr_db = float(np.mean(sub_psd_db[sub_mask]) - noise_db)
-            peak_snr_db = float(np.max(sub_psd_db[sub_mask]) - noise_db)
-
-            n_created += 1
-            col = palette[(n_created - 1) % len(palette)]
-            label_str = (
-                f"Sweep {sweep_khz_ms:+.1f} kHz/ms (+{snr_adv_db:.1f}dB vs Rect)"
-                if abs(sweep_khz_ms) >= 0.05
-                else f"Contour SNR {mean_snr_db:.1f}dB ({fill_ratio * 100:.0f}% fill)"
-            )
-            hover_md = (
-                f"### Detected Sweep Contour #{n_created}\n"
-                f"| Metric | Value |\n"
-                f"| :--- | :--- |\n"
-                f"| **Sweep Rate** | {sweep_khz_ms:+.3f} kHz/ms ({slope_hz_s / 1e6:+.3f} MHz/s) |\n"
-                f"| **Sweep Excursion ($\\Delta f$)** | {freq_drift_hz / 1e3:.2f} kHz |\n"
-                f"| **Instantaneous BW** | {mean_inst_bw / 1e3:.2f} kHz |\n"
-                f"| **Bounding Rect BW** | {bw_tot / 1e3:.2f} kHz |\n"
-                f"| **Polygon vs. Rect Fill** | **{fill_ratio * 100.0:.1f}%** (+{snr_adv_db:.1f} dB noise rejected!) |\n"
-                f"| **Mean / Peak SNR** | {mean_snr_db:.1f} dB / {peak_snr_db:.1f} dB |\n"
-                f"| **Polygon Vertices** | {len(simp_verts)} |"
-            )
-            meta = {
-                "sweep_rate_khz_per_ms": round(sweep_khz_ms, 4),
-                "freq_drift_hz": round(freq_drift_hz, 2),
-                "inst_bw_hz": round(mean_inst_bw, 2),
-                "rect_bw_hz": round(bw_tot, 2),
-                "polygon_fill_pct": round(fill_ratio * 100.0, 2),
-                "snr_gain_vs_rect_db": round(snr_adv_db, 2),
-                "snr_db": round(mean_snr_db, 2),
-                "peak_snr_db": round(peak_snr_db, 2),
-                "num_vertices": len(simp_verts),
+            new_tr = {
+                "t_arr": t_arr,
+                "fc_arr": fc_arr,
+                "flo_arr": flo_arr,
+                "fhi_arr": fhi_arr,
+                "w_arr": w_arr,
+                "snr_sum": float(np.sum(sub_psd_db[sub_mask] - noise_db)),
+                "snr_cnt": n_pix,
+                "peak_snr_db": float(np.max(sub_psd_db[sub_mask]) - noise_db),
+                "dt_hop": dt_hop,
+                "df_bin": df_bin,
+                "batch_idx": b_idx,
+                "edge_margin": min(left_m, right_m),
             }
 
-            result.add(
-                Polygon(
-                    vertices=simp_verts,
-                    color=col,
-                    alpha=0.22,
-                    border_width=2,
-                    display_str=label_str,
-                    hover_str=hover_md,
-                    locked=bool(lock_polygons),
-                    z_order=8,
-                    metadata=meta,
-                )
-            )
-            if len(detected_tracks_t) < 8:
-                tr_key = f"Sweep #{n_created} ({sweep_khz_ms:+.1f} kHz/ms)"
-                detected_tracks_t[tr_key] = t_arr
-                detected_tracks_f[tr_key] = fc_arr
+            # Stitch with matching prior-batch track(s) across batch seams/overlaps
+            matched_indices = [
+                ti for ti, prev in enumerate(raw_tracks)
+                if prev["batch_idx"] < b_idx and _tracks_match(prev, new_tr)
+            ]
+            if matched_indices:
+                merged = new_tr
+                for ti in matched_indices:
+                    merged = _merge_tracks(raw_tracks[ti], merged)
+                raw_tracks[matched_indices[0]] = merged
+                for ti in reversed(matched_indices[1:]):
+                    raw_tracks.pop(ti)
+            else:
+                raw_tracks.append(new_tr)
 
     # Use direct buffer if short, otherwise stream via `info.iter_batches`
     if (
@@ -1076,12 +1083,140 @@ def _detect_sweep_polygons(
         and len(samples) <= 2_500_000
         and getattr(info, "_extract_iq_cb", None) is None
     ):
-        _process_chunk(np.asarray(samples, dtype=np.complex64), float(info.t_start))
+        t0_s = float(info.t_start)
+        t1_s = t0_s + len(samples) / fs
+        _process_chunk(np.asarray(samples, dtype=np.complex64), t0_s, t1_s, 0)
     else:
-        for batch_iq, b_t0, _b_t1 in info.iter_batches(duration_s=batch_dur, overlap_s=overlap_dur):
+        for batch_iq, b_t0, b_t1 in info.iter_batches(duration_s=batch_dur, overlap_s=overlap_dur):
             if info.is_cancelled():
                 return result
-            _process_chunk(batch_iq, b_t0)
+            _process_chunk(batch_iq, b_t0, b_t1, batch_counter)
+            batch_counter += 1
+
+    # Finalize stitched & deduplicated sweep tracks into Polygon overlays
+    raw_tracks.sort(key=lambda tr: (float(tr["t_arr"][0]), float(np.median(tr["fc_arr"]))))
+
+    detected_tracks_t: Dict[str, np.ndarray] = {}
+    detected_tracks_f: Dict[str, np.ndarray] = {}
+    n_created = 0
+
+    for tr in raw_tracks:
+        if info.is_cancelled():
+            return result
+        t_arr = tr["t_arr"]
+        fc_arr = tr["fc_arr"]
+        flo_arr = tr["flo_arr"]
+        fhi_arr = tr["fhi_arr"]
+        w_arr = tr["w_arr"]
+        dt_hop = tr["dt_hop"]
+        df_bin = tr["df_bin"]
+
+        if len(t_arr) < 4 or tr["snr_cnt"] < 8:
+            continue
+
+        # Suppress 1-frame turn-on/turn-off key-click splatter & smooth ribbon edges
+        if len(flo_arr) >= 5:
+            flo_arr = ndimage.median_filter(flo_arr, size=3, mode="nearest")
+            fhi_arr = ndimage.median_filter(fhi_arr, size=3, mode="nearest")
+            fc_clean = ndimage.median_filter(fc_arr, size=3, mode="nearest")
+            k3 = np.array([0.25, 0.5, 0.25])
+            flo_arr = np.convolve(np.pad(flo_arr, 1, mode="edge"), k3, mode="valid")
+            fhi_arr = np.convolve(np.pad(fhi_arr, 1, mode="edge"), k3, mode="valid")
+        else:
+            fc_clean = fc_arr
+
+        # Expand start and end time by half an STFT hop
+        t_arr_pad = t_arr.copy()
+        t_arr_pad[0] = max(0.0, t_arr_pad[0] - 0.5 * dt_hop)
+        t_arr_pad[-1] = t_arr_pad[-1] + 0.5 * dt_hop
+
+        body_cols = w_arr >= 0.05 * float(np.max(w_arr))
+        fc_body = fc_clean[body_cols] if np.count_nonzero(body_cols) >= 2 else fc_clean
+        freq_drift_hz = float(np.max(fc_body) - np.min(fc_body))
+        mean_inst_bw = max(float(np.mean(fhi_arr - flo_arr)), df_bin)
+
+        # Weighted linear regression for sweep rate (Hz/s)
+        t_rel_c = t_arr - t_arr[0]
+        wn = w_arr / max(float(np.sum(w_arr)), 1e-30)
+        t_bar = float(np.sum(wn * t_rel_c))
+        f_bar = float(np.sum(wn * fc_arr))
+        denom_t = float(np.sum(wn * (t_rel_c - t_bar) ** 2))
+        slope_hz_s = (
+            float(np.sum(wn * (t_rel_c - t_bar) * (fc_arr - f_bar)) / denom_t)
+            if denom_t > 1e-24
+            else 0.0
+        )
+        sweep_khz_ms = slope_hz_s / 1e6
+
+        # Build closed contour vertices (upper forward + lower reverse)
+        raw_verts = [(float(t_arr_pad[i]), float(fhi_arr[i])) for i in range(len(t_arr_pad))] + [
+            (float(t_arr_pad[i]), float(flo_arr[i])) for i in range(len(t_arr_pad) - 1, -1, -1)
+        ]
+        simp_verts = _simplify_closed_polygon(raw_verts, rel_tol=0.018, max_vertices=20)
+
+        p_area = _polygon_shoelace_area(simp_verts)
+        dur_tot = max(float(t_arr_pad[-1] - t_arr_pad[0]), 1e-12)
+        bw_tot = max(float(np.max(fhi_arr) - np.min(flo_arr)), 1e-12)
+        r_area = dur_tot * bw_tot
+        fill_ratio = float(np.clip(p_area / r_area, 1e-4, 1.0))
+
+        # Non-stationarity gate evaluated on the complete stitched sweep
+        is_swept = freq_drift_hz >= 1.15 * mean_inst_bw
+        if only_nonstationary and not is_swept:
+            continue
+
+        snr_adv_db = float(-10.0 * np.log10(fill_ratio))
+        mean_snr_db = float(tr["snr_sum"] / max(1, tr["snr_cnt"]))
+        peak_snr_db = float(tr["peak_snr_db"])
+
+        n_created += 1
+        col = palette[(n_created - 1) % len(palette)]
+        label_str = (
+            f"Sweep {sweep_khz_ms:+.1f} kHz/ms (+{snr_adv_db:.1f}dB vs Rect)"
+            if abs(sweep_khz_ms) >= 0.05
+            else f"Contour SNR {mean_snr_db:.1f}dB ({fill_ratio * 100:.0f}% fill)"
+        )
+        hover_md = (
+            f"### Detected Sweep Contour #{n_created}\n"
+            f"| Metric | Value |\n"
+            f"| :--- | :--- |\n"
+            f"| **Sweep Rate** | {sweep_khz_ms:+.3f} kHz/ms ({slope_hz_s / 1e6:+.3f} MHz/s) |\n"
+            f"| **Sweep Excursion ($\\Delta f$)** | {freq_drift_hz / 1e3:.2f} kHz |\n"
+            f"| **Instantaneous BW** | {mean_inst_bw / 1e3:.2f} kHz |\n"
+            f"| **Bounding Rect BW** | {bw_tot / 1e3:.2f} kHz |\n"
+            f"| **Polygon vs. Rect Fill** | **{fill_ratio * 100.0:.1f}%** (+{snr_adv_db:.1f} dB noise rejected!) |\n"
+            f"| **Mean / Peak SNR** | {mean_snr_db:.1f} dB / {peak_snr_db:.1f} dB |\n"
+            f"| **Polygon Vertices** | {len(simp_verts)} |"
+        )
+        meta = {
+            "sweep_rate_khz_per_ms": round(sweep_khz_ms, 4),
+            "freq_drift_hz": round(freq_drift_hz, 2),
+            "inst_bw_hz": round(mean_inst_bw, 2),
+            "rect_bw_hz": round(bw_tot, 2),
+            "polygon_fill_pct": round(fill_ratio * 100.0, 2),
+            "snr_gain_vs_rect_db": round(snr_adv_db, 2),
+            "snr_db": round(mean_snr_db, 2),
+            "peak_snr_db": round(peak_snr_db, 2),
+            "num_vertices": len(simp_verts),
+        }
+
+        result.add(
+            Polygon(
+                vertices=simp_verts,
+                color=col,
+                alpha=0.22,
+                border_width=2,
+                display_str=label_str,
+                hover_str=hover_md,
+                locked=bool(lock_polygons),
+                z_order=8,
+                metadata=meta,
+            )
+        )
+        if len(detected_tracks_t) < 8:
+            tr_key = f"Sweep #{n_created} ({sweep_khz_ms:+.1f} kHz/ms)"
+            detected_tracks_t[tr_key] = t_arr
+            detected_tracks_f[tr_key] = fc_arr
 
     if detected_tracks_t:
         # Plot the strongest / first track or overlaid tracks on common grid
