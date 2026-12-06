@@ -252,7 +252,13 @@ class ExportDialog(QtWidgets.QDialog):
             fmt_group = QtWidgets.QGroupBox("Data Format")
             fmt_layout = QtWidgets.QVBoxLayout(fmt_group)
             self.radio_mat = QtWidgets.QRadioButton("MATLAB (.mat)")
-            self.radio_npy = QtWidgets.QRadioButton("NumPy (.npy)  —  complex64 array")
+            _is_cplx = bool(getattr(self.ui_controller, 'is_complex', True))
+            _dt = getattr(self.ui_controller, 'data_type', np.float32)
+            if not _is_cplx:
+                _npy_label = "float64" if _dt == np.float64 else "float32"
+            else:
+                _npy_label = "complex128" if _dt == np.float64 else "complex64"
+            self.radio_npy = QtWidgets.QRadioButton(f"NumPy (.npy)  —  {_npy_label} array")
             s = self.ui_controller
             if not s.is_complex:
                 bin_ext = ".32f" if s.data_type == np.float32 else ".64f"
@@ -874,7 +880,12 @@ class ExportDialog(QtWidgets.QDialog):
                     "source": source_str
                 })
             elif is_npy:
-                np.save(path, data.astype(np.complex64))
+                if not s.is_complex:
+                    out_dtype = np.float64 if s.data_type == np.float64 else np.float32
+                    np.save(path, data.real.astype(out_dtype, copy=False))
+                else:
+                    out_dtype = np.complex128 if s.data_type == np.float64 else np.complex64
+                    np.save(path, data.astype(out_dtype, copy=False))
             else:
                 if not s.is_complex:
                     if s.data_type == np.int16:
