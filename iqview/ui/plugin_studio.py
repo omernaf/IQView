@@ -173,6 +173,22 @@ class PluginStudioDialog(QDialog):
         btn_box.accepted.connect(self.accept)
         root_layout.addWidget(btn_box)
 
+    def reject(self) -> None:
+        if not self._confirm_discard_source():
+            return
+        super().reject()
+
+    def accept(self) -> None:
+        if not self._confirm_discard_source():
+            return
+        super().accept()
+
+    def closeEvent(self, event) -> None:
+        if not self._confirm_discard_source():
+            event.ignore()
+            return
+        super().closeEvent(event)
+
     # ==================================================================
     # TAB 1: Manage & Run
     # ==================================================================
