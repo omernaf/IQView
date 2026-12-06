@@ -2,6 +2,7 @@ from dataclasses import dataclass
 from typing import Optional, Tuple, Union
 import numpy as np
 from scipy.signal import hilbert, butter, sosfiltfilt, medfilt, fftconvolve
+from scipy.ndimage import median_filter
 
 
 @dataclass
@@ -50,10 +51,18 @@ def compute_instantaneous_frequency(
     if is_real_signal:
         real_part = samples.real.astype(np.float64)
         try:
-            analytic = hilbert(real_part)
-            sos = butter(2, 0.005, btype='high', output='sos')
-            analytic = sosfiltfilt(sos, analytic.real) + 1j * sosfiltfilt(sos, analytic.imag)
-            samples = analytic
+            if len(real_part) > 9:
+                analytic = hilbert(real_part)
+                try:
+                    sos = butter(2, 0.005, btype='high', output='sos')
+                    analytic = sosfiltfilt(sos, analytic.real) + 1j * sosfiltfilt(sos, analytic.imag)
+                except ValueError:
+                    analytic = analytic - np.mean(analytic)
+                samples = analytic
+            elif len(real_part) >= 2:
+                # For short real arrays (<=9 samples) where sosfiltfilt's default padlen=9
+                # would fail, remove DC mean first and preserve the Hilbert analytic signal.
+                samples = hilbert(real_part - np.mean(real_part))
         except Exception:
             pass
 
@@ -65,13 +74,16 @@ def compute_instantaneous_frequency(
     freq = wrapped_dphi / (2 * np.pi) * sample_rate
 
     filter_len = int(median_filter_len)
-    if filter_len > 1:
+    if filter_len > 1 and len(freq) >= 3:
         if filter_len % 2 == 0:
             filter_len += 1
-        try:
-            freq = medfilt(freq, kernel_size=filter_len)
-        except Exception:
-            pass
+        max_odd = len(freq) if (len(freq) % 2 == 1) else (len(freq) - 1)
+        filter_len = min(filter_len, max_odd)
+        if filter_len >= 3:
+            try:
+                freq = median_filter(freq, size=filter_len, mode='nearest')
+            except Exception:
+                pass
 
     if len(freq) > 0:
         freq = np.concatenate(([freq[0]], freq))
