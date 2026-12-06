@@ -4,30 +4,46 @@ import sys
 import numpy as np
 
 _DEBUG_ENABLED: bool = os.environ.get("IQVIEW_DEBUG", "").lower() in ("1", "true", "yes")
+_DEBUG_OVERRIDE = None
 
 
 def set_debug(enabled: bool = True) -> None:
-    """Enable or disable global debug mode."""
-    global _DEBUG_ENABLED
+    """Enable or disable global debug mode (explicitly overrides --debug / env)."""
+    global _DEBUG_ENABLED, _DEBUG_OVERRIDE
     _DEBUG_ENABLED = bool(enabled)
+    _DEBUG_OVERRIDE = bool(enabled)
 
 
 def is_debug() -> bool:
     """Return True if debug mode is active via CLI flag, API call, or environment variable."""
+    if _DEBUG_OVERRIDE is not None:
+        return _DEBUG_OVERRIDE
     return _DEBUG_ENABLED or ("--debug" in sys.argv)
 
 
 def debug_print(*args, **kwargs) -> None:
-    """Print to stdout when debug mode is enabled, and always record to in-app log buffer."""
+    """Always record to the in-app LogManager under stream='debug'/level='DEBUG',
+    and also emit to the console stdout stream when debug mode is enabled."""
+    sep = kwargs.get("sep", " ")
+    if sep is None:
+        sep = " "
+    msg = sep.join(str(a) for a in args)
+    try:
+        from iqview.utils.log_manager import LogManager
+        LogManager.get_instance().add_log(msg, stream="debug", level="DEBUG")
+    except Exception:
+        pass
+
     if is_debug():
-        print(*args, **kwargs)
-    else:
-        try:
-            from iqview.utils.log_manager import LogManager
-            msg = " ".join(str(a) for a in args)
-            LogManager.get_instance().add_log(msg, stream="debug", level="DEBUG")
-        except Exception:
-            pass
+        out_kwargs = dict(kwargs)
+        if out_kwargs.get("file") is None:
+            # Bypass StreamTee so we print to the console without creating a duplicate stdout/INFO entry
+            stdout = sys.stdout
+            if hasattr(stdout, "_orig"):
+                if stdout._orig is None:
+                    return
+                out_kwargs["file"] = stdout._orig
+        print(*args, **out_kwargs)
 
 
 DTYPE_MAP = {
