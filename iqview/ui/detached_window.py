@@ -12,6 +12,8 @@ class DetachedViewWindow(QMainWindow):
     def __init__(self, view, parent_window, initial_pos=None):
         # We set parent_window to None to make it a top-level window
         super().__init__(None)
+        self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
+        self._closing = False
         self.view = view
         self.parent_window = parent_window
 
@@ -67,13 +69,19 @@ class DetachedViewWindow(QMainWindow):
 
     def _force_refresh(self):
         """Force the view to re-layout and re-paint."""
-        if self.view:
+        if getattr(self, '_closing', False) or self.view is None or not self.isVisible():
+            return
+        try:
+            if self.view.parent() is not self:
+                return
             if self.view.layout():
                 self.view.layout().activate()
             self.view.update()
             self.view.show()
             self.view.raise_()
-        self.refresh_theme()
+            self.refresh_theme()
+        except RuntimeError:
+            pass
 
     def refresh_theme(self):
         """Apply the global application theme to this window."""
@@ -136,9 +144,30 @@ class DetachedViewWindow(QMainWindow):
         self.setWindowTitle(f"IQView - {base}")
 
     def closeEvent(self, event):
+        self._closing = True
         # The user wants "close completely" when the detached window is closed.
         if hasattr(self.parent_window, 'close_detached_view'):
             self.parent_window.close_detached_view(self)
+
+        view = self.view
+        self.view = None
+        if view is not None:
+            try:
+                if view.parent() is self:
+                    # Explicitly close pyqtgraph GraphicsView/ViewBox children so
+                    # pg.ViewBox.AllViews releases references immediately.
+                    import pyqtgraph as pg
+                    for gv in view.findChildren(pg.GraphicsView):
+                        try:
+                            gv.close()
+                        except Exception:
+                            pass
+                    view.close()
+                    view.deleteLater()
+            except RuntimeError:
+                pass
+
+        self.deleteLater()
         event.accept()
 
     def dock_back(self):

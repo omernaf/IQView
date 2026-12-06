@@ -585,6 +585,7 @@ class ViewControllerMixin:
         # setParent(None) breaks the parent-child link so Qt won't destroy it.
         widget.hide()
         widget.setParent(None)
+        target_dv.view = None
 
         # Close the now-empty detached window (closeEvent is a no-op because
         # we already removed it from detached_views before close()).
