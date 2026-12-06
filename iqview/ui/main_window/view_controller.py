@@ -1217,6 +1217,13 @@ class ViewControllerMixin:
         if hasattr(self, 'clear_overlays'):
             self.clear_overlays(source=None)
 
+        # Close docked analysis tabs from the previous capture so stale Time/Freq/Eye/Const
+        # tabs don't linger alongside the newly loaded file (detached windows stay for comparison)
+        if hasattr(self, 'tabs'):
+            for idx in range(self.tabs.count() - 1, 0, -1):
+                self.close_tab(idx)
+            self.tabs.setCurrentIndex(0)
+
         # Apply loaded parameters to state
         self.data_source = new_data_source
         self.file_path = new_file_path
