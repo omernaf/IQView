@@ -343,17 +343,29 @@ class ViewControllerMixin:
 
         if entering_multi_row:
             # Transitioning from 1-row mode to multi-row mode:
-            # Maintain the EXACT same zoom level (start_sample & samples_per_row) from 1-row view!
+            # Preserve an intentional zoomed-in window when subsequent rows still
+            # have data, but when unzoomed (or when Row 1 alone reaches EOF) split
+            # the visible span evenly across num_rows so Rows 2..N are populated.
+            total = self.get_total_samples() if self._has_data() else 0
             if hasattr(self, 'spectrogram_view') and hasattr(self.spectrogram_view, 'plot_item'):
                 vr = self.spectrogram_view.plot_item.viewRange()
                 waterfall = self.spectrogram_view.is_waterfall
                 axis_vr = vr[1] if waterfall else vr[0]
+                full_dur = float(getattr(self, 'time_duration', 1.0))
                 t_min = max(0.0, float(axis_vr[0]))
-                t_max = min(float(getattr(self, 'time_duration', 1.0)), float(axis_vr[1]))
+                t_max = min(full_dur, float(axis_vr[1]))
                 start_sample = max(0, int(round(t_min * self.rate)))
-                spr = max(1, int(round((t_max - t_min) * self.rate)))
-            elif spr <= 0 and self._has_data():
-                total = self.get_total_samples()
+                vis_samples = max(1, int(round((t_max - t_min) * self.rate)))
+                remaining = max(0, total - start_sample) if total > 0 else 0
+                is_full_view = full_dur > 0 and (t_max - t_min) >= 0.98 * full_dur
+                if is_full_view and total > 0:
+                    start_sample = 0
+                    spr = max(1, total // num_rows)
+                elif remaining > 0 and vis_samples >= remaining:
+                    spr = max(1, remaining // num_rows)
+                else:
+                    spr = vis_samples
+            elif spr <= 0 and total > 0:
                 start_sample = 0
                 spr = max(1, total // num_rows)
             elif spr <= 0:
