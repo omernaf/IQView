@@ -338,7 +338,11 @@ class SpectrogramView(QWidget):
         # Update angles of any already-placed markers
         if hasattr(self.parent_window, 'refresh_spectrogram_markers'):
             self.parent_window.refresh_spectrogram_markers()
-        # Update filter region and filter line orientation
+        # Rebuild shadow continuation grid lines with the new orientation
+        if hasattr(self.parent_window, 'update_grid'):
+            self.parent_window.update_grid('TIME', force=True)
+            self.parent_window.update_grid('FREQ', force=True)
+        # Update filter region and filter line orientation (preserving visibility)
         if hasattr(self.parent_window, 'restore_1row_filter_ui'):
             self.parent_window.restore_1row_filter_ui()
         # Update custom overlays for the new orientation

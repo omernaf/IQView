@@ -1191,8 +1191,8 @@ class MarkerManagerMixin:
                 filter_line_pos=filter_line_pos
             )
 
-    def _ensure_filter_line(self, val, waterfall):
-        """Ensure `self.filter_line` exists with the angle matching `waterfall`, is attached, and shown at `val`."""
+    def _ensure_filter_line(self, val, waterfall, show=True):
+        """Ensure `self.filter_line` exists with the angle matching `waterfall`, is attached, and positioned at `val`."""
         filter_line_angle = 90 if waterfall else 0
         if not getattr(self, 'filter_line', None):
             self.filter_line = pg.InfiniteLine(
@@ -1205,10 +1205,13 @@ class MarkerManagerMixin:
         if self.filter_line not in self.spectrogram_view.plot_item.items:
             self.spectrogram_view.plot_item.addItem(self.filter_line)
         self.filter_line.setPos(val)
-        self.filter_line.show()
+        if show:
+            self.filter_line.show()
+        else:
+            self.filter_line.hide()
 
-    def _ensure_filter_region(self, bounds, waterfall):
-        """Ensure `self.filter_region` exists with the orientation matching `waterfall`, is attached, and shown."""
+    def _ensure_filter_region(self, bounds, waterfall, show=True):
+        """Ensure `self.filter_region` exists with the orientation matching `waterfall` and is attached."""
         filter_orient = 'vertical' if waterfall else 'horizontal'
         sorted_bounds = sorted(bounds)
         if getattr(self, 'filter_region', None) is not None:
@@ -1229,18 +1232,27 @@ class MarkerManagerMixin:
         if self.filter_region not in self.spectrogram_view.plot_item.items:
             self.spectrogram_view.plot_item.addItem(self.filter_region)
         self.filter_region.setRegion(sorted_bounds)
-        self.filter_region.show()
+        if show:
+            self.filter_region.show()
+        else:
+            self.filter_region.hide()
 
     def restore_1row_filter_ui(self):
-        """Ensure 1-row filter_region and filter_line items are attached and visible on 1-row spectrogram_view."""
+        """Ensure 1-row filter_region and filter_line match orientation; show only in FILTER mode."""
         bounds = getattr(self, 'filter_bounds', None) or []
         waterfall = self.spectrogram_view.is_waterfall
+        in_filter_mode = (getattr(self, 'interaction_mode', None) == 'FILTER')
 
         if len(bounds) == 1:
-            self._ensure_filter_line(bounds[0], waterfall)
+            self._ensure_filter_line(bounds[0], waterfall, show=in_filter_mode)
             if getattr(self, 'filter_region', None):
                 self.filter_region.hide()
         elif len(bounds) == 2:
             if getattr(self, 'filter_line', None):
                 self.filter_line.hide()
-            self._ensure_filter_region(bounds, waterfall)
+            self._ensure_filter_region(bounds, waterfall, show=in_filter_mode)
+        else:
+            if getattr(self, 'filter_line', None):
+                self.filter_line.hide()
+            if getattr(self, 'filter_region', None):
+                self.filter_region.hide()
