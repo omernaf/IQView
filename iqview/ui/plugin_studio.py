@@ -433,7 +433,7 @@ class PluginStudioDialog(QDialog):
         layout.setSpacing(8)
 
         # Top Metadata & Pipeline Editing Bar
-        meta_group = QGroupBox("Chain Pipeline Metadata & Editing")
+        meta_group = QGroupBox("Chain Pipeline Metadata && Editing")
         meta_vbox = QVBoxLayout(meta_group)
         meta_vbox.setContentsMargins(8, 8, 8, 8)
         meta_vbox.setSpacing(6)
