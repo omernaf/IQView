@@ -93,13 +93,11 @@ def _hex_to_bits(hex_str: str) -> np.ndarray:
     cleaned = re.sub(r"[^0-9a-fA-F]", "", s)
     if not cleaned:
         return np.empty(0, dtype=np.uint8)
-    if len(cleaned) % 2 != 0:
-        cleaned = "0" + cleaned
-    raw_bytes = bytes.fromhex(cleaned)
     bits = []
-    for b in raw_bytes:
-        for s_idx in range(7, -1, -1):
-            bits.append((b >> s_idx) & 1)
+    for ch in cleaned:
+        nib = int(ch, 16)
+        for s_idx in (3, 2, 1, 0):
+            bits.append((nib >> s_idx) & 1)
     return np.asarray(bits, dtype=np.uint8)
 
 
