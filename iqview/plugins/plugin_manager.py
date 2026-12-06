@@ -992,7 +992,16 @@ class PluginManagerMixin:
             if hasattr(self, 'spectrogram_view') and hasattr(self.spectrogram_view, 'img'):
                 img_data = self.spectrogram_view.img.image
                 if img_data is not None:
-                    spec_img = np.asarray(img_data)
+                    arr = np.asarray(img_data)
+                    is_wf = bool(getattr(
+                        self.spectrogram_view,
+                        '_applied_waterfall',
+                        getattr(self.spectrogram_view, 'is_waterfall', False),
+                    ))
+                    if arr.ndim == 2 and is_wf:
+                        spec_img = np.ascontiguousarray(arr.T)
+                    else:
+                        spec_img = np.array(arr, copy=True)
         except Exception:
             spec_img = None
 
