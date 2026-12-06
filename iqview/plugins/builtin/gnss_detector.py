@@ -526,8 +526,14 @@ def extract_and_ddc(
     raw_slice = iq_in[:needed_in]
     f_offset = target_fc - fc_in
 
-    # If already centered and sample rate matches target within 2%, pass through
-    if abs(f_offset) < 1e-3 and abs(fs_in - target_fs) / target_fs < 0.02:
+    # Pass through only when already centered, sample rate matches within 2%,
+    # AND the requested channel bandwidth spans the full input Nyquist band
+    # (otherwise the 12th-order channel LPF H_lpf must still be applied, e.g. GLONASS k=0).
+    if (
+        abs(f_offset) < 1e-3
+        and abs(fs_in - target_fs) / target_fs < 0.02
+        and target_bw >= fs_in * 0.96
+    ):
         return raw_slice.astype(np.complex64, copy=False), fs_in
 
     actual_duration = needed_in / fs_in
