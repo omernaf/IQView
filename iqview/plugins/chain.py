@@ -554,7 +554,13 @@ class PluginChain:
                 orig = next((w for w in working_overlays if w.id == old_id), None)
                 if orig is None:
                     continue
-                if getattr(new_ov, "iq", None) is None and getattr(orig, "iq", None) is not None:
+                same_geom = (
+                    getattr(new_ov, "shape", None) == getattr(orig, "shape", None)
+                    and getattr(new_ov, "points", None) == getattr(orig, "points", None)
+                    and getattr(new_ov, "center", None) == getattr(orig, "center", None)
+                    and getattr(new_ov, "radii", None) == getattr(orig, "radii", None)
+                )
+                if same_geom and getattr(new_ov, "iq", None) is None and getattr(orig, "iq", None) is not None:
                     new_ov.iq = orig.iq
                     new_ov.fs = getattr(orig, "fs", None)
                 if old_id in chain_added_map:
@@ -573,6 +579,10 @@ class PluginChain:
             for oid, fields in step_res._updates:
                 target_ov = next((w for w in working_overlays if w.id == oid), None)
                 if target_ov is not None:
+                    geom_changed = any(
+                        k in fields and getattr(target_ov, k, None) != fields[k]
+                        for k in ("points", "center", "radii", "shape")
+                    )
                     new_meta = fields.get("metadata")
                     if isinstance(new_meta, dict) and "bits" in new_meta and "hover_str" not in fields:
                         fields["hover_str"] = format_hover_bits(
@@ -582,6 +592,9 @@ class PluginChain:
                         )
                     for fk, fv in fields.items():
                         setattr(target_ov, fk, fv)
+                    if geom_changed and "iq" not in fields:
+                        target_ov.iq = None
+                        target_ov.fs = None
                 if oid not in chain_added_map and oid not in replaced_origin:
                     final_result.update(oid, **fields)
 
