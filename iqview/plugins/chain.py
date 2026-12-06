@@ -462,10 +462,14 @@ class PluginChain:
         if not step_indices:
             return final_result
 
-        # Prepare working overlay list and track pre-existing vs in-chain-added overlays
+        # Prepare working overlay list and track pre-existing vs in-chain-added/replaced overlays
         working_overlays: List[Any] = []
         preexisting_ids = set()
         chain_added_map: Dict[str, Any] = {}
+        # Maps current working overlay id -> original preexisting overlay id
+        replaced_origin: Dict[str, str] = {}
+        # Maps original preexisting overlay id -> latest replacement overlay object
+        replaced_final: Dict[str, Any] = {}
 
         chain_source = f"plugin:{self.name}" if self.name else None
         is_full_run = (only_step is None and int(from_step) == 0)
@@ -538,25 +542,32 @@ class PluginChain:
                 working_overlays = [w for w in working_overlays if w.id != oid]
                 if oid in chain_added_map:
                     del chain_added_map[oid]
+                elif oid in replaced_origin:
+                    orig_id = replaced_origin.pop(oid)
+                    replaced_final.pop(orig_id, None)
+                    final_result.remove(orig_id, force=(oid in step_force_removes))
                 elif oid in preexisting_ids:
                     final_result.remove(oid, force=(oid in step_force_removes))
 
             # 2. Replaces
             for old_id, new_ov in step_res._replaces:
                 orig = next((w for w in working_overlays if w.id == old_id), None)
-                if orig is not None:
-                    if getattr(new_ov, "iq", None) is None and getattr(orig, "iq", None) is not None:
-                        new_ov.iq = orig.iq
-                        new_ov.fs = getattr(orig, "fs", None)
+                if orig is None:
+                    continue
+                if getattr(new_ov, "iq", None) is None and getattr(orig, "iq", None) is not None:
+                    new_ov.iq = orig.iq
+                    new_ov.fs = getattr(orig, "fs", None)
                 if old_id in chain_added_map:
                     new_ov.id = old_id
                     chain_added_map[old_id] = new_ov
                     working_overlays = [new_ov if w.id == old_id else w for w in working_overlays]
                 else:
-                    if not getattr(new_ov, "id", None) or new_ov.id == old_id:
+                    if not getattr(new_ov, "id", None) or new_ov.id == old_id or new_ov.id in preexisting_ids or new_ov.id in chain_added_map or new_ov.id in replaced_origin:
                         new_ov.id = str(uuid.uuid4())
+                    orig_pre_id = replaced_origin.pop(old_id, old_id)
+                    replaced_origin[new_ov.id] = orig_pre_id
+                    replaced_final[orig_pre_id] = new_ov
                     working_overlays = [new_ov if w.id == old_id else w for w in working_overlays]
-                    final_result.replace(old_id, new_ov)
 
             # 3. Updates
             for oid, fields in step_res._updates:
@@ -571,7 +582,7 @@ class PluginChain:
                         )
                     for fk, fv in fields.items():
                         setattr(target_ov, fk, fv)
-                if oid not in chain_added_map:
+                if oid not in chain_added_map and oid not in replaced_origin:
                     final_result.update(oid, **fields)
 
             # 4. Adds
@@ -604,7 +615,9 @@ class PluginChain:
                     alt_copy["source"] = step_name
                 final_result._alerts.append(alt_copy)
 
-        # Emit all surviving chain-added overlays into final_result._adds
+        # Emit all surviving preexisting replacements and chain-added overlays
+        for orig_pre_id, rep_ov in replaced_final.items():
+            final_result.replace(orig_pre_id, rep_ov)
         for ov in working_overlays:
             if ov.id in chain_added_map:
                 final_result.add(ov)
