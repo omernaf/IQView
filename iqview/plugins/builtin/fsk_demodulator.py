@@ -78,7 +78,7 @@ PLUGIN_PARAMS = {
 
 
 def _trim_active_span(iq: np.ndarray) -> tuple[np.ndarray, int]:
-    """Trim leading/trailing low-energy ramp samples; return (trimmed_iq, start_offset)."""
+    """Trim leading/trailing low-energy noise/ramp samples; return (trimmed_iq, start_offset)."""
     n = len(iq)
     if n < 16:
         return iq, 0
@@ -90,17 +90,46 @@ def _trim_active_span(iq: np.ndarray) -> tuple[np.ndarray, int]:
     else:
         env = mag2
 
-    peak_ref = float(np.percentile(env, 75.0))
-    if peak_ref <= 1e-20:
+    env_max = float(np.max(env))
+    if env_max <= 1e-20:
         return iq, 0
-    active_idx = np.where(env >= 0.20 * peak_ref)[0]
+
+    # Estimate burst plateau power from samples in the upper half of the smoothed envelope
+    # (works for any duty cycle, including <25% bursts where p75 sits in the noise floor).
+    hi_samples = env[env >= 0.5 * env_max]
+    burst_ref = float(np.median(hi_samples)) if len(hi_samples) > 0 else env_max
+    noise_ref = float(np.percentile(env, 10.0))
+
+    if burst_ref > 2.5 * max(noise_ref, 1e-30):
+        thresh = max(0.25 * burst_ref, noise_ref + 0.25 * (burst_ref - noise_ref))
+    else:
+        thresh = 0.20 * burst_ref
+
+    mask = env >= thresh
+    active_idx = np.where(mask)[0]
     if len(active_idx) < 8:
         return iq, 0
-    s0 = int(active_idx[0])
-    s1 = int(active_idx[-1]) + 1
-    if (s1 - s0) < 8:
+
+    # Group contiguous active runs (bridging small gaps <= max(4, win)) and keep the
+    # highest-energy run so isolated noise blips in padded margins do not widen the span.
+    gap_bridge = max(4, win)
+    breaks = np.where(np.diff(active_idx) > gap_bridge)[0]
+    starts = np.concatenate(([active_idx[0]], active_idx[breaks + 1]))
+    ends = np.concatenate((active_idx[breaks] + 1, [active_idx[-1] + 1]))
+
+    best_s0, best_s1 = int(starts[0]), int(ends[0])
+    best_energy = -1.0
+    for rs, re in zip(starts, ends):
+        if (re - rs) < 8:
+            continue
+        e = float(np.sum(env[rs:re]))
+        if e > best_energy:
+            best_energy = e
+            best_s0, best_s1 = int(rs), int(re)
+
+    if best_energy < 0.0 or (best_s1 - best_s0) < 8:
         return iq, 0
-    return iq[s0:s1], s0
+    return iq[best_s0:best_s1], best_s0
 
 
 def _estimate_baud_rate(f_demod: np.ndarray, fs: float) -> float:
