@@ -159,7 +159,7 @@ class SpectrogramView(QWidget):
         self.plot_item.setMouseEnabled(x=True, y=True)
         self.plot_item.hideButtons()
         
-        self.img = PeakImageItem()
+        self.img = PeakImageItem(axisOrder='row-major')
         self.img.setZValue(-100) # Ensure image is always behind markers and grid
         self.plot_item.addItem(self.img)
 

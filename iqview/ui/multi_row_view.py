@@ -118,7 +118,7 @@ class MultiRowSpectrogramView(QWidget):
             pi.setLabel('bottom', "Time",      units='s')
             pi.setLabel('left',   "Frequency", units='Hz')
 
-            img = PeakImageItem()
+            img = PeakImageItem(axisOrder='row-major')
             img.setZValue(-100)
             pw.addItem(img)
 
