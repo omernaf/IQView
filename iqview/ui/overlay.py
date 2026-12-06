@@ -953,8 +953,17 @@ class OverlayItem(pg.GraphicsObject):
         if not self.overlay.display_str:
             self._label = None
             return
-        color = QColor(self.overlay.border_color or self.overlay.color)
-        self._label = pg.TextItem(text=self.overlay.display_str, color=color, anchor=(0.5, 0.5))
+        bc = QColor(self.overlay.border_color or self.overlay.color)
+        # Translucent dark pill with overlay-colored border and crisp light text
+        # guarantees high-contrast legibility over any RF noise or colormap.
+        self._label = pg.TextItem(
+            text=self.overlay.display_str,
+            color="#f5f7fa",
+            anchor=(0.5, 0.5),
+            fill=pg.mkBrush(18, 18, 22, 200),
+            border=pg.mkPen(bc, width=1),
+        )
+        self._label.setZValue(20)
 
     def attach_to_plot(self, plot_item: pg.PlotItem) -> None:
         self._plot_item = plot_item

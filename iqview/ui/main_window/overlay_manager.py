@@ -448,7 +448,8 @@ class OverlayManagerMixin:
 
         label_opts = {
             'position': 0.1,
-            'color': bc,
+            'color': '#f5f7fa',
+            'fill': pg.mkBrush(18, 18, 22, 200),
             'anchors': [(0, 0), (0, 0)],
         }
         line = pg.InfiniteLine(
