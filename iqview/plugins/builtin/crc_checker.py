@@ -171,17 +171,17 @@ PLUGIN_PARAMS = {
 
 
 def _parse_hex_int(val: Any, default: int = 0) -> int:
-    """Parse hex or int string to integer."""
-    if isinstance(val, int):
+    """Parse a hexadecimal string (with or without '0x' prefix) or integer to int."""
+    if isinstance(val, int) and not isinstance(val, bool):
         return val
-    s = str(val).strip()
+    s = str(val).strip().replace("_", "").replace(" ", "")
     if not s:
         return default
     try:
         if s.lower().startswith("0x"):
-            return int(s, 16)
-        return int(s, 16) if any(c in "abcdefABCDEF" for c in s) else int(s, 10)
-    except Exception:
+            s = s[2:]
+        return int(s, 16)
+    except ValueError:
         return default
 
 
@@ -355,14 +355,23 @@ def run(samples: np.ndarray, info: PluginContext) -> PluginResult:
     pass_count = 0
     fail_count = 0
 
-    for overlay in target_overlays:
-        raw_bits = overlay.metadata.get("bits")
+    n_targets = len(target_overlays)
+    prog_step = max(1, n_targets // 20)
+    for idx, overlay in enumerate(target_overlays):
+        if info.is_cancelled():
+            break
+        if idx % prog_step == 0:
+            info.progress((idx / max(1, n_targets)) * 95.0, f"Checking CRC {idx + 1}/{n_targets}…")
+
+        orig_meta = getattr(overlay, "metadata", None) or {}
+        raw_bits = orig_meta.get("bits")
         bits = _parse_bits(raw_bits)
         if bits is None or len(bits) == 0:
             continue
 
-        # Save pre-check bitstream
-        overlay.metadata["bits_pre_crc"] = _bits_to_str(bits)
+        # Save pre-check bitstream in updated copy
+        base_meta = dict(orig_meta)
+        base_meta["bits_pre_crc"] = _bits_to_str(bits)
 
         # Apply rev8 if requested
         working_bits = _rev8_bits(bits) if rev8_opt else bits.copy()
@@ -370,7 +379,7 @@ def run(samples: np.ndarray, info: PluginContext) -> PluginResult:
         n_total = len(working_bits)
         if n_total < width:
             result.log(f"Overlay #{overlay.id}: bit length ({n_total}) shorter than CRC width ({width}). Marked FAIL.")
-            new_meta = dict(overlay.metadata or {})
+            new_meta = dict(base_meta)
             new_meta["crc_valid"] = False
             new_meta["crc_hex"] = "0x0"
             new_meta["crc_calculated"] = f"0x{0:0{hex_len}x}"
@@ -436,7 +445,7 @@ def run(samples: np.ndarray, info: PluginContext) -> PluginResult:
             fail_count += 1
 
         # Strip CRC and build updated overlay metadata without mutating snapshot in-place
-        new_meta = dict(overlay.metadata or {})
+        new_meta = dict(base_meta)
         new_meta["bits"]           = _bits_to_str(payload_bits)
         new_meta["hex"]            = _bits_to_hex(payload_bits)
         new_meta["num_bits"]       = len(payload_bits)
@@ -472,6 +481,7 @@ def run(samples: np.ndarray, info: PluginContext) -> PluginResult:
         )
         processed_count += 1
 
+    info.progress(100.0, "Done")
     result.log(
         f"CRC Checker: evaluated {processed_count} bursts. "
         f"PASS: {pass_count}, FAIL: {fail_count} (poly=0x{poly:X}, width={width})."
