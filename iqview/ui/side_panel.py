@@ -756,7 +756,11 @@ class SidePanel(QFrame):
                     new_norm = float(self.norm_edit.text())
                     if not np.isfinite(new_norm):
                         raise ValueError("Non-finite norm_db")
+                    new_norm = float(np.clip(new_norm, -600.0, 600.0))
                     self.norm_db = new_norm
+                    self.norm_edit.blockSignals(True)
+                    self.norm_edit.setText(f"{self.norm_db:g}")
+                    self.norm_edit.blockSignals(False)
                 except ValueError:
                     self.norm_edit.blockSignals(True)
                     self.norm_edit.setText(f"{self.norm_db:g}")
@@ -835,7 +839,12 @@ class SidePanel(QFrame):
             self.fc = fc
             self.fc_edit.setText(self._fmt_num(fc))
         if norm_db is not None:
-            self.norm_db = float(norm_db)
+            try:
+                nv = float(norm_db)
+                if np.isfinite(nv):
+                    self.norm_db = float(np.clip(nv, -600.0, 600.0))
+            except (TypeError, ValueError):
+                pass
             if hasattr(self, 'norm_edit'):
                 self.norm_edit.setText(f"{self.norm_db:g}")
         if hasattr(self, 'freq_min_edit') and hasattr(self, 'freq_max_edit'):

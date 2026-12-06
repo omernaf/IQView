@@ -49,8 +49,8 @@ class FileReaderThread(QThread):
         self.fft_size = fft_size
         self.window_size = window_size if window_size is not None else fft_size
         self.sample_rate = sample_rate
-        self.norm_db = float(norm_db)
-        self.norm_factor = np.float32(10.0 ** (-self.norm_db / 20.0))
+        self.norm_db = float(norm_db) if np.isfinite(norm_db) else 0.0
+        self.norm_factor = np.float32(10.0 ** (-np.clip(self.norm_db, -600.0, 600.0) / 20.0))
         self.profile_enabled = profile_enabled
         self.running = True
         
@@ -178,9 +178,6 @@ class FileReaderThread(QThread):
                     if self.dtype == np.int16:
                         raw_array /= 32768.0
 
-                    if self.norm_factor != 1.0:
-                        raw_array *= self.norm_factor
-
                     if self.is_complex:
                         # Real/Imag de-interleave
                         full_complex = raw_array[0::2] + 1j * raw_array[1::2]
@@ -225,7 +222,7 @@ class FileReaderThread(QThread):
                     mag_batch = np.abs(shifted_batch)
                     epsilon = np.float32(1e-12)
                     mag_batch = np.maximum(mag_batch, epsilon)
-                    db_batch = 20.0 * np.log10(mag_batch) - self.psd_norm_db
+                    db_batch = 20.0 * np.log10(mag_batch) - self.psd_norm_db - self.norm_db
                     
                     self.spectrogram[row_idx : row_idx + rows_to_process, :] = db_batch
                     dsp_time += (time.time() - t_dsp_start)
@@ -324,8 +321,8 @@ class ViewportAwareReader(QThread):
         self.t_end         = t_end
         self.pixel_width   = max(1, int(pixel_width))
         self.is_complex    = is_complex
-        self.norm_db       = float(norm_db)
-        self.norm_factor   = np.float32(10.0 ** (-self.norm_db / 20.0))
+        self.norm_db       = float(norm_db) if np.isfinite(norm_db) else 0.0
+        self.norm_factor   = np.float32(10.0 ** (-np.clip(self.norm_db, -600.0, 600.0) / 20.0))
         self.running       = True
 
         # Filter settings
@@ -474,9 +471,6 @@ class ViewportAwareReader(QThread):
                     if self.dtype == np.int16:
                         raw_array /= 32768.0
 
-                    if self.norm_factor != 1.0:
-                        raw_array *= self.norm_factor
-
                     if self.is_complex:
                         valid_complex = raw_array[0::2] + 1j * raw_array[1::2]
                     else:
@@ -498,7 +492,7 @@ class ViewportAwareReader(QThread):
                             shifted *= self.freq_mask
                         mag       = np.abs(shifted)
                         mag       = np.maximum(mag, np.float32(1e-12))
-                        db        = 20.0 * np.log10(mag) - self.psd_norm_db
+                        db        = 20.0 * np.log10(mag) - self.psd_norm_db - self.norm_db
                         spectrogram[row_idx] = db[0]
                     else:
                         # Batch rows using as_strided
@@ -525,7 +519,7 @@ class ViewportAwareReader(QThread):
                             shifted *= self.freq_mask  # broadcast across rows, zero-cost
                         mag       = np.abs(shifted)
                         mag       = np.maximum(mag, np.float32(1e-12))
-                        db        = 20.0 * np.log10(mag) - self.psd_norm_db
+                        db        = 20.0 * np.log10(mag) - self.psd_norm_db - self.norm_db
                         spectrogram[row_idx:row_idx + batch_now] = db
 
                     row_idx += batch_now
@@ -587,8 +581,8 @@ class MultiRowProcessor(QThread):
         self.period         = int(max(1, period))
         self.is_complex     = is_complex
         self.window_size    = window_size if window_size is not None else fft_size
-        self.norm_db        = float(norm_db)
-        self.norm_factor    = np.float32(10.0 ** (-self.norm_db / 20.0))
+        self.norm_db        = float(norm_db) if np.isfinite(norm_db) else 0.0
+        self.norm_factor    = np.float32(10.0 ** (-np.clip(self.norm_db, -600.0, 600.0) / 20.0))
         self.running        = True
 
         # Window function
@@ -659,9 +653,10 @@ class MultiRowProcessor(QThread):
                     actual_start = max(0, seg_start)
                     actual_end   = min(total_samples, seg_end)
 
+                    empty_floor_db = np.float32(-240.0 - self.psd_norm_db - self.norm_db)
                     if actual_end <= actual_start or self.num_cols <= 0:
                         results.append(
-                            np.full((self.fft_size, 1), -100.0 - self.psd_norm_db - self.norm_db, dtype=np.float32)
+                            np.full((self.fft_size, 1), empty_floor_db, dtype=np.float32)
                         )
                         self.progress.emit(row_i + 1, self.num_rows)
                         continue
@@ -678,7 +673,7 @@ class MultiRowProcessor(QThread):
 
                     if len(raw_bytes) == 0:
                         results.append(
-                            np.full((self.fft_size, 1), -100.0 - self.psd_norm_db - self.norm_db, dtype=np.float32)
+                            np.full((self.fft_size, 1), empty_floor_db, dtype=np.float32)
                         )
                         self.progress.emit(row_i + 1, self.num_rows)
                         continue
@@ -686,9 +681,6 @@ class MultiRowProcessor(QThread):
                     raw_array = np.frombuffer(raw_bytes, dtype=self.dtype).astype(np.float32)
                     if self.dtype == np.int16:
                         raw_array /= 32768.0
-
-                    if self.norm_factor != 1.0:
-                        raw_array *= self.norm_factor
 
                     if self.is_complex:
                         complex_data = raw_array[0::2] + 1j * raw_array[1::2]
@@ -722,7 +714,7 @@ class MultiRowProcessor(QThread):
                             shifted *= self.freq_mask
                         mag       = np.abs(shifted)
                         mag       = np.maximum(mag, np.float32(1e-12))
-                        spec[col_i] = 20.0 * np.log10(mag) - self.psd_norm_db
+                        spec[col_i] = 20.0 * np.log10(mag) - self.psd_norm_db - self.norm_db
 
                     # Transpose to (fft_size, num_cols) — matches SpectrogramView convention
                     results.append(spec.T)

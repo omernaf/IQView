@@ -489,7 +489,7 @@ class FrequencyDomainView(Base1DPlotView):
         operator = self.operator_combo.currentText()
         cf = resolve_operator_center_freq(self.center_freq, operator)
         freqs = freqs + cf
-        psd_db = 10 * np.log10(psd + 1e-20)
+        psd_db = 10.0 * np.log10(np.maximum(psd, 1e-30))
         
         self._update_plot_dynamic(freqs, psd_db, "PSD [dB/Hz]")
 

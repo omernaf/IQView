@@ -704,8 +704,10 @@ class DataHandlerMixin:
                 raw_data /= 32768.0
 
             norm_db = float(getattr(self, 'norm_db', 0.0))
-            if norm_db != 0.0:
-                raw_data *= target_float(10.0 ** (-norm_db / 20.0))
+            if np.isfinite(norm_db) and norm_db != 0.0:
+                max_abs_db = 6000.0 if target_float is np.float64 else 600.0
+                safe_norm_db = float(np.clip(norm_db, -max_abs_db, max_abs_db))
+                raw_data *= target_float(10.0 ** (-safe_norm_db / 20.0))
 
             if self.is_complex:
                 if self.data_type == np.float64:
