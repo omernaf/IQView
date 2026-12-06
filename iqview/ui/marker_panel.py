@@ -2065,6 +2065,33 @@ def setup_preset_overrides(params_spec: dict, widgets_map: dict, set_val_fn) -> 
                 t_w.currentTextChanged.connect(handler)
 
 
+_PARAM_ACRONYMS = {
+    "fc": "Fc", "fs": "Fs", "iq": "IQ", "db": "dB", "dbfs": "dBFS",
+    "hz": "Hz", "khz": "kHz", "mhz": "MHz", "rf": "RF", "bw": "BW",
+    "fft": "FFT", "psd": "PSD", "snr": "SNR", "cfo": "CFO", "sps": "SPS",
+    "uw": "UW", "crc": "CRC", "fir": "FIR", "iir": "IIR", "ma": "MA",
+    "id": "ID", "url": "URL", "path": "Path",
+}
+
+
+def _humanize_param_label(key: str) -> str:
+    """Convert raw snake_case parameter keys into readable Title Case labels."""
+    parts = [p for p in str(key).replace("-", "_").split("_") if p]
+    if not parts:
+        return str(key)
+    return " ".join(_PARAM_ACRONYMS.get(p.lower(), p.capitalize()) for p in parts)
+
+
+def _infer_param_type(val) -> str:
+    if isinstance(val, bool):
+        return "bool"
+    if isinstance(val, int):
+        return "int"
+    if isinstance(val, float):
+        return "float"
+    return "str"
+
+
 class PluginConfigDialog(QDialog):
     def __init__(self, plugin_name, params_spec, current_params, parent=None, plugin_info=None):
         super().__init__(parent)
@@ -2105,7 +2132,7 @@ class PluginConfigDialog(QDialog):
         
         for key, spec in params_spec.items():
             if not isinstance(spec, dict):
-                spec = {"type": "str", "default": spec, "label": key}
+                spec = {"type": _infer_param_type(spec), "default": spec}
 
             step_idx = spec.get("step_index")
             step_title = spec.get("step_title")
@@ -2127,11 +2154,20 @@ class PluginConfigDialog(QDialog):
                 hdr_lay.addWidget(btn_step)
                 form_layout.addRow(hdr_row)
                 
-            label_text = spec.get("label", key)
-            param_type = spec.get("type", "str")
-            tooltip = spec.get("tooltip", "")
+            raw_label = spec.get("label")
+            label_text = str(raw_label) if raw_label else _humanize_param_label(key)
             default_val = spec.get("default")
             curr_val = current_params.get(key, default_val)
+            param_type = spec.get("type") or _infer_param_type(
+                curr_val if curr_val is not None else default_val
+            )
+            # Treat explicit 2-value True/False choice lists as a boolean checkbox
+            raw_choices = spec.get("choices") if "choices" in spec else spec.get("options")
+            if raw_choices is not None and len(raw_choices) == 2:
+                norm_choices = {str(c).strip().lower() for c in raw_choices}
+                if norm_choices == {"true", "false"}:
+                    param_type = "bool"
+            tooltip = spec.get("tooltip", "")
             
             if param_type == "float":
                 widget = ScientificNumberEdit(
