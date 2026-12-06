@@ -961,6 +961,11 @@ class PluginManagerMixin:
         ]
 
         params_dict = copy.deepcopy(plugin_info.get("params", {})) if isinstance(plugin_info, dict) else {}
+        filter_snapshot = (
+            self.snapshot_filter_config()
+            if hasattr(self, "snapshot_filter_config")
+            else {"active": False}
+        )
 
         return PluginContext(
             sample_rate=fs,
@@ -979,7 +984,9 @@ class PluginManagerMixin:
             file_duration=file_dur,
             file_path=getattr(self, 'file_path', None),
             fft_size=int(getattr(self, 'fft_size', 1024) or 1024),
-            extract_iq_cb=lambda t0, t1: self.extract_iq_segment(t0, t1, _prompt_large=False),
+            extract_iq_cb=lambda t0, t1, _fsnap=filter_snapshot: self.extract_iq_segment(
+                t0, t1, _prompt_large=False, _filter_snapshot=_fsnap
+            ),
             samples_ref=samples_ref,
         )
 

@@ -621,7 +621,28 @@ class DataHandlerMixin:
     # IQ extraction (unchanged — reads directly from file)
     # ------------------------------------------------------------------
 
-    def extract_iq_segment(self, start_sec, end_sec, _prompt_large=True, _apply_filter=True):
+    def snapshot_filter_config(self) -> dict:
+        """Capture active filter parameters on the GUI thread for thread-safe worker extraction."""
+        f_mode = getattr(self, 'filter_mode', None)
+        f_min, f_max = self.get_active_filter_bounds()
+        if not (f_mode and f_min is not None and f_max is not None):
+            return {"active": False}
+        sm = getattr(self, 'settings_mgr', None)
+        return {
+            "active": True,
+            "mode": f_mode,
+            "f_min": float(f_min),
+            "f_max": float(f_max),
+            "filter_type": str(sm.get("core/filter_type", "Elliptic")) if sm else "Elliptic",
+            "order": int(sm.get("core/filter_order", 8)) if sm else 8,
+            "rp": float(sm.get("core/filter_ripple", 0.1)) if sm else 0.1,
+            "rs": float(sm.get("core/filter_stopband", 60.0)) if sm else 60.0,
+            "filter_taps": int(sm.get("core/filter_taps", 101)) if sm else 101,
+            "fir_window": str(sm.get("core/fir_window", "Hamming")) if sm else "Hamming",
+            "bessel_norm": str(sm.get("core/filter_bessel_norm", "phase")) if sm else "phase",
+        }
+
+    def extract_iq_segment(self, start_sec, end_sec, _prompt_large=True, _apply_filter=True, _filter_snapshot=None):
         """
         Extracts raw complex IQ samples from the data source for a given time range.
         Works with both file paths (on-disk) and in-memory bytes buffers (stdin mode).
@@ -695,25 +716,25 @@ class DataHandlerMixin:
                 out_cplx = np.complex128 if self.data_type == np.float64 else np.complex64
                 complex_data = raw_data.astype(out_cplx)
 
-            # Apply Filter if enabled
-            f_min, f_max = self.get_active_filter_bounds()
-            if _apply_filter and hasattr(self, 'filter_mode') and self.filter_mode and f_min is not None and f_max is not None:
-                from iqview.dsp import apply_filter
-                f_type = str(self.settings_mgr.get("core/filter_type", "Elliptic"))
-                f_order = int(self.settings_mgr.get("core/filter_order", 8))
-                f_ripple = float(self.settings_mgr.get("core/filter_ripple", 0.1))
-                f_stopband = float(self.settings_mgr.get("core/filter_stopband", 60.0))
-                f_bessel_norm = str(self.settings_mgr.get("core/filter_bessel_norm", "phase"))
-
-                complex_data = apply_filter(
-                    complex_data, self.rate, f_min - self.fc, f_max - self.fc,
-                    filter_type=f_type, order=f_order,
-                    rp=f_ripple, rs=f_stopband,
-                    filter_taps=int(self.settings_mgr.get("core/filter_taps", 101)),
-                    fir_window=str(self.settings_mgr.get("core/fir_window", "Hamming")),
-                    mode=self.filter_mode,
-                    bessel_norm=f_bessel_norm
-                )
+            # Apply Filter if enabled (uses pre-captured _filter_snapshot on worker threads)
+            if _apply_filter:
+                fcfg = _filter_snapshot if _filter_snapshot is not None else self.snapshot_filter_config()
+                if fcfg.get("active"):
+                    from iqview.dsp import apply_filter
+                    complex_data = apply_filter(
+                        complex_data,
+                        self.rate,
+                        fcfg["f_min"] - self.fc,
+                        fcfg["f_max"] - self.fc,
+                        filter_type=fcfg["filter_type"],
+                        order=fcfg["order"],
+                        rp=fcfg["rp"],
+                        rs=fcfg["rs"],
+                        filter_taps=fcfg["filter_taps"],
+                        fir_window=fcfg["fir_window"],
+                        mode=fcfg["mode"],
+                        bessel_norm=fcfg["bessel_norm"],
+                    )
 
             return complex_data
         except Exception as e:
