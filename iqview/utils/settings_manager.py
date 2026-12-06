@@ -204,13 +204,20 @@ class SettingsManager:
         self.settings.sync() # Ensure it's written to disk
 
     def all_settings(self):
-        """Returns all settings as a nested dictionary."""
+        """Returns all settings as a nested dictionary with type coercion and collision safety."""
         data = {}
         for key in self.settings.allKeys():
             parts = key.split("/")
             curr = data
             for part in parts[:-1]:
-                if part not in curr: curr[part] = {}
+                existing = curr.get(part)
+                if not isinstance(existing, dict):
+                    curr[part] = {"": existing} if part in curr else {}
                 curr = curr[part]
-            curr[parts[-1]] = self.settings.value(key)
+            leaf = parts[-1]
+            val = self.get(key)
+            if isinstance(curr.get(leaf), dict):
+                curr[leaf][""] = val
+            else:
+                curr[leaf] = val
         return data
