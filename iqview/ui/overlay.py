@@ -320,17 +320,29 @@ class Overlay:
             return np.empty(0, dtype=np.complex64), fs
 
         seg = None
+        is_partial_slice = False
         if samples is not None and len(samples) > 0 and info is not None and "t_start" in info:
             info_t0 = float(info["t_start"])
-            s0 = max(0, int(round((t0 - info_t0) * fs)))
-            s1 = min(len(samples), int(round((t1 - info_t0) * fs)))
-            if s1 > s0:
-                seg = np.asarray(samples[s0:s1], dtype=np.complex64).copy()
+            raw_s0 = int(round((t0 - info_t0) * fs))
+            raw_s1 = int(round((t1 - info_t0) * fs))
+            if raw_s0 >= 0 and raw_s1 <= len(samples) and raw_s1 > raw_s0:
+                seg = np.asarray(samples[raw_s0:raw_s1], dtype=np.complex64).copy()
+            elif hasattr(info, "extract_iq"):
+                extracted = info.extract_iq(t0, t1)
+                if extracted is not None and len(extracted) > 0:
+                    seg = np.asarray(extracted, dtype=np.complex64).copy()
+            if seg is None or len(seg) == 0:
+                s0 = max(0, raw_s0)
+                s1 = min(len(samples), raw_s1)
+                if s1 > s0:
+                    seg = np.asarray(samples[s0:s1], dtype=np.complex64).copy()
+                    is_partial_slice = (raw_s0 < 0 or raw_s1 > len(samples))
 
         if (seg is None or len(seg) == 0) and info is not None and hasattr(info, "extract_iq"):
             extracted = info.extract_iq(t0, t1)
             if extracted is not None and len(extracted) > 0:
                 seg = np.asarray(extracted, dtype=np.complex64).copy()
+                is_partial_slice = False
 
         if seg is None or len(seg) == 0:
             return np.empty(0, dtype=np.complex64), fs
@@ -362,8 +374,9 @@ class Overlay:
         if do_resample and has_freq_bounds and bw > 0:
             seg, out_fs = self._resample_to_bw(seg, fs, bw)
 
-        self.iq = seg
-        self.fs = out_fs
+        if not is_partial_slice:
+            self.iq = seg
+            self.fs = out_fs
         return seg, out_fs
 
     def get_samples(
