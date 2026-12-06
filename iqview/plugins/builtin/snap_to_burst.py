@@ -304,29 +304,37 @@ def _subband_ddc(
     n = len(burst_iq)
     target_bw = max(1.0, target_f1 - target_f0)
     target_fc = 0.5 * (target_f0 + target_f1)
-    if n < 8 or in_fs <= 0 or target_bw >= in_fs * 0.96:
+    if n < 8 or in_fs <= 0:
         return burst_iq, in_fs
 
+    # Always mix exact `target_fc - in_fc` to DC in time domain first so there is
+    # zero integer-FFT-bin CFO quantization and wide bands still shift accurately.
+    f_offset = target_fc - in_fc
+    if abs(f_offset) > 1e-6:
+        t_vec = np.arange(n, dtype=np.float64) / in_fs
+        shifted = burst_iq.astype(np.complex128) * np.exp(-2j * np.pi * f_offset * t_vec)
+    else:
+        shifted = burst_iq.astype(np.complex128, copy=False)
+
+    if target_bw >= in_fs * 0.96:
+        return shifted.astype(np.complex64, copy=False), in_fs
+
     duration = n / in_fs
-    out_len = max(8, int(round(duration * target_bw)))
+    out_len = min(n, max(8, int(round(duration * target_bw))))
     out_fs = out_len / duration if duration > 0 else target_bw
 
-    X = sp_fft.fft(burst_iq)
-    f_offset = target_fc - in_fc
-    center_bin = int(round(f_offset * duration))
-
+    X = sp_fft.fft(shifted)
     pos_count = (out_len + 1) // 2
     neg_count = out_len - pos_count
-    rel_bins = np.concatenate([
+    idx_bins = np.concatenate([
         np.arange(0, pos_count, dtype=np.int64),
         np.arange(-neg_count, 0, dtype=np.int64),
-    ])
-    idx_bins = (center_bin + rel_bins) % n
+    ]) % n
 
     bin_freqs = sp_fft.fftfreq(out_len, d=1.0 / out_fs)
     cutoff = target_bw * 0.5
-    H_lpf = (1.0 / (1.0 + (np.abs(bin_freqs) / max(cutoff, 1e-9)) ** 12)).astype(np.float32)
-    scale = np.float32(out_len / float(n))
+    H_lpf = (1.0 / (1.0 + (np.abs(bin_freqs) / max(cutoff, 1e-9)) ** 12)).astype(np.float64)
+    scale = out_len / float(n)
 
     X_sub = X[idx_bins] * (H_lpf * scale)
     out_iq = sp_fft.ifft(X_sub, overwrite_x=True).astype(np.complex64, copy=False)
