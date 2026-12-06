@@ -1076,7 +1076,7 @@ class PluginManagerMixin:
                 if isinstance(target, str):
                     self._resolve_plugin_target(target)
             needs_wideband = chain_obj.needs_wideband_iq(
-                only_step=only_step, from_step=from_step
+                only_step=only_step, from_step=from_step, total_duration=(t_end - t_start)
             )
             exec_func = lambda s, ctx, _c=chain_obj, _os=only_step, _fs=from_step: _c.run(
                 s, ctx, only_step=_os, from_step=_fs
@@ -1119,7 +1119,11 @@ class PluginManagerMixin:
         )
 
         # Run synchronously on main thread if requested (for GUI/matplotlib debugging)
-        if info.get("run_on_main", False):
+        run_on_main = bool(info.get("run_on_main", False)) or (
+            chain_obj is not None
+            and chain_obj.requires_main_thread(only_step=only_step, from_step=from_step)
+        )
+        if run_on_main:
             self.record_plugin_use(name)
             try:
                 if will_batch:

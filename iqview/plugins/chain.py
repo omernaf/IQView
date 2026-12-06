@@ -172,6 +172,9 @@ class PluginChain:
                     "func": resolved["func"],
                     "params_spec": copy.deepcopy(resolved.get("params_spec") or {}),
                     "needs_wideband_iq": bool(resolved.get("needs_wideband_iq", True)),
+                    "run_on_main": bool(resolved.get("run_on_main", False)),
+                    "batch_seconds": resolved.get("batch_seconds", None),
+                    "batch_overlap_seconds": float(resolved.get("batch_overlap_seconds", 0.0) or 0.0),
                     "path": resolved.get("path"),
                     "doc": str(resolved.get("doc", "") or ""),
                     "step_overrides": overrides,
@@ -186,6 +189,9 @@ class PluginChain:
                 "func": mod.run,
                 "params_spec": copy.deepcopy(getattr(mod, "PLUGIN_PARAMS", {}) or {}),
                 "needs_wideband_iq": bool(getattr(mod, "PLUGIN_NEEDS_WIDEBAND_IQ", True)),
+                "run_on_main": bool(getattr(mod, "PLUGIN_RUN_ON_MAIN_THREAD", False)),
+                "batch_seconds": getattr(mod, "PLUGIN_BATCH_SECONDS", None),
+                "batch_overlap_seconds": float(getattr(mod, "PLUGIN_BATCH_OVERLAP_SECONDS", 0.0) or 0.0),
                 "path": getattr(mod, "__file__", None),
                 "doc": str(getattr(mod, "PLUGIN_DOC", "") or ""),
                 "step_overrides": overrides,
@@ -199,6 +205,9 @@ class PluginChain:
                 "func": target,
                 "params_spec": copy.deepcopy(getattr(target, "PLUGIN_PARAMS", {}) or {}),
                 "needs_wideband_iq": bool(getattr(target, "PLUGIN_NEEDS_WIDEBAND_IQ", True)),
+                "run_on_main": bool(getattr(target, "PLUGIN_RUN_ON_MAIN_THREAD", False)),
+                "batch_seconds": getattr(target, "PLUGIN_BATCH_SECONDS", None),
+                "batch_overlap_seconds": float(getattr(target, "PLUGIN_BATCH_OVERLAP_SECONDS", 0.0) or 0.0),
                 "path": None,
                 "doc": str(getattr(target, "PLUGIN_DOC", "") or ""),
                 "step_overrides": overrides,
@@ -215,6 +224,9 @@ class PluginChain:
                     "func": builtin_mod.run,
                     "params_spec": copy.deepcopy(getattr(builtin_mod, "PLUGIN_PARAMS", {}) or {}),
                     "needs_wideband_iq": bool(getattr(builtin_mod, "PLUGIN_NEEDS_WIDEBAND_IQ", True)),
+                    "run_on_main": bool(getattr(builtin_mod, "PLUGIN_RUN_ON_MAIN_THREAD", False)),
+                    "batch_seconds": getattr(builtin_mod, "PLUGIN_BATCH_SECONDS", None),
+                    "batch_overlap_seconds": float(getattr(builtin_mod, "PLUGIN_BATCH_OVERLAP_SECONDS", 0.0) or 0.0),
                     "path": getattr(builtin_mod, "__file__", None),
                     "doc": str(getattr(builtin_mod, "PLUGIN_DOC", "") or ""),
                     "step_overrides": overrides,
@@ -245,6 +257,9 @@ class PluginChain:
                             "func": mod.run,
                             "params_spec": copy.deepcopy(getattr(mod, "PLUGIN_PARAMS", {}) or {}),
                             "needs_wideband_iq": bool(getattr(mod, "PLUGIN_NEEDS_WIDEBAND_IQ", True)),
+                            "run_on_main": bool(getattr(mod, "PLUGIN_RUN_ON_MAIN_THREAD", False)),
+                            "batch_seconds": getattr(mod, "PLUGIN_BATCH_SECONDS", None),
+                            "batch_overlap_seconds": float(getattr(mod, "PLUGIN_BATCH_OVERLAP_SECONDS", 0.0) or 0.0),
                             "path": os.path.normpath(os.path.abspath(cp)),
                             "doc": str(getattr(mod, "PLUGIN_DOC", "") or ""),
                             "step_overrides": overrides,
@@ -355,8 +370,13 @@ class PluginChain:
         self,
         only_step: Optional[int] = None,
         from_step: int = 0,
+        total_duration: Optional[float] = None,
     ) -> bool:
-        """Return True if any step in the requested execution subset requires wideband IQ."""
+        """
+        Return True if any step in the requested execution subset requires eager
+        wideband IQ upfront (i.e. needs wideband IQ and will not self-stream via
+        `PLUGIN_BATCH_SECONDS` for `total_duration`).
+        """
         indices = (
             [int(only_step)]
             if only_step is not None
@@ -365,10 +385,39 @@ class PluginChain:
         for idx in indices:
             if 0 <= idx < len(self.steps):
                 try:
-                    if self.resolve_step(idx)["needs_wideband_iq"]:
+                    r = self.resolve_step(idx)
+                    if r["needs_wideband_iq"]:
+                        bs = r.get("batch_seconds")
+                        if (
+                            total_duration is not None
+                            and bs is not None
+                            and float(bs) > 0
+                            and float(total_duration) > float(bs) * 1.05
+                        ):
+                            continue
                         return True
                 except Exception:
                     return True
+        return False
+
+    def requires_main_thread(
+        self,
+        only_step: Optional[int] = None,
+        from_step: int = 0,
+    ) -> bool:
+        """Return True if any step in the requested execution subset requires the GUI main thread."""
+        indices = (
+            [int(only_step)]
+            if only_step is not None
+            else list(range(max(0, int(from_step)), len(self.steps)))
+        )
+        for idx in indices:
+            if 0 <= idx < len(self.steps):
+                try:
+                    if self.resolve_step(idx).get("run_on_main", False):
+                        return True
+                except Exception:
+                    pass
         return False
 
     def _build_step_params(self, step_index: int, resolved: Dict[str, Any], chain_params: Any) -> PluginParams:
@@ -521,12 +570,62 @@ class PluginChain:
             step_info._progress_cb = _step_progress
             _step_progress(0, "Starting…")
 
-            step_res = step_func(samples, step_info)
-            if not isinstance(step_res, PluginResult):
-                raise TypeError(
-                    f"Chain step {step_idx + 1} ('{step_name}') returned "
-                    f"{type(step_res).__name__} instead of PluginResult."
-                )
+            step_batch_s = resolved.get("batch_seconds", None)
+            step_batch_ov = float(resolved.get("batch_overlap_seconds", 0.0) or 0.0)
+            step_total_dur = max(0.0, t_end_scope - t_start_scope)
+            use_step_batch = (
+                step_batch_s is not None
+                and float(step_batch_s) > 0
+                and step_total_dur > float(step_batch_s) * 1.05
+            )
+
+            if use_step_batch:
+                step_res = PluginResult()
+                for b_samples, b_t0, b_t1 in step_info.iter_batches(
+                    duration_s=float(step_batch_s),
+                    overlap_s=step_batch_ov,
+                ):
+                    if info.is_cancelled():
+                        break
+                    b_info = step_info.copy_with(
+                        t_start=b_t0, t_end=b_t1, samples_ref=b_samples
+                    )
+                    b_info._progress_cb = _step_progress
+                    part = step_func(b_samples, b_info)
+                    if not isinstance(part, PluginResult):
+                        raise TypeError(
+                            f"Chain step {step_idx + 1} ('{step_name}') returned "
+                            f"{type(part).__name__} instead of PluginResult."
+                        )
+                    if hasattr(b_info, "_alerts") and b_info._alerts:
+                        for a in b_info._alerts:
+                            if a not in part._alerts:
+                                part._alerts.append(a)
+                    step_res._adds.extend(part._adds)
+                    step_res._updates.extend(part._updates)
+                    step_res._removes.extend(part._removes)
+                    step_res._force_removes.update(getattr(part, "_force_removes", ()))
+                    step_res._replaces.extend(part._replaces)
+                    step_res._plots.extend(part._plots)
+                    if part._plot_tab_title and not step_res._plot_tab_title:
+                        step_res._plot_tab_title = part._plot_tab_title
+                    step_res._native_tabs.extend(part._native_tabs)
+                    step_res._logs.extend(part._logs)
+                    step_res._alerts.extend(getattr(part, "_alerts", []))
+            else:
+                step_samples = samples
+                if resolved.get("needs_wideband_iq", True) and (
+                    step_samples is None or len(step_samples) == 0
+                ):
+                    extracted = step_info.extract_iq(t_start_scope, t_end_scope)
+                    if extracted is not None and len(extracted) > 0:
+                        step_samples = extracted
+                step_res = step_func(step_samples, step_info)
+                if not isinstance(step_res, PluginResult):
+                    raise TypeError(
+                        f"Chain step {step_idx + 1} ('{step_name}') returned "
+                        f"{type(step_res).__name__} instead of PluginResult."
+                    )
 
             # Merge any alerts queued directly on step_info into step_res
             if hasattr(step_info, "_alerts") and step_info._alerts:
@@ -694,6 +793,8 @@ class PluginChain:
 
         setattr(module, "PLUGIN_PARAMS", self.get_params_spec())
         setattr(module, "PLUGIN_NEEDS_WIDEBAND_IQ", self.needs_wideband_iq())
+        if not hasattr(module, "PLUGIN_RUN_ON_MAIN_THREAD"):
+            setattr(module, "PLUGIN_RUN_ON_MAIN_THREAD", self.requires_main_thread())
 
         if not hasattr(module, "run") or getattr(module, "_iqview_chain_bound", False):
             def _chain_run(samples: np.ndarray, info: PluginContext) -> PluginResult:
