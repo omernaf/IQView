@@ -222,8 +222,19 @@ def _analyze_elliptical_region(
         m_c = int(np.argmin(np.abs(t_stft_world - t_center_init)))
         rho_grid[k_c, m_c] = 0.0
 
+    # 2D Bivariate Gaussian containment factor: P(r <= k*sigma) = 1 - exp(-k^2 / 2) = p
+    p_frac = float(np.clip(containment_pct / 100.0, 0.50, 0.995))
+    k_contain = float(np.sqrt(-2.0 * np.log(max(1.0 - p_frac, 1e-6))))
+    # Scale the moment-isolation skirt so ellipses snapped to lower containment levels
+    # (e.g. 80% -> k=1.79 sigma, 95% -> k=2.45 sigma) do not clip the Gaussian wings
+    # and cause runaway shrinkage across repeated Analyze & Snap passes.
+    k_99 = 3.0348542587702925  # sqrt(-2 * ln(0.01))
+    wing_scale = float(np.clip(k_99 / max(k_contain, 1.0), 1.0, 1.75))
+
     in_ell = rho_grid <= 1.0
-    out_ell = rho_grid > 1.15
+    out_ell = rho_grid > max(1.15, 1.15 * wing_scale)
+    if not np.any(out_ell):
+        out_ell = rho_grid > 1.15
     noise_2d = (
         float(np.median(pwr_2d[out_ell])) / float(np.log(2.0))
         if np.any(out_ell)
@@ -236,12 +247,13 @@ def _analyze_elliptical_region(
     snr_db = float(10.0 * np.log10(max((mean_in_2d - noise_2d) / noise_2d, 1e-6)))
     peak_snr_db = float(10.0 * np.log10(max(peak_in_2d / noise_2d, 1e-6)))
 
-    # Smooth radial Tukey-Cosine Gabor filter: 1.0 inside rho<=0.9, cosine roll-off 0.9..1.25
+    # Smooth radial Tukey-Cosine Gabor filter scaled by wing_scale for unbiased moments
+    rho_moment = rho_grid / wing_scale
     floor_g = 1e-4  # -80 dB out-of-ellipse stopband
-    taper = np.zeros_like(rho_grid, dtype=np.float64)
-    taper[rho_grid <= 0.90] = 1.0
-    trans = (rho_grid > 0.90) & (rho_grid <= 1.25)
-    taper[trans] = 0.5 * (1.0 + np.cos(np.pi * (rho_grid[trans] - 0.90) / 0.35))
+    taper = np.zeros_like(rho_moment, dtype=np.float64)
+    taper[rho_moment <= 0.90] = 1.0
+    trans = (rho_moment > 0.90) & (rho_moment <= 1.25)
+    taper[trans] = 0.5 * (1.0 + np.cos(np.pi * (rho_moment[trans] - 0.90) / 0.35))
     gain_2d = floor_g + (1.0 - floor_g) * taper
 
     _, rec_bb = sp_signal.istft(
@@ -255,15 +267,24 @@ def _analyze_elliptical_region(
     )
     z_clean = np.asarray(rec_bb[:n_seg], dtype=np.complex128)
 
+    # Convert out-of-ellipse STFT noise floor (scaling='spectrum') to equivalent
+    # time-domain sample variance and unnormalized FFT spectral bin noise via Parseval:
+    #   E[|Z|^2] = sigma_x^2 * sum(w^2) / (sum(w))^2
+    hann_w = sp_signal.windows.hann(nperseg, sym=False)
+    stft_noise_gain = float(np.sum(hann_w ** 2) / max(np.sum(hann_w) ** 2, 1e-30))
+    sigma_x2 = noise_2d / max(stft_noise_gain, 1e-30)
+    bw_frac = min(1.0, (2.2 * r_f_init * wing_scale) / max(fs, 1e-12))
+    env_noise_floor = sigma_x2 * bw_frac
+
     # --- Window-Free Gabor Moments directly on isolated z_clean(t) & Z_clean(f) ---
-    in_time_span = np.abs(t_vec_world - t_center_init) <= (1.15 * r_t_init)
+    in_time_span = np.abs(t_vec_world - t_center_init) <= (1.15 * wing_scale * r_t_init)
     if np.count_nonzero(in_time_span) < 4:
         in_time_span = np.ones(n_seg, dtype=bool)
 
     t_sub = t_vec_world[in_time_span]
     z_sub = z_clean[in_time_span]
     env_t = np.abs(z_sub) ** 2
-    env_floor = max(float(np.percentile(env_t, 15)) * 1.5, 0.01 * float(np.max(env_t)))
+    env_floor = max(1.5 * env_noise_floor, 0.01 * float(np.max(env_t)))
     w_t = np.maximum(env_t - env_floor, 0.0)
     w_t_sum = float(np.sum(w_t))
     if w_t_sum <= 1e-30:
@@ -282,13 +303,14 @@ def _analyze_elliptical_region(
         n_fft_hi = max(65536, int(sp_fft.next_fast_len(len(z_sub))))
     Z_hi = sp_fft.fftshift(sp_fft.fft(z_sub, n=n_fft_hi))
     f_hi = sp_fft.fftshift(sp_fft.fftfreq(n_fft_hi, d=1.0 / fs))
-    in_f_span = np.abs(f_hi) <= min(0.495 * fs, 1.15 * r_f_init)
+    in_f_span = np.abs(f_hi) <= min(0.495 * fs, 1.15 * wing_scale * r_f_init)
     if np.count_nonzero(in_f_span) < 4:
         in_f_span = np.ones(n_fft_hi, dtype=bool)
 
     f_sub_hi = f_hi[in_f_span]
     spec_f = np.abs(Z_hi[in_f_span]) ** 2
-    spec_floor = max(float(np.percentile(spec_f, 15)) * 1.5, 0.01 * float(np.max(spec_f)))
+    spec_noise_floor = float(len(z_sub)) * sigma_x2
+    spec_floor = max(1.5 * spec_noise_floor, 0.01 * float(np.max(spec_f)))
     w_f = np.maximum(spec_f - spec_floor, 0.0)
     w_f_sum = float(np.sum(w_f))
     if w_f_sum <= 1e-30:
@@ -305,9 +327,6 @@ def _analyze_elliptical_region(
     tbp = max(1.0, tbp_raw)
     coherence_pct = float(np.clip(100.0 / tbp, 0.0, 100.0))
 
-    # 2D Bivariate Gaussian containment factor: P(r <= k*sigma) = 1 - exp(-k^2 / 2) = p
-    p_frac = float(np.clip(containment_pct / 100.0, 0.50, 0.995))
-    k_contain = float(np.sqrt(-2.0 * np.log(max(1.0 - p_frac, 1e-6))))
     rt_fit = float(k_contain * sigma_t)
     rf_fit = float(k_contain * sigma_f)
 
@@ -500,9 +519,9 @@ def _analyze_existing_ellipses(
         if rt <= 0.0 or rf <= 0.0:
             continue
 
-        # Bound per-ellipse window to 2M samples max, with ample skirt margin (>= 2x radius)
-        rt_work = min(rt, 800_000.0 / fs)
-        margin_t = max(2.0 * rt_work, 128.0 / fs)
+        # Bound per-ellipse window to 2M samples max, with ample skirt margin (>= 2.5x radius)
+        rt_work = min(rt, 600_000.0 / fs)
+        margin_t = max(2.5 * rt_work, 128.0 / fs)
         t_w0 = max(0.0, ct - margin_t)
         t_w1 = ct + margin_t
         seg, seg_t0 = _extract_iq_slice(samples, info, t_w0, t_w1)
