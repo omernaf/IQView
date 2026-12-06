@@ -104,7 +104,7 @@ class SettingsDialog(QDialog):
         current_theme = self.mgr.get("ui/theme", "Dark")
         self._update_dialog_style(current_theme)
         self._apply_theme_to_subwidgets(current_theme)
-        auto_fit_dialog(self, preferred_size=(680, 500), min_size=(560, 400))
+        auto_fit_dialog(self, preferred_size=(680, 520), min_size=(480, 380))
 
     def _update_dialog_style(self, theme_text):
         from .themes import get_main_stylesheet
@@ -136,12 +136,19 @@ class SettingsDialog(QDialog):
     def _add_reset_row(self, form, label, widget, key_or_func):
         """Helper to add a row with a reset button. key_or_func can be a string or a callable."""
         row_layout = QHBoxLayout()
-        row_layout.addWidget(widget)
+        row_layout.setContentsMargins(0, 0, 0, 0)
+        row_layout.setSpacing(6)
+        if isinstance(widget, (ColorButton, QCheckBox)):
+            row_layout.addWidget(widget)
+            row_layout.addStretch(1)
+        else:
+            widget.setMinimumWidth(0)
+            row_layout.addWidget(widget, 1)
         
         reset_btn = QPushButton("🔄")
         reset_btn.setToolTip("Reset to default")
-        reset_btn.setFixedWidth(30)
-        reset_btn.setFixedHeight(30)
+        reset_btn.setFixedWidth(26)
+        reset_btn.setFixedHeight(26)
         reset_btn.setStyleSheet("padding: 0px;")
         # Use a property for specific styling if needed, but let it inherit from QPushButton global style
         reset_btn.setProperty("is_reset", True)
@@ -182,7 +189,6 @@ class SettingsDialog(QDialog):
                 widget.setColor(str(default_val))
         
         reset_btn.clicked.connect(reset_clicked)
-        row_layout.addSpacing(10)
         row_layout.addWidget(reset_btn)
         
         form.addRow(label, row_layout)
@@ -218,15 +224,15 @@ class SettingsDialog(QDialog):
         # Resizable horizontal splitter: Side Navigation | Settings Content
         self.main_splitter = QSplitter(Qt.Orientation.Horizontal, self)
         self.side_menu = QListWidget()
-        self.side_menu.setMinimumWidth(130)
+        self.side_menu.setMinimumWidth(118)
         self.side_menu.setMaximumWidth(280)
 
         self.stacked_widget = QStackedWidget()
         self.stacked_widget.setAutoFillBackground(True)
-        self.stacked_widget.setMinimumWidth(360)
+        self.stacked_widget.setMinimumWidth(240)
         self.main_splitter.addWidget(self.side_menu)
         self.main_splitter.addWidget(self.stacked_widget)
-        configure_splitter(self.main_splitter, sizes=[145, 515], stretch_factors=[0, 1])
+        configure_splitter(self.main_splitter, sizes=[132, 530], stretch_factors=[0, 1])
         self.layout.addWidget(self.main_splitter, 1)
         
         self.side_menu.currentRowChanged.connect(self.stacked_widget.setCurrentIndex)
@@ -282,8 +288,8 @@ class SettingsDialog(QDialog):
             form_layout = QFormLayout(content_widget)
             
             # Compact spacing for clean density without crowding
-            form_layout.setSpacing(10)
-            form_layout.setContentsMargins(16, 14, 16, 14)
+            form_layout.setSpacing(8)
+            form_layout.setContentsMargins(10, 10, 10, 10)
             form_layout.setLabelAlignment(Qt.AlignmentFlag.AlignLeft)
             form_layout.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
             
@@ -323,11 +329,12 @@ class SettingsDialog(QDialog):
         self.show_inv_combo.addItems(["Off", "On"])
         show_inv_val = self.mgr.get("ui/show_inv_time", False)
         self.show_inv_combo.setCurrentText("On" if show_inv_val else "Off")
-        self._add_reset_row(self.general_form, "Show 1/T (Hz) Row in Markers:", self.show_inv_combo, "ui/show_inv_time")
+        self.show_inv_combo.setToolTip("Show the inverse-time 1/T (Hz) row in time marker tables")
+        self._add_reset_row(self.general_form, "Show 1/T (Hz) Row:", self.show_inv_combo, "ui/show_inv_time")
         
         self.general_form.addRow(QLabel(" "))
         self.general_form.addRow(QLabel("<b>Performance</b>"))
-        self.lazy_rendering_cb = QCheckBox("On-demand rendering (lazy mode)")
+        self.lazy_rendering_cb = QCheckBox("On-demand (lazy)")
         self.lazy_rendering_cb.setChecked(bool(self.mgr.get("core/lazy_rendering", True)))
         self.lazy_rendering_cb.setToolTip(
             "When enabled, only the signal data visible in the current viewport is\n"
@@ -355,7 +362,7 @@ class SettingsDialog(QDialog):
         self.cmap_reverse_cb = QCheckBox("Reverse")
         self.cmap_reverse_cb.setChecked(bool(self.mgr.get("ui/colormap_reversed", False)))
 
-        self.waterfall_cb = QCheckBox("Waterfall (Freq → X axis, Time → Y axis)")
+        self.waterfall_cb = QCheckBox("Waterfall (Freq→X, Time→Y)")
         self.waterfall_cb.setChecked(bool(self.mgr.get("ui/waterfall", False)))
         self.waterfall_cb.setToolTip(
             "When enabled the spectrogram is transposed so that frequency runs\n"
@@ -414,9 +421,11 @@ class SettingsDialog(QDialog):
         # ── Marker Grid Section ──────────────────────────────────────────────
         self.appearance_form.addRow(QLabel(" "))
         self.appearance_form.addRow(QLabel("<b>Marker Grid Customization</b>"))
-        self.appearance_form.addRow(QLabel(
+        mg_desc = QLabel(
             "<i>Controls the cyclic continuation lines drawn from your time/frequency markers.</i>"
-        ))
+        )
+        mg_desc.setWordWrap(True)
+        self.appearance_form.addRow(mg_desc)
 
         self.marker_grid_color_btn = ColorButton("#c8c8ff")
         self.marker_grid_style_combo = QComboBox()
