@@ -1392,10 +1392,13 @@ class MarkerPanel(QFrame):
 
         if not hasattr(self, '_lbl_no_favorites'):
             self._lbl_no_favorites = QLabel(
-                "No favorite plugins marked yet. Open 'Plugin Studio…' to browse all plugins, "
-                "run them, or mark favorites (★) to pin them here."
+                "<i>No favorite plugins marked yet. Open 'Plugin Studio…' to browse all plugins, "
+                "run them, or mark favorites (</i>"
+                "<span style=\"font-style: normal;\">&#9733;</span>"
+                "<i>) to pin them here.</i>"
             )
-            self._lbl_no_favorites.setStyleSheet("color: #888888; font-style: italic; padding: 6px 8px;")
+            self._lbl_no_favorites.setTextFormat(Qt.TextFormat.RichText)
+            self._lbl_no_favorites.setStyleSheet("color: #888888; padding: 6px 8px;")
             self._lbl_no_favorites.setWordWrap(True)
             self.plugins_scroll_layout.insertWidget(1, self._lbl_no_favorites)
 
