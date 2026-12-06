@@ -209,7 +209,7 @@ class ConstellationView(QWidget):
         tl.addWidget(self._chk_trajectory)
 
         # Crosshairs & Circle
-        self._chk_crosshairs = QCheckBox("Grid & Crosshairs")
+        self._chk_crosshairs = QCheckBox("Grid && Crosshairs")
         self._chk_crosshairs.setChecked(self._show_crosshairs)
         self._chk_crosshairs.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self._chk_crosshairs.toggled.connect(self._on_crosshairs_toggled)
@@ -324,7 +324,7 @@ class ConstellationView(QWidget):
             return s, _get, _set
 
         # ── 1. Downsampling & Timing Group ──────────────────────────────────
-        grp_timing = QGroupBox("Downsampling & Timing")
+        grp_timing = QGroupBox("Downsampling && Timing")
         fl_timing = QFormLayout(grp_timing)
         fl_timing.setSpacing(4)
 
@@ -883,7 +883,11 @@ class ConstellationView(QWidget):
                 pi.getAxis(ax).setTextPen(p.text_dim)
 
         # High-contrast theme stylesheet with fully functional spinbox subcontrols
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         style = f"""
+            ConstellationView {{
+                background-color: {p.bg_main};
+            }}
             QWidget {{
                 color: {p.text_main};
                 font-family: 'Inter', 'Segoe UI', system-ui, sans-serif;
@@ -893,6 +897,7 @@ class ConstellationView(QWidget):
                 border-bottom: 1px solid {p.border};
             }}
             QGroupBox {{
+                background-color: {p.bg_main};
                 font-weight: bold;
                 border: 1px solid {p.border};
                 border-radius: 4px;
@@ -903,10 +908,12 @@ class ConstellationView(QWidget):
             QGroupBox::title {{
                 subcontrol-origin: margin;
                 subcontrol-position: top left;
+                left: 8px;
                 padding: 0 4px;
                 color: {p.text_header};
             }}
             QLabel {{
+                background-color: transparent;
                 color: {p.text_main};
             }}
             QPushButton {{
