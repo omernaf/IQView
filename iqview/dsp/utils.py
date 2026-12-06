@@ -269,8 +269,15 @@ class FileReaderThread(QThread):
             print(f"Error reading IQ source: {e}")
             
     def stop(self):
+        self.blockSignals(True)
         self.running = False
+        self.requestInterruption()
         self.wait()
+        for sig in (self.progress, self.finished_processing):
+            try:
+                sig.disconnect()
+            except (TypeError, RuntimeError):
+                pass
 
 
 class ViewportAwareReader(QThread):
@@ -542,8 +549,15 @@ class ViewportAwareReader(QThread):
             print(f"[ViewportAwareReader] Error: {e}")
 
     def stop(self):
+        self.blockSignals(True)
         self.running = False
+        self.requestInterruption()
         self.wait()
+        for sig in (self.progress, self.finished_processing):
+            try:
+                sig.disconnect()
+            except (TypeError, RuntimeError):
+                pass
 
 
 class MultiRowProcessor(QThread):
@@ -734,5 +748,12 @@ class MultiRowProcessor(QThread):
             traceback.print_exc()
 
     def stop(self):
+        self.blockSignals(True)
         self.running = False
+        self.requestInterruption()
         self.wait()
+        for sig in (self.progress, self.finished):
+            try:
+                sig.disconnect()
+            except (TypeError, RuntimeError):
+                pass
