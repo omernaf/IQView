@@ -287,25 +287,43 @@ def _rasterize_polygon_mask(
             t_x = (t2_v - t1_v) * (f_sub - f1_v) / df + t1_v
             inside ^= cond & (t_sub < t_x)
 
-    # Thin-ribbon safeguard: if a vertical time line intersects polygon edges
-    # but the ribbon is thinner than 1 FFT bin, ensure the nearest bin is active.
+    # Thin-ribbon safeguard: for every even-odd vertical polygon span [f_lo, f_hi]
+    # at column t = tm that fell strictly between discrete FFT bin centers,
+    # activate the single nearest FFT bin to its midpoint (supports concave/U-shapes,
+    # ignores zero-width tips, and avoids searchsorted's +1 bin ceiling bias).
     t_vec = t_world[m0:m1]
+    f_slice = f_world[k0:k1]
     for m_local, tm in enumerate(t_vec):
-        if inside[:, m_local].any():
-            continue
         f_crossings: List[float] = []
         for i in range(n_v):
             t1_v, f1_v = pts[i]
             t2_v, f2_v = pts[(i + 1) % n_v]
-            if (t1_v <= tm <= t2_v) or (t2_v <= tm <= t1_v):
+            # Standard half-open scanline rule avoids double-counting shared vertices
+            if (t1_v <= tm < t2_v) or (t2_v <= tm < t1_v):
                 dt = t2_v - t1_v
-                if abs(dt) > 1e-30:
-                    alpha = (tm - t1_v) / dt
-                    if 0.0 <= alpha <= 1.0:
-                        f_crossings.append(float(f1_v + alpha * (f2_v - f1_v)))
-        if len(f_crossings) >= 2:
-            f_mid = 0.5 * (min(f_crossings) + max(f_crossings))
-            k_near = int(np.clip(np.searchsorted(f_world, f_mid), k0, k1 - 1)) - k0
+                alpha = (tm - t1_v) / dt
+                f_crossings.append(float(f1_v + alpha * (f2_v - f1_v)))
+        if len(f_crossings) < 2:
+            continue
+        f_crossings.sort()
+        for p in range(0, len(f_crossings) - 1, 2):
+            f_lo_span = f_crossings[p]
+            f_hi_span = f_crossings[p + 1]
+            if f_hi_span - f_lo_span <= 1e-12:
+                continue  # Ignore zero-width tips/pinches
+            # Check if any FFT bin inside this specific arm is already active
+            k_start = int(np.searchsorted(f_slice, f_lo_span, side="left"))
+            k_stop = int(np.searchsorted(f_slice, f_hi_span, side="right"))
+            if k_stop > k_start and inside[k_start:k_stop, m_local].any():
+                continue
+            f_mid = 0.5 * (f_lo_span + f_hi_span)
+            idx_hi = int(np.searchsorted(f_slice, f_mid))
+            if idx_hi <= 0:
+                k_near = 0
+            elif idx_hi >= len(f_slice):
+                k_near = len(f_slice) - 1
+            else:
+                k_near = idx_hi - 1 if abs(f_mid - f_slice[idx_hi - 1]) <= abs(f_slice[idx_hi] - f_mid) else idx_hi
             inside[k_near, m_local] = True
 
     mask[k0:k1, m0:m1] = inside
