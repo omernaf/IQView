@@ -91,6 +91,25 @@ class Base1DPlotView(QWidget):
             return str(self.parent_window.settings_mgr.get("ui/theme", "Dark"))
         return "Dark"
 
+    def _style_stats_region(self) -> None:
+        """Apply theme-aware high-contrast fill behind the MATLAB-blue trace."""
+        region = getattr(self, "stats_region", None)
+        if region is None:
+            return
+        theme = self._get_theme_name()
+        if theme == "Light":
+            brush = pg.mkBrush(0, 114, 189, 26)
+            edge_pen = pg.mkPen("#0072BD", width=1, style=Qt.PenStyle.DashLine)
+        else:
+            # Warm subtle amber tint contrasts crisply with the #0072BD blue trace
+            brush = pg.mkBrush(255, 195, 60, 28)
+            edge_pen = pg.mkPen("#ffbe3d", width=1, style=Qt.PenStyle.DashLine)
+        region.setBrush(brush)
+        region.setHoverBrush(brush)
+        for line in getattr(region, "lines", ()):
+            line.setPen(edge_pen)
+        region.setZValue(-10)
+
     # ------------------------------------------------------------------
     # Shared Toolbar Style & Oversample Controls
     # ------------------------------------------------------------------

@@ -1,5 +1,5 @@
 from PyQt6.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QScrollArea, QLabel, QPushButton
+    QFrame, QWidget, QVBoxLayout, QHBoxLayout, QScrollArea, QLabel, QPushButton
 )
 from ..widgets import FormattedLineEdit
 

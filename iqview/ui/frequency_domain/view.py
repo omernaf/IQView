@@ -172,7 +172,7 @@ class FrequencyDomainView(Base1DPlotView):
         self.stats_marker_order = []
         self.stats_line = None
         self.stats_region = pg.LinearRegionItem(orientation='vertical', movable=False)
-        self.stats_region.setZValue(9)
+        self._style_stats_region()
         self.stats_region.hide()
         self.plot_item.addItem(self.stats_region)
         self.stats_region.sigRegionChanged.connect(self.update_statistics)
@@ -490,7 +490,7 @@ class FrequencyDomainView(Base1DPlotView):
         
         self.plot_item.clear()
         self.plot_item.addItem(self.stats_region)
-        self.stats_region.setZValue(50)
+        self._style_stats_region()
         self.plot_item.addItem(self.stats_markers)
         self.stats_markers.setZValue(100)
         if hasattr(self, 'stats_p10_line') and self.stats_p10_line:
@@ -597,7 +597,7 @@ class FrequencyDomainView(Base1DPlotView):
         
         self.plot_item.clear()
         self.plot_item.addItem(self.stats_region)
-        self.stats_region.setZValue(50)
+        self._style_stats_region()
         self.plot_item.addItem(self.stats_markers)
         self.stats_markers.setZValue(100)
         if hasattr(self, 'stats_p10_line') and self.stats_p10_line:
@@ -994,6 +994,7 @@ class FrequencyDomainView(Base1DPlotView):
         self.plot_item.getAxis('left').setTextPen(p.text_dim)
         if hasattr(self, 'view_box') and hasattr(self.view_box, 'refresh_theme'):
             self.view_box.refresh_theme()
+        self._style_stats_region()
 
     def refresh_theme(self):
         theme = self.settings_mgr.get("ui/theme", "Dark")

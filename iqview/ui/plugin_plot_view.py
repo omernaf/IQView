@@ -300,7 +300,7 @@ class PluginPlotView(Base1DPlotView):
         self.stats_line = None
 
         self.stats_region = pg.LinearRegionItem(orientation="vertical", movable=False)
-        self.stats_region.setZValue(9)
+        self._style_stats_region()
         self.stats_region.hide()
         self.plot_item.addItem(self.stats_region)
         self.stats_region.sigRegionChanged.connect(self.update_statistics)
@@ -1132,3 +1132,4 @@ class PluginPlotView(Base1DPlotView):
         self.plot_item.getAxis("bottom").setPen(p.text_dim)
         if hasattr(self, "view_box") and hasattr(self.view_box, "refresh_theme"):
             self.view_box.refresh_theme()
+        self._style_stats_region()
