@@ -97,10 +97,81 @@ def design_filter(fs, f_min, f_max, filter_type="Elliptic", order=8, rp=0.1, rs=
         
     return filter_data, f_center, is_fir
 
+def _apply_zero_phase(filter_data, is_fir, x):
+    """Apply zero-phase forward-backward filtering, retrying with reduced padlen on short arrays."""
+    try:
+        if is_fir:
+            return signal.filtfilt(filter_data, [1.0], x)
+        return signal.sosfiltfilt(filter_data, x)
+    except ValueError:
+        padlen = max(0, len(x) - 1)
+        padtype = "odd" if padlen > 0 else None
+        if is_fir:
+            return signal.filtfilt(filter_data, [1.0], x, padtype=padtype, padlen=padlen)
+        return signal.sosfiltfilt(filter_data, x, padtype=padtype, padlen=padlen)
+
+
+def _design_real_filter(fs, f_min, f_max, filter_type="Elliptic", order=8, rp=0.1, rs=60.0, filter_taps=101, fir_window="hamming", **kwargs):
+    """Design a symmetric real-valued zero-phase filter for real-valued inputs."""
+    filter_type = kwargs.get('filter_type', filter_type)
+    order = kwargs.get('filter_order', order)
+    rp = kwargs.get('filter_ripple', rp)
+    rs = kwargs.get('filter_stopband', rs)
+    filter_taps = kwargs.get('filter_taps', filter_taps)
+    fir_window = kwargs.get('fir_window', fir_window)
+
+    nyquist = fs / 2.0
+    is_fir = (filter_type == "FIR (Windowed)")
+
+    if f_min <= 0.0 <= f_max:
+        f_hi = max(abs(f_min), abs(f_max))
+        if f_hi >= nyquist * 0.9999:
+            return "passthrough", False
+        btype = "low"
+        wn = max(0.0001, min(f_hi / nyquist, 0.9999))
+        pass_zero = True
+    else:
+        f_lo = min(abs(f_min), abs(f_max))
+        f_hi = max(abs(f_min), abs(f_max))
+        wn_lo = max(0.0001, min(f_lo / nyquist, 0.9998))
+        if f_hi >= nyquist * 0.9999:
+            btype = "high"
+            wn = wn_lo
+            pass_zero = False
+        else:
+            btype = "bandpass"
+            wn_hi = max(wn_lo + 1e-5, min(f_hi / nyquist, 0.9999))
+            wn = [wn_lo, wn_hi]
+            pass_zero = False
+
+    if is_fir:
+        numtaps = int(filter_taps)
+        if btype == "high" and numtaps % 2 == 0:
+            numtaps += 1
+        fir_win = _normalize_scipy_window(fir_window)
+        return signal.firwin(numtaps, wn, window=fir_win, pass_zero=pass_zero), True
+
+    if filter_type == "Butterworth":
+        return signal.butter(order, wn, btype=btype, output='sos'), False
+    elif filter_type == "Chebyshev I":
+        return signal.cheby1(order, rp, wn, btype=btype, output='sos'), False
+    elif filter_type == "Chebyshev II":
+        return signal.cheby2(order, rs, wn, btype=btype, output='sos'), False
+    elif filter_type == "Bessel":
+        b_norm = kwargs.get('filter_bessel_norm', kwargs.get('bessel_norm', 'phase'))
+        return signal.bessel(order, wn, btype=btype, output='sos', norm=b_norm), False
+    else:
+        return signal.ellip(order, rp, rs, wn, btype=btype, output='sos'), False
+
+
 def apply_filter(data, fs, f_min, f_max, filter_type="Elliptic", order=8, rp=0.1, rs=60.0, filter_taps=101, fir_window="hamming", mode='bpf', **kwargs):
     """
-    Applies a sharp COMPLEX (Asymmetric) Band-Pass or Band-Stop filter to IQ data.
-    Uses Shift-to-Baseband -> Zero-Phase Low-Pass Filter -> Shift-Back-Up approach.
+    Applies a sharp Band-Pass or Band-Stop filter to IQ or real-valued data.
+
+    For complex IQ inputs, uses Shift-to-Baseband -> Zero-Phase Low-Pass Filter -> Shift-Back-Up
+    to support asymmetric passbands.
+    For real-valued inputs (``not np.iscomplexobj(data)``), applies a symmetric real zero-phase
+    filter preserving both conjugate frequency mirrors, real dtype, and full signal amplitude.
 
     Zero-phase filtering (sosfiltfilt / filtfilt) is used so that:
       - There is no group delay: filtered output is perfectly time-aligned with input.
@@ -108,8 +179,26 @@ def apply_filter(data, fs, f_min, f_max, filter_type="Elliptic", order=8, rp=0.1
     This makes BSF = (Original - BPF_result) exact: the target band is cleanly cancelled
     rather than leaving residuals from a misaligned or phase-distorted causal BPF.
     """
+    if data is None or len(data) == 0 or f_min >= f_max:
+        return data
+
+    # Real-valued inputs: keep output strictly real and preserve both ±f conjugate mirrors
+    if not np.iscomplexobj(data):
+        real_filt, is_fir = _design_real_filter(
+            fs, f_min, f_max, filter_type, order, rp, rs, filter_taps, fir_window, **kwargs
+        )
+        x_real = np.asarray(data, dtype=np.float64)
+        if isinstance(real_filt, str) and real_filt == "passthrough":
+            bpf_real = x_real.copy()
+        else:
+            bpf_real = _apply_zero_phase(real_filt, is_fir, x_real)
+        out = (x_real - bpf_real) if mode == 'bsf' else bpf_real
+        if np.issubdtype(np.asarray(data).dtype, np.floating):
+            return out.astype(np.asarray(data).dtype, copy=False)
+        return out
+
     filter_data, f_center, is_fir = design_filter(fs, f_min, f_max, filter_type, order, rp, rs, filter_taps, fir_window, **kwargs)
-    if filter_data is None or len(data) == 0:
+    if filter_data is None:
         return data
         
     # 1. Shift target band to 0 Hz
@@ -118,26 +207,7 @@ def apply_filter(data, fs, f_min, f_max, filter_type="Elliptic", order=8, rp=0.1
     data_shifted = data * shift_vector
     
     # 2. Apply zero-phase Low-Pass Filter
-    #    filtfilt / sosfiltfilt filter forward then backward: zero net phase, zero group delay.
-    #    If the array is shorter than SciPy's default padlen (e.g. 3*numtaps for FIR or 3*(2*sections+1)
-    #    for SOS), retry zero-phase filtering with an explicit reduced padlen = len(data) - 1
-    #    (or padtype=None for 1-sample arrays) instead of ever falling back to causal filtering.
-    try:
-        if is_fir:
-            data_filtered = signal.filtfilt(filter_data, [1.0], data_shifted)
-        else:
-            data_filtered = signal.sosfiltfilt(filter_data, data_shifted)
-    except ValueError:
-        padlen = max(0, len(data_shifted) - 1)
-        padtype = "odd" if padlen > 0 else None
-        if is_fir:
-            data_filtered = signal.filtfilt(
-                filter_data, [1.0], data_shifted, padtype=padtype, padlen=padlen
-            )
-        else:
-            data_filtered = signal.sosfiltfilt(
-                filter_data, data_shifted, padtype=padtype, padlen=padlen
-            )
+    data_filtered = _apply_zero_phase(filter_data, is_fir, data_shifted)
 
     # 3. Shift back to original frequency band
     #    Zero-phase filtering has no delay, so a simple conjugate reversal is exact.
