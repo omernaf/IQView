@@ -116,6 +116,8 @@ class LogViewerDialog(QDialog):
         self.log_manager = LogManager.get_instance()
         self._max_entries = int(getattr(self.log_manager, "_max_entries", 10000) or 10000)
         self._filtered_entries: Deque[LogEntry] = collections.deque(maxlen=self._max_entries)
+        self._cached_query: str = ""
+        self._cached_regex: Optional[QRegularExpression] = None
 
         self.setWindowTitle("Application Logs — IQView")
         self.setSizeGripEnabled(True)
@@ -259,6 +261,16 @@ class LogViewerDialog(QDialog):
         """Alias for apply_theme() matching the app-wide theme refresh protocol."""
         self.apply_theme(theme_name)
 
+    def _compile_query(self, query: str) -> Optional[QRegularExpression]:
+        if query != self._cached_query:
+            self._cached_query = query
+            if query:
+                rx = QRegularExpression(query, QRegularExpression.PatternOption.CaseInsensitiveOption)
+                self._cached_regex = rx if rx.isValid() else None
+            else:
+                self._cached_regex = None
+        return self._cached_regex
+
     def _matches_filter(self, entry: LogEntry, query: str, level_choice: str, stream_choice: str) -> bool:
         """Check if an entry passes the active filter criteria."""
         # 1. Stream filter
@@ -280,10 +292,17 @@ class LogViewerDialog(QDialog):
             if lvl != "DEBUG":
                 return False
 
-        # 3. Text query
+        # 3. Text / regex query
         if query:
-            if query.lower() not in entry.message.lower() and query.lower() not in entry.format_line().lower():
-                return False
+            rx = self._compile_query(query)
+            formatted = entry.format_line()
+            if rx is not None:
+                if not rx.match(entry.message).hasMatch() and not rx.match(formatted).hasMatch():
+                    return False
+            else:
+                q_low = query.lower()
+                if q_low not in entry.message.lower() and q_low not in formatted.lower():
+                    return False
 
         return True
 
