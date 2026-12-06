@@ -248,11 +248,12 @@ class Base1DMarkerPanel(QFrame):
             self.row_v3_label.setObjectName("header_label")
             self.grid.addWidget(self.row_v3_label, 3, 0, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
 
-        # Edit Widgets
+        # Edit Widgets — adaptive width so 100 MHz / GHz space-grouped values
+        # never truncate mid-digit while keeping compact minimums.
         self.m_widgets = []
         for i in range(2):
-            v2_edit = FormattedLineEdit(); v2_edit.setFixedWidth(114); v2_edit.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            v1_edit = FormattedLineEdit(); v1_edit.setFixedWidth(114); v1_edit.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            v2_edit = FormattedLineEdit(); v2_edit.setMinimumWidth(134); v2_edit.setMaximumWidth(168); v2_edit.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            v1_edit = FormattedLineEdit(); v1_edit.setMinimumWidth(134); v1_edit.setMaximumWidth(168); v1_edit.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
             v1_edit.setObjectName(f"m{i}_v1")
             v2_edit.setObjectName(f"m{i}_v2")
@@ -265,7 +266,7 @@ class Base1DMarkerPanel(QFrame):
 
             entry = {'v1': v1_edit, 'v2': v2_edit}
             if self.has_v3_row:
-                v3_edit = FormattedLineEdit(); v3_edit.setFixedWidth(114); v3_edit.setAlignment(Qt.AlignmentFlag.AlignCenter)
+                v3_edit = FormattedLineEdit(); v3_edit.setMinimumWidth(134); v3_edit.setMaximumWidth(168); v3_edit.setAlignment(Qt.AlignmentFlag.AlignCenter)
                 v3_edit.setObjectName(f"m{i}_v3")
                 v3_edit.setReadOnly(True)
                 self.grid.addWidget(v3_edit, 3, i + 1)
@@ -274,11 +275,11 @@ class Base1DMarkerPanel(QFrame):
             self.m_widgets.append(entry)
 
         # Delta/Center Edits
-        self.delta_v2 = FormattedLineEdit(); self.delta_v2.setFixedWidth(114); self.delta_v2.setObjectName("delta_v2"); self.delta_v2.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.delta_v1 = FormattedLineEdit(); self.delta_v1.setFixedWidth(114); self.delta_v1.setObjectName("delta_v1"); self.delta_v1.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.delta_v2 = FormattedLineEdit(); self.delta_v2.setMinimumWidth(134); self.delta_v2.setMaximumWidth(168); self.delta_v2.setObjectName("delta_v2"); self.delta_v2.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.delta_v1 = FormattedLineEdit(); self.delta_v1.setMinimumWidth(134); self.delta_v1.setMaximumWidth(168); self.delta_v1.setObjectName("delta_v1"); self.delta_v1.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
-        self.center_v2 = FormattedLineEdit(); self.center_v2.setFixedWidth(114); self.center_v2.setObjectName("center_v2"); self.center_v2.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.center_v1 = FormattedLineEdit(); self.center_v1.setFixedWidth(114); self.center_v1.setObjectName("center_v1"); self.center_v1.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.center_v2 = FormattedLineEdit(); self.center_v2.setMinimumWidth(134); self.center_v2.setMaximumWidth(168); self.center_v2.setObjectName("center_v2"); self.center_v2.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.center_v1 = FormattedLineEdit(); self.center_v1.setMinimumWidth(134); self.center_v1.setMaximumWidth(168); self.center_v1.setObjectName("center_v1"); self.center_v1.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
         if self.delta_v2_readonly:
             self.delta_v2.setReadOnly(True)
@@ -296,10 +297,14 @@ class Base1DMarkerPanel(QFrame):
         self.grid.addWidget(self.center_v1, 2, 4)
 
         if self.has_v3_row:
-            self.delta_v3 = FormattedLineEdit(); self.delta_v3.setFixedWidth(114); self.delta_v3.setObjectName("delta_v3"); self.delta_v3.setAlignment(Qt.AlignmentFlag.AlignCenter); self.delta_v3.setReadOnly(True)
-            self.center_v3 = FormattedLineEdit(); self.center_v3.setFixedWidth(114); self.center_v3.setObjectName("center_v3"); self.center_v3.setAlignment(Qt.AlignmentFlag.AlignCenter); self.center_v3.setReadOnly(True)
+            self.delta_v3 = FormattedLineEdit(); self.delta_v3.setMinimumWidth(134); self.delta_v3.setMaximumWidth(168); self.delta_v3.setObjectName("delta_v3"); self.delta_v3.setAlignment(Qt.AlignmentFlag.AlignCenter); self.delta_v3.setReadOnly(True)
+            self.center_v3 = FormattedLineEdit(); self.center_v3.setMinimumWidth(134); self.center_v3.setMaximumWidth(168); self.center_v3.setObjectName("center_v3"); self.center_v3.setAlignment(Qt.AlignmentFlag.AlignCenter); self.center_v3.setReadOnly(True)
             self.grid.addWidget(self.delta_v3, 3, 3)
             self.grid.addWidget(self.center_v3, 3, 4)
+
+        for col in (1, 2, 3, 4):
+            self.grid.setColumnStretch(col, 4)
+        self.grid.setColumnStretch(6, 1)
 
         # Connect locks
         self.btn_lock_m1.toggled.connect(self.on_lock_m1_toggled)
