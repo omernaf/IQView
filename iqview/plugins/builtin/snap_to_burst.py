@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import numpy as np
 from scipy import fft as sp_fft
-from scipy import signal as sp_signal
+from scipy import ndimage as sp_ndimage
 
 from iqview import PluginResult
 
@@ -121,10 +121,9 @@ def _find_tight_burst_time(
     pwr = (seg.real.astype(np.float64) ** 2) + (seg.imag.astype(np.float64) ** 2)
     win_len = max(1, min(n // 4, int(round((smooth_window_us * 1e-6) * fs))))
     if win_len > 1:
-        kernel = np.ones(win_len, dtype=np.float64) / float(win_len)
-        env = sp_signal.lfilter(kernel, [1.0], pwr)
-        for k in range(min(win_len - 1, n)):
-            env[k] = np.mean(pwr[: k + 1])
+        # Zero-phase centered O(N) moving average (satisfies AGENTS.md Zero-Phase Mandate)
+        env = sp_ndimage.uniform_filter1d(pwr, size=win_len, mode="nearest")
+        env = np.maximum(env, 0.0)
     else:
         env = pwr
 
