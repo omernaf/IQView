@@ -1088,6 +1088,27 @@ class PluginStudioDialog(QDialog):
         self._set_source_clean()
         return True
 
+    @staticmethod
+    def _parse_bool(val: Any) -> bool:
+        if isinstance(val, bool):
+            return val
+        if isinstance(val, str):
+            return val.strip().lower() in ("1", "true", "yes", "on")
+        return bool(val)
+
+    @staticmethod
+    def _parse_num(val: Any, is_int: bool) -> Any:
+        if val is None or val == "":
+            return 0 if is_int else 0.0
+        try:
+            import math
+            f = float(val)
+            if not math.isfinite(f):
+                return 0 if is_int else 0.0
+            return int(round(f)) if is_int else f
+        except (ValueError, TypeError, OverflowError):
+            return 0 if is_int else 0.0
+
     def _create_param_editor_widget(self, key: str, spec: Any, val: Any) -> QWidget:
         if not isinstance(spec, dict):
             spec = {"type": type(spec).__name__, "default": spec, "label": key}
@@ -1095,33 +1116,55 @@ class PluginStudioDialog(QDialog):
         if val is None:
             val = spec.get("default")
         tooltip = spec.get("tooltip", "")
+        has_choices = ("choices" in spec) or ("options" in spec) or ptype in ("choice", "dropdown", "select", "enum")
 
-        if ptype == "int":
+        if has_choices:
+            w = QComboBox()
+            raw_choices = spec.get("choices") if "choices" in spec else spec.get("options", [])
+            typed_choices = []
+            for c in raw_choices:
+                if ptype == "int" and not isinstance(c, bool):
+                    tc = self._parse_num(c, is_int=True)
+                elif ptype == "float" and not isinstance(c, bool):
+                    tc = self._parse_num(c, is_int=False)
+                elif ptype == "bool":
+                    tc = self._parse_bool(c)
+                else:
+                    tc = c
+                typed_choices.append(tc)
+                w.addItem(str(c), userData=tc)
+            matched = False
+            if val is not None:
+                for idx, tc in enumerate(typed_choices):
+                    if tc == val and type(tc) is type(val):
+                        w.setCurrentIndex(idx)
+                        matched = True
+                        break
+                if not matched:
+                    for idx, tc in enumerate(typed_choices):
+                        if str(tc) == str(val):
+                            w.setCurrentIndex(idx)
+                            matched = True
+                            break
+            if not matched and typed_choices:
+                w.setCurrentIndex(0)
+        elif ptype == "int":
             w = ScientificNumberEdit(
-                value=int(val or 0),
+                value=self._parse_num(val, is_int=True),
                 is_int=True,
                 min_val=spec.get("min"),
                 max_val=spec.get("max"),
             )
         elif ptype == "float":
             w = ScientificNumberEdit(
-                value=float(val or 0.0),
+                value=self._parse_num(val, is_int=False),
                 is_int=False,
                 min_val=spec.get("min"),
                 max_val=spec.get("max"),
             )
         elif ptype == "bool":
             w = QCheckBox()
-            w.setChecked(bool(val))
-        elif ptype in ("choice", "dropdown", "select", "enum") or ("choices" in spec) or ("options" in spec):
-            w = QComboBox()
-            raw_choices = spec.get("choices") if "choices" in spec else spec.get("options", [])
-            choices = [str(c) for c in raw_choices]
-            w.addItems(choices)
-            if val is not None and str(val) in choices:
-                w.setCurrentText(str(val))
-            elif choices:
-                w.setCurrentIndex(0)
+            w.setChecked(self._parse_bool(val))
         elif ptype in ("file", "filepath", "path"):
             container = QWidget()
             h_lay = QHBoxLayout(container)
@@ -1159,7 +1202,8 @@ class PluginStudioDialog(QDialog):
         if isinstance(w, QCheckBox):
             return w.isChecked()
         if isinstance(w, QComboBox):
-            return w.currentText()
+            data = w.currentData()
+            return data if data is not None else w.currentText()
         if isinstance(w, QLineEdit):
             return w.text()
         return None
@@ -1172,8 +1216,13 @@ class PluginStudioDialog(QDialog):
         elif isinstance(w, ScientificNumberEdit):
             w.setValue(val)
         elif isinstance(w, QCheckBox):
-            w.setChecked(bool(val))
+            w.setChecked(self._parse_bool(val))
         elif isinstance(w, QComboBox):
+            for idx in range(w.count()):
+                d = w.itemData(idx)
+                if d is not None and d == val and type(d) is type(val):
+                    w.setCurrentIndex(idx)
+                    return
             w.setCurrentText(str(val))
         elif isinstance(w, QLineEdit):
             w.setText(str(val))
