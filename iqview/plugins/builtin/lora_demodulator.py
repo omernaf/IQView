@@ -590,17 +590,25 @@ def _demodulate_lora_iq(
     cfo_local_hz = float((k_cfo * (bw / N)) + cfo_frac)
     cfo_hz = float(f_shift_hz + cfo_local_hz)
 
+    # Fold fractional CFO derotation into the dechirp reference so NetID and payload
+    # symbols snap cleanly onto integer FFT bins instead of straddling two bins.
+    if abs(cfo_frac) > 1e-6:
+        t_sym = np.arange(N, dtype=np.float64) / bw
+        pre_ref_demod = (pre_ref * np.exp(-2j * np.pi * cfo_frac * t_sym)).astype(np.complex64)
+    else:
+        pre_ref_demod = pre_ref
+
     avg_preamble_power = float(np.mean(np.abs(pre_seg) ** 2))
 
     # 7. Extract the 2 NetID / Sync Word symbols immediately before SFD
     n1_seg = iq_proc[sfd_start - 2 * N : sfd_start - N]
     n2_seg = iq_proc[sfd_start - N : sfd_start]
     if direction == "up":
-        n1 = (int(np.argmax(np.abs(np.fft.fft(n1_seg * pre_ref)))) - k_cfo) % N
-        n2 = (int(np.argmax(np.abs(np.fft.fft(n2_seg * pre_ref)))) - k_cfo) % N
+        n1 = (int(np.argmax(np.abs(np.fft.fft(n1_seg * pre_ref_demod)))) - k_cfo) % N
+        n2 = (int(np.argmax(np.abs(np.fft.fft(n2_seg * pre_ref_demod)))) - k_cfo) % N
     else:
-        n1 = (k_cfo - int(np.argmax(np.abs(np.fft.fft(n1_seg * pre_ref))))) % N
-        n2 = (k_cfo - int(np.argmax(np.abs(np.fft.fft(n2_seg * pre_ref))))) % N
+        n1 = (k_cfo - int(np.argmax(np.abs(np.fft.fft(n1_seg * pre_ref_demod))))) % N
+        n2 = (k_cfo - int(np.argmax(np.abs(np.fft.fft(n2_seg * pre_ref_demod))))) % N
     netid = [int(n1), int(n2)]
 
     # 8. Payload Demodulation after SFD (SFD is 2.25 symbols long in standard LoRa)
@@ -616,7 +624,7 @@ def _demodulate_lora_iq(
             # End of Burst (EOB) reached via energy drop
             break
 
-        spec = np.abs(np.fft.fft(seg * pre_ref))
+        spec = np.abs(np.fft.fft(seg * pre_ref_demod))
         peak_b = int(np.argmax(spec))
         if direction == "up":
             sym_val = (peak_b - k_cfo) % N
