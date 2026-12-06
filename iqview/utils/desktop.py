@@ -455,14 +455,33 @@ def _unregister_file_associations(extensions=None):
         try:
             # 1. Unregister specified file extensions (if they pointed to our ProgID)
             for ext in extensions:
+                unassociated = False
                 try:
                     with winreg.OpenKey(root_key, fr"Software\Classes\{ext}", 0, winreg.KEY_ALL_ACCESS) as key:
                         val, _ = winreg.QueryValueEx(key, "")
                         if val == APP_PROG_ID:
                             winreg.DeleteValue(key, "")
-                            print(f"  [OK] Unassociated {ext} ({root_name})")
+                            unassociated = True
                 except OSError:
                     pass
+
+                # Also remove Software\Classes\{ext}\DefaultIcon if we owned the extension
+                # or if the DefaultIcon still points to an IQView icon path.
+                icon_subkey = fr"Software\Classes\{ext}\DefaultIcon"
+                remove_icon = unassociated
+                if not remove_icon:
+                    try:
+                        with winreg.OpenKey(root_key, icon_subkey, 0, winreg.KEY_READ) as ikey:
+                            ival, _ = winreg.QueryValueEx(ikey, "")
+                            if isinstance(ival, str) and "iqview" in ival.lower():
+                                remove_icon = True
+                    except OSError:
+                        pass
+                if remove_icon:
+                    _delete_reg_key(root_key, icon_subkey)
+
+                if unassociated or remove_icon:
+                    print(f"  [OK] Unassociated {ext} ({root_name})")
                     
             # 2. Delete the ProgID if it's a full unregister (no extensions specified)
             if extensions == _get_supported_extensions():
