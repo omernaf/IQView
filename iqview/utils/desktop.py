@@ -259,15 +259,15 @@ def _sync_script_and_path(exe_path: str):
                 if os.path.dirname(os.path.abspath(exe_path)).lower() != os.path.abspath(sys_scripts_dir).lower():
                     pw = os.path.join(python_dir, "pythonw.exe")
                     pythonw_target = pw if os.path.exists(pw) else sys.executable
-                    cmd_content = f'@echo off\r\n"{sys.executable}" -m iqview %*\r\n'
-                    gui_cmd_content = f'@echo off\r\nstart "" "{pythonw_target}" -m iqview %*\r\n'
+                    cmd_content = f'@echo off\n"{sys.executable}" -m iqview %*\n'
+                    gui_cmd_content = f'@echo off\nstart "" "{pythonw_target}" -m iqview %*\n'
                     
                     target_cmd = os.path.join(sys_scripts_dir, "iqview.cmd")
                     target_gui_cmd = os.path.join(sys_scripts_dir, "iqview-gui.cmd")
                     
-                    with open(target_cmd, "w", encoding="utf-8") as f:
+                    with open(target_cmd, "w", encoding="utf-8", newline="\r\n") as f:
                         f.write(cmd_content)
-                    with open(target_gui_cmd, "w", encoding="utf-8") as f:
+                    with open(target_gui_cmd, "w", encoding="utf-8", newline="\r\n") as f:
                         f.write(gui_cmd_content)
                     print(f"  [OK] Installed launcher scripts to {sys_scripts_dir} (available for all users)")
             except Exception as e:
@@ -617,11 +617,30 @@ def install_desktop_integration():
     print("Desktop integration installation complete.")
 
 
+def _remove_windows_launchers():
+    """Remove generated iqview.cmd / iqview-gui.cmd launcher wrappers from Python's Scripts directory."""
+    python_dir = os.path.dirname(sys.executable)
+    sys_scripts_dir = os.path.join(python_dir, "Scripts")
+    for fname in ("iqview.cmd", "iqview-gui.cmd"):
+        fpath = os.path.join(sys_scripts_dir, fname)
+        if not os.path.isfile(fpath):
+            continue
+        try:
+            with open(fpath, "r", encoding="utf-8", errors="ignore") as f:
+                content = f.read()
+            if "-m iqview" in content:
+                os.remove(fpath)
+                print(f"  [OK] Removed launcher script at {fpath}")
+        except Exception as e:
+            print(f"  [!] Note: Could not remove launcher script at {fpath}: {e}")
+
+
 def uninstall_desktop_integration():
     """Entry point to uninstall the desktop integration."""
     print(f"Uninstalling {APP_NAME} desktop integration...")
     if os.name == "nt":
         _remove_shortcut()
+        _remove_windows_launchers()
         _unregister_file_associations()
     elif sys.platform.startswith("linux"):
         _uninstall_linux_desktop()
