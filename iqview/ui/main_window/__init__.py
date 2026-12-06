@@ -317,20 +317,17 @@ class SpectrogramWindow(QMainWindow, UIComponentsMixin, MarkerManagerMixin, Over
             return
 
         if event.key() == Qt.Key.Key_Delete:
-            sel_id = getattr(self, 'selected_overlay_id', None)
-            if sel_id and hasattr(self, 'remove_overlay'):
-                self.remove_overlay(sel_id)
-                event.accept()
-                return
+            if getattr(self, 'interaction_mode', None) in ('OVERLAY', 'PLUGINS'):
+                sel_id = getattr(self, 'selected_overlay_id', None)
+                if sel_id and hasattr(self, 'remove_overlay'):
+                    self.remove_overlay(sel_id)
+                    event.accept()
+                    return
 
         from ..widgets import key_event_to_name
         key_name = key_event_to_name(event)
         if not key_name:
             super().keyPressEvent(event)
-            return
-
-        if event.modifiers() == Qt.KeyboardModifier.ControlModifier and event.key() == Qt.Key.Key_Z:
-            self.undo_zoom()
             return
 
         if key_name == self._get_kb('keybinds/zoom_mode', 'Ctrl'):
@@ -488,6 +485,19 @@ class SpectrogramWindow(QMainWindow, UIComponentsMixin, MarkerManagerMixin, Over
             if urls and urls[0].isLocalFile():
                 file_path = urls[0].toLocalFile()
                 if os.path.isfile(file_path):
+                    low = file_path.lower()
+                    if low.endswith('.py'):
+                        if hasattr(self, '_load_plugin_from_path'):
+                            name = self._load_plugin_from_path(file_path)
+                            if name and hasattr(self, 'statusBar'):
+                                self.statusBar().showMessage(f"Loaded plugin: {name}", 4000)
+                        event.acceptProposedAction()
+                        return
+                    if low.endswith('.overlays') or low.endswith('.overlays.json'):
+                        if hasattr(self, 'import_overlays'):
+                            self.import_overlays(file_path)
+                        event.acceptProposedAction()
+                        return
                     self.load_new_file(file_path)
                     event.acceptProposedAction()
                     return

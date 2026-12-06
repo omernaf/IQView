@@ -741,12 +741,13 @@ class OverlayManagerMixin:
                 )
         return promoted
 
-    def import_overlays(self) -> None:
+    def import_overlays(self, path: Optional[str] = None) -> None:
         from PyQt6.QtWidgets import QFileDialog, QMessageBox
         
-        path, _ = QFileDialog.getOpenFileName(
-            self, "Import Overlays", "", "JSON Files (*.json)"
-        )
+        if not isinstance(path, str) or not path:
+            path, _ = QFileDialog.getOpenFileName(
+                self, "Import Overlays", "", "Overlay Files (*.json *.overlays);;All Files (*)"
+            )
         if not path:
             return
 
