@@ -288,21 +288,23 @@ def compute_region_statistics(
     int_unit_str = "dB" if (is_db or is_psd) else unit_str
     diff_unit_str = "dB" if (is_db or is_psd) else unit_str
 
+    def _logsumexp_db(db_vals: np.ndarray, scale: float = 10.0) -> Tuple[float, float]:
+        """Compute exact (mean_db, sum_db) in linear domain via log-sum-exp without epsilon bias."""
+        arr = np.asarray(db_vals, dtype=np.float64)
+        m = float(np.max(arr))
+        shifted = np.power(10.0, (arr - m) / scale)
+        mean_db = m + scale * float(np.log10(max(float(np.mean(shifted)), 1e-300)))
+        sum_db = m + scale * float(np.log10(max(float(np.sum(shifted)), 1e-300)))
+        return mean_db, sum_db
+
     total_power: Optional[float] = None
     if is_freq_domain:
         if is_psd:
-            lin_pow_slice = 10.0 ** (slice_data / 10.0)
-            df = float(x_axis[1] - x_axis[0]) if len(x_axis) > 1 else 1.0
-            total_p_lin = float(np.sum(lin_pow_slice)) * df
-            p_mean_lin = float(np.mean(lin_pow_slice))
-            p_mean = float(10.0 * np.log10(p_mean_lin + 1e-20))
-            total_power = float(10.0 * np.log10(total_p_lin + 1e-20))
+            df = abs(float(x_axis[1] - x_axis[0])) if len(x_axis) > 1 else 1.0
+            p_mean, sum_db = _logsumexp_db(slice_data, scale=10.0)
+            total_power = sum_db + 10.0 * float(np.log10(max(df, 1e-30)))
         elif is_db:
-            lin_pow_slice = 10.0 ** (slice_data / 10.0)
-            p_mean_lin = float(np.mean(lin_pow_slice))
-            total_p_lin = float(np.sum(lin_pow_slice))
-            p_mean = float(10.0 * np.log10(p_mean_lin + 1e-18))
-            total_power = float(10.0 * np.log10(total_p_lin + 1e-15))
+            p_mean, total_power = _logsumexp_db(slice_data, scale=10.0)
         else:
             p_mean = float(np.mean(slice_data))
             if "magnitude^2" in y_lower:
@@ -315,9 +317,7 @@ def compute_region_statistics(
     else:
         if "[dB]" in y_label_text:
             factor = 10.0 if "magnitude^2" in y_lower else 20.0
-            lin_data = 10.0 ** (slice_data / factor)
-            lin_mean = float(np.mean(lin_data))
-            p_mean = float(factor * np.log10(lin_mean + 1e-15))
+            p_mean, _ = _logsumexp_db(slice_data, scale=factor)
         else:
             p_mean = float(np.mean(slice_data))
 
