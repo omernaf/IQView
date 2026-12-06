@@ -30,6 +30,7 @@
 - **Descending FFT Size Dropdown Ordering**: Reversed the FFT Size dropdown lists in both the main sidebar (`SidePanel`) and Settings dialog (`SettingsDialog`) to order from largest to smallest (`65536` down to `32`), so scrolling up over the dropdown increases FFT size and scrolling down decreases it.
 
 ### Fixed
+- **Offline Kit Dependency & Python Target Alignment (`prepare_offline.py`)**: Aligned `DEPENDENCIES` to `pyqtgraph>=0.14.0` (matching `pyproject.toml`) and removed the unsupported Python 3.9 target from `PYTHON_TARGETS`.
 - **Package Python Version Requirement Alignment (`pyproject.toml`)**: Updated `requires-python` to `>=3.10` and removed the Python 3.9 classifier to match `pyqtgraph>=0.14.0` (`Requires-Python: >=3.10`).
 - **Unique Word Sync Odd-Nibble Hex Parsing (`iqview/plugins/builtin/uw_sync.py`)**: Unpacked hex sync words per 4-bit nibble in `_hex_to_bits()` instead of left-padding odd-length hex strings with a leading `'0'`, so 12-bit/odd-nibble sync words like `0x7E5` match their exact bit length rather than `0x07E5`.
 - **Snap to Burst `cfo_hz` Reference Fix (`iqview/plugins/builtin/snap_to_burst.py`)**: Computed `metadata["cfo_hz"]` relative to the snapped overlay center `new_fc` (`(orig_fc + rel_cfo_hz) - new_fc`) instead of the discarded pre-snap `orig_fc`.

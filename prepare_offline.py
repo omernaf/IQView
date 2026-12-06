@@ -5,7 +5,7 @@ Run this script on your development machine (with internet access) to pre-downlo
 all IQView dependency wheels for every supported Python version.
 
 Each Python version gets its own sub-folder under `offline_dist/`, e.g.:
-    offline_dist/py39/
+    offline_dist/py310/
     offline_dist/py311/
     ...
 
@@ -35,7 +35,7 @@ from pathlib import Path
 DEPENDENCIES = [
     "numpy",
     "PyQt6",
-    "pyqtgraph >= 0.13.0",
+    "pyqtgraph>=0.14.0",
     "PyOpenGL",
     "scipy",
     "soundfile",
@@ -45,7 +45,6 @@ DEPENDENCIES = [
 # python_tag  → used for --python-version (e.g. "3.11")
 # folder_name → sub-folder inside offline_dist/
 PYTHON_TARGETS = [
-    {"python_version": "3.9",  "folder": "py39"},
     {"python_version": "3.10", "folder": "py310"},
     {"python_version": "3.11", "folder": "py311"},
     {"python_version": "3.12", "folder": "py312"},
