@@ -5,6 +5,27 @@ from PyQt6.QtCore import QThread, pyqtSignal
 from scipy import signal
 from .dsp import preprocess_chunk, postprocess_fft, apply_filter, design_filter, compute_psd_norm_db
 
+def _compute_zero_phase_freq_mask(filter_mode, sample_rate, fft_size, f_min, f_max, **kwargs):
+    """Precompute frequency-domain BPF/BSF magnitude mask matching zero-phase filtfilt (|H|^2)."""
+    if filter_mode not in ('bpf', 'bsf') or f_min is None or f_max is None:
+        return None
+    filter_data, f_center, is_fir = design_filter(sample_rate, f_min, f_max, **kwargs)
+    if filter_data is None:
+        return None
+    bin_freqs = np.fft.fftshift(np.fft.fftfreq(fft_size, 1.0 / sample_rate))
+    f_eval = bin_freqs - f_center
+    if is_fir:
+        _, h = signal.freqz(filter_data, [1.0], f_eval, fs=sample_rate)
+    else:
+        _, h = signal.sosfreqz(filter_data, f_eval, fs=sample_rate)
+    # Forward-backward (sosfiltfilt/filtfilt) applies H(f) * H*(f) = |H(f)|^2.
+    # Compute in float64 first to preserve dynamic range near 1.0 in BSF stopbands.
+    h_sq = (h.real.astype(np.float64) ** 2) + (h.imag.astype(np.float64) ** 2)
+    if filter_mode == 'bsf':
+        return np.abs(1.0 - h_sq).astype(np.float32)
+    return h_sq.astype(np.float32)
+
+
 class FileReaderThread(QThread):
     """
     Worker thread that reads the entire IQ data source, processes it via DSP module,
@@ -35,26 +56,10 @@ class FileReaderThread(QThread):
         
         self.filter_bessel_norm = kwargs.get('filter_bessel_norm', 'phase')
         
-        # Precompute frequency-domain BPF/BSF response mask
-        self.freq_mask = None
-        if filter_mode in ['bpf', 'bsf'] and f_min is not None and f_max is not None:
-            filter_data, f_center, is_fir = design_filter(sample_rate, f_min, f_max, **kwargs)
-            if filter_data is not None:
-                bin_freqs = np.fft.fftshift(np.fft.fftfreq(fft_size, 1.0 / sample_rate))
-                f_eval = bin_freqs - f_center
-                
-                if is_fir:
-                    # filter_data contains taps
-                    _, h = signal.freqz(filter_data, [1.0], f_eval, fs=sample_rate)
-                else:
-                    # filter_data contains SOS
-                    _, h = signal.sosfreqz(filter_data, f_eval, fs=sample_rate)
-                    
-                h_abs = np.abs(h).astype(np.float32)
-                if filter_mode == 'bsf':
-                    self.freq_mask = 1.0 - h_abs
-                else:
-                    self.freq_mask = h_abs
+        # Precompute frequency-domain BPF/BSF response mask matching zero-phase filtfilt (|H|^2)
+        self.freq_mask = _compute_zero_phase_freq_mask(
+            filter_mode, sample_rate, fft_size, f_min, f_max, **kwargs
+        )
         
         # Select Window Function
         if window_type == "Hanning":
@@ -403,29 +408,10 @@ class ViewportAwareReader(QThread):
         max_file_rows = avail_file // self.step_size + 1
         self.num_rows = min(desired_rows, max_file_rows, target_rows)
 
-        # Precompute frequency-domain BPF response
-        self.freq_mask = None
-        if filter_mode in ['bpf', 'bsf'] and f_min is not None and f_max is not None:
-            filter_data, f_center, is_fir = design_filter(sample_rate, f_min, f_max, **kwargs)
-            if filter_data is not None:
-                # Get bins relative to fc (baseband)
-                bin_freqs = np.fft.fftshift(np.fft.fftfreq(fft_size, 1.0 / sample_rate))
-                # Evaluate at (bin_freq - f_center) because the filter is designed as a low-pass 
-                # on a signals that was shifted by -f_center in the time domain.
-                f_eval = bin_freqs - f_center
-                
-                if is_fir:
-                    # filter_data contains taps
-                    _, h = signal.freqz(filter_data, [1.0], f_eval, fs=sample_rate)
-                else:
-                    # filter_data contains SOS
-                    _, h = signal.sosfreqz(filter_data, f_eval, fs=sample_rate)
-                    
-                h_abs = np.abs(h).astype(np.float32)
-                if filter_mode == 'bsf':
-                    self.freq_mask = 1.0 - h_abs
-                else:
-                    self.freq_mask = h_abs
+        # Precompute frequency-domain BPF/BSF response mask matching zero-phase filtfilt (|H|^2)
+        self.freq_mask = _compute_zero_phase_freq_mask(
+            filter_mode, sample_rate, fft_size, f_min, f_max, **kwargs
+        )
 
         # No guard region needed — we no longer filter in time-domain
         self.s_read_start = self.s_start
@@ -637,19 +623,10 @@ class MultiRowProcessor(QThread):
             self.step_size = req_step
             self.num_cols  = max(1, natural_cols)
 
-        # Precompute frequency-domain BPF/BSF mask
-        self.freq_mask = None
-        if filter_mode in ['bpf', 'bsf'] and f_min is not None and f_max is not None:
-            filter_data, f_center, is_fir = design_filter(sample_rate, f_min, f_max, **kwargs)
-            if filter_data is not None:
-                bin_freqs = np.fft.fftshift(np.fft.fftfreq(fft_size, 1.0 / sample_rate))
-                f_eval    = bin_freqs - f_center
-                if is_fir:
-                    _, h = signal.freqz(filter_data, [1.0], f_eval, fs=sample_rate)
-                else:
-                    _, h = signal.sosfreqz(filter_data, f_eval, fs=sample_rate)
-                h_abs = np.abs(h).astype(np.float32)
-                self.freq_mask = (1.0 - h_abs) if filter_mode == 'bsf' else h_abs
+        # Precompute frequency-domain BPF/BSF mask matching zero-phase filtfilt (|H|^2)
+        self.freq_mask = _compute_zero_phase_freq_mask(
+            filter_mode, sample_rate, fft_size, f_min, f_max, **kwargs
+        )
 
     # ------------------------------------------------------------------
     def run(self):
