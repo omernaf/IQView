@@ -315,6 +315,26 @@ class ExportDialog(QtWidgets.QDialog):
             return "<stdin>"
         return str(src)
 
+    @staticmethod
+    def _format_data_type(s) -> str:
+        """Return a clean human-friendly dtype name (never raw `<class 'numpy...'>`)."""
+        type_str = getattr(s, 'current_type_str', None)
+        if type_str:
+            return str(type_str)
+        dt = getattr(s, 'data_type', None)
+        if dt is None:
+            return "unknown"
+        try:
+            name = np.dtype(dt).name
+        except Exception:
+            name = getattr(dt, '__name__', str(dt))
+        if getattr(s, 'is_complex', False):
+            if name == 'float32':
+                return 'complex64'
+            if name == 'float64':
+                return 'complex128'
+        return name
+
     def setup_metadata_tab(self):
         tab = QtWidgets.QWidget()
         layout = QtWidgets.QVBoxLayout(tab)
@@ -365,7 +385,7 @@ class ExportDialog(QtWidgets.QDialog):
                 f"FFT Size: {s.fft_size}",
                 f"Overlap: {'MAX' if getattr(s, 'overlap_percent', 0) >= 100.0 else f'{s.overlap_percent}%'}",
                 f"Duration: {s.time_duration:.3f} s",
-                f"Data Type: {s.data_type}"
+                f"Data Type: {self._format_data_type(s)}"
             ]
         info.setText("\n".join(md))
         layout.addWidget(QtWidgets.QLabel("Signal Metadata Overview:"))
@@ -894,7 +914,7 @@ class ExportDialog(QtWidgets.QDialog):
                 "fft_size": s.fft_size,
                 "overlap_percent": s.overlap_percent,
                 "duration_s": s.time_duration,
-                "data_type": str(s.data_type)
+                "data_type": self._format_data_type(s)
             }
             if len(s.markers_time) >= 1: meta["time_marker_1_s"] = s.markers_time[0].value()
             if len(s.markers_time) >= 2: meta["time_marker_2_s"] = s.markers_time[1].value()

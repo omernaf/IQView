@@ -30,6 +30,7 @@
 - **Descending FFT Size Dropdown Ordering**: Reversed the FFT Size dropdown lists in both the main sidebar (`SidePanel`) and Settings dialog (`SettingsDialog`) to order from largest to smallest (`65536` down to `32`), so scrolling up over the dropdown increases FFT size and scrolling down decreases it.
 
 ### Fixed
+- **`ExportDialog` Metadata Human-Friendly Data Type (`iqview/ui/export_dialog.py`)**: Replaced raw `str(s.data_type)` (`<class 'numpy.float32'>`) with `_format_data_type()` using `current_type_str` / `np.dtype().name` in both the Metadata preview box and exported JSON metadata.
 - **`PluginStudioDialog` Chain Builder Unescaped `&` (`iqview/ui/plugin_studio.py`)**: Escaped `&` as `&&` in `Chain Pipeline Metadata && Editing` so Qt no longer drops the ampersand and draws an underlined space.
 - **1D `STATS` Percentile Color Legend & Column Grouping (`iqview/ui/base_1d/region_stats_widget.py`)**: Added matching red/green dotted line-preview swatches next to the `90th %` and `10th %` toggles and added trailing column stretch so stat columns stay grouped cleanly on wide screens.
 - **Unified 1D Region Statistics Number Formatting (`iqview/ui/base_1d/region_stats_widget.py`, `iqview/ui/time_domain/view.py`, `iqview/ui/frequency_domain/view.py`, `iqview/ui/plugin_plot_view.py`)**: Added shared `format_stat_value()` (`:.2f` for dB/PSD, `:.3f` / `:.3e` for linear values — removing awkward space-split 4th decimal digits) and passed clean ungrouped integer indices/frequencies so Time, Frequency, and Plugin STATS use consistent 3-digit space grouping.
