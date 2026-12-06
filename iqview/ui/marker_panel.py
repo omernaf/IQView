@@ -239,12 +239,14 @@ class MarkerPanel(QFrame):
         self.grid.addWidget(self.row2_label, 2, 0, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         self.grid.addWidget(self.row3_label, 3, 0, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
 
-        # Edit Widgets
+        # Edit Widgets — adaptive width so 100 MHz / GHz space-grouped values
+        # (e.g. "2 451 876 543.000 000") never truncate mid-digit while keeping
+        # compact minimum width on narrower windows.
         self.widgets = []
         for i in range(2):
-            sam_edit = FormattedLineEdit(); sam_edit.setFixedWidth(114); sam_edit.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            sec_edit = FormattedLineEdit(); sec_edit.setFixedWidth(114); sec_edit.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            inv_edit = FormattedLineEdit(); inv_edit.setFixedWidth(114); inv_edit.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            sam_edit = FormattedLineEdit(); sam_edit.setMinimumWidth(134); sam_edit.setMaximumWidth(168); sam_edit.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            sec_edit = FormattedLineEdit(); sec_edit.setMinimumWidth(134); sec_edit.setMaximumWidth(168); sec_edit.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            inv_edit = FormattedLineEdit(); inv_edit.setMinimumWidth(134); inv_edit.setMaximumWidth(168); inv_edit.setAlignment(Qt.AlignmentFlag.AlignCenter)
             
             sam_edit.setObjectName(f"m{i}_sam")
             sec_edit.setObjectName(f"m{i}_sec")
@@ -260,19 +262,23 @@ class MarkerPanel(QFrame):
             self.widgets.append({'sam': sam_edit, 'sec': sec_edit, 'inv': inv_edit})
 
         # Delta/Center Edits
-        self.delta_sam = FormattedLineEdit(); self.delta_sam.setFixedWidth(114); self.delta_sam.setObjectName("delta_sam"); self.delta_sam.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.delta_sec = FormattedLineEdit(); self.delta_sec.setFixedWidth(114); self.delta_sec.setObjectName("delta_sec"); self.delta_sec.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.delta_inv = FormattedLineEdit(); self.delta_inv.setFixedWidth(114); self.delta_inv.setObjectName("delta_inv"); self.delta_inv.setAlignment(Qt.AlignmentFlag.AlignCenter); self.delta_inv.setReadOnly(True)
+        self.delta_sam = FormattedLineEdit(); self.delta_sam.setMinimumWidth(134); self.delta_sam.setMaximumWidth(168); self.delta_sam.setObjectName("delta_sam"); self.delta_sam.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.delta_sec = FormattedLineEdit(); self.delta_sec.setMinimumWidth(134); self.delta_sec.setMaximumWidth(168); self.delta_sec.setObjectName("delta_sec"); self.delta_sec.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.delta_inv = FormattedLineEdit(); self.delta_inv.setMinimumWidth(134); self.delta_inv.setMaximumWidth(168); self.delta_inv.setObjectName("delta_inv"); self.delta_inv.setAlignment(Qt.AlignmentFlag.AlignCenter); self.delta_inv.setReadOnly(True)
         
-        self.center_sam = FormattedLineEdit(); self.center_sam.setFixedWidth(114); self.center_sam.setObjectName("center_sam"); self.center_sam.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.center_sec = FormattedLineEdit(); self.center_sec.setFixedWidth(114); self.center_sec.setObjectName("center_sec"); self.center_sec.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.center_inv = FormattedLineEdit(); self.center_inv.setFixedWidth(114); self.center_inv.setObjectName("center_inv"); self.center_inv.setAlignment(Qt.AlignmentFlag.AlignCenter); self.center_inv.setReadOnly(True)
+        self.center_sam = FormattedLineEdit(); self.center_sam.setMinimumWidth(134); self.center_sam.setMaximumWidth(168); self.center_sam.setObjectName("center_sam"); self.center_sam.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.center_sec = FormattedLineEdit(); self.center_sec.setMinimumWidth(134); self.center_sec.setMaximumWidth(168); self.center_sec.setObjectName("center_sec"); self.center_sec.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.center_inv = FormattedLineEdit(); self.center_inv.setMinimumWidth(134); self.center_inv.setMaximumWidth(168); self.center_inv.setObjectName("center_inv"); self.center_inv.setAlignment(Qt.AlignmentFlag.AlignCenter); self.center_inv.setReadOnly(True)
         
         for w in [self.delta_sam, self.delta_sec, self.center_sam, self.center_sec]:
             w.returnPressed.connect(self.parent_window.marker_edit_finished)
             
         self.grid.addWidget(self.delta_sam, 1, 3); self.grid.addWidget(self.delta_sec, 2, 3); self.grid.addWidget(self.delta_inv, 3, 3)
         self.grid.addWidget(self.center_sam, 1, 4); self.grid.addWidget(self.center_sec, 2, 4); self.grid.addWidget(self.center_inv, 3, 4)
+
+        for col in (1, 2, 3, 4):
+            self.grid.setColumnStretch(col, 4)
+        self.grid.setColumnStretch(6, 1)
 
         # Connect locks to parent
         self.btn_lock_m1.toggled.connect(self.on_lock_m1_toggled)

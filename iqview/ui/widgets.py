@@ -130,7 +130,8 @@ class FormattedLineEdit(QtWidgets.QLineEdit):
     A QLineEdit that displays 3-digit grouped numbers (e.g. 1 000 000)
     but allows editing and copying the raw number.
     """
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, max_chars=22, **kwargs):
+        self._max_chars = max_chars
         super().__init__(*args, **kwargs)
         self._raw_text = super().text()
         self.editingFinished.connect(self._handle_editing_finished)
@@ -158,7 +159,7 @@ class FormattedLineEdit(QtWidgets.QLineEdit):
     def _format_text(self, text):
         if not text: return ""
         try:
-            MAX_CHARS = 16 
+            MAX_CHARS = getattr(self, "_max_chars", 22)
             
             # Preserve sign
             is_negative = text.startswith('-')
