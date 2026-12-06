@@ -418,12 +418,12 @@ class SidePanel(QFrame):
         # --- DIAGNOSTICS ---
         self._add_section_header(lyt, "Diagnostics")
 
-        lyt.addWidget(QLabel("Time Resolution (dt) [s]"))
+        lyt.addWidget(QLabel("Time Resolution (dt)"))
         self.dt_display = QLineEdit()
         self.dt_display.setReadOnly(True)
         lyt.addWidget(self.dt_display)
 
-        lyt.addWidget(QLabel("RBW (Hz)"))
+        lyt.addWidget(QLabel("Resolution Bandwidth (RBW)"))
         self.rbw_display = QLineEdit()
         self.rbw_display.setReadOnly(True)
         lyt.addWidget(self.rbw_display)
