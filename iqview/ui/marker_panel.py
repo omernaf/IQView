@@ -419,9 +419,10 @@ class MarkerPanel(QFrame):
         )
         self.btn_quick_run.clicked.connect(self._on_quick_run_clicked)
 
-        self.btn_quick_config = QPushButton("⚙")
+        self.btn_quick_config = QPushButton("")
         self.btn_quick_config.setFixedSize(26, 24)
-        self.btn_quick_config.setStyleSheet("QPushButton { padding: 0px; font-size: 13px; font-weight: bold; }")
+        self.btn_quick_config.setIconSize(QSize(14, 14))
+        self.btn_quick_config.setStyleSheet("QPushButton { padding: 0px; }")
         self.btn_quick_config.setToolTip("Configure selected plugin parameters")
         self.btn_quick_config.clicked.connect(self._on_quick_config_clicked)
         
@@ -1360,6 +1361,9 @@ class MarkerPanel(QFrame):
 
         if hasattr(self, 'btn_plugins'):
             self.btn_plugins.setIcon(self._get_icon("plugins"))
+        if hasattr(self, 'btn_quick_config'):
+            from .widgets import make_monochrome_svg_icon
+            self.btn_quick_config.setIcon(make_monochrome_svg_icon("gear", p.text_main, 14))
 
         # Re-theme active plugin overlay pills and overlay index contrast on live theme switch
         overlays = getattr(self.parent_window, 'overlays', None)
@@ -1692,17 +1696,26 @@ class MarkerPanel(QFrame):
             lbl.setStyleSheet("border: none; font-size: 11px;")
             pl.addWidget(lbl)
 
-            btn_vis = QPushButton("👁" if is_vis else "🚫")
+            from .widgets import make_monochrome_svg_icon
+            btn_vis = QPushButton("")
             btn_vis.setFixedSize(22, 22)
+            btn_vis.setIconSize(QSize(14, 14))
+            btn_vis.setIcon(make_monochrome_svg_icon(
+                "eye" if is_vis else "eye_off",
+                p.text_main if is_vis else p.text_dim,
+                14,
+            ))
             btn_vis.setToolTip(f"Show/Hide overlays from '{pname}'")
-            btn_vis.setStyleSheet("QPushButton { padding: 0px; font-size: 11px; }")
+            btn_vis.setStyleSheet("QPushButton { padding: 0px; }")
             btn_vis.clicked.connect(lambda _, s=src: self.parent_window.toggle_source_overlays_visible(s))
             pl.addWidget(btn_vis)
 
-            btn_clr = QPushButton("🧹")
+            btn_clr = QPushButton("")
             btn_clr.setFixedSize(22, 22)
+            btn_clr.setIconSize(QSize(14, 14))
+            btn_clr.setIcon(make_monochrome_svg_icon("trash", p.text_main, 14))
             btn_clr.setToolTip(f"Clear overlays created by '{pname}'")
-            btn_clr.setStyleSheet("QPushButton { padding: 0px; font-size: 11px; }")
+            btn_clr.setStyleSheet("QPushButton { padding: 0px; }")
             btn_clr.clicked.connect(lambda _, s=src: self.parent_window.clear_overlays(source=s))
             pl.addWidget(btn_clr)
 

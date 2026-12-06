@@ -271,7 +271,7 @@ class OverlayInspectorDialog(QDialog):
 
         if o.iq is not None and hasattr(o.iq, "__len__") and len(o.iq) > 0:
             iq_fs_str = f" @ {o.fs / 1e3:.1f} kHz" if o.fs else ""
-            iq_badge = QLabel(f"⚡ Cached IQ: {len(o.iq):,} samples{iq_fs_str}")
+            iq_badge = QLabel(f"● Cached IQ: {len(o.iq):,} samples{iq_fs_str}")
             iq_badge.setToolTip(
                 "This overlay has its narrowband baseband IQ cached in memory.\n"
                 "Downstream plugins (like FSK Demodulator) can re-run on it instantaneously."

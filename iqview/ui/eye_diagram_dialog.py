@@ -237,7 +237,7 @@ class EyeDiagramView(QWidget):
 
         configure_splitter(self._main_splitter, sizes=[440, 95, 175], stretch_factors=[4, 1, 0])
         root.addWidget(self._main_splitter, stretch=1)
-        ensure_button_fits(self._btn_cycle_mode, alt_texts=("⇄ Baud Rate", "⇄ SPS"))
+        ensure_button_fits(self._btn_cycle_mode, alt_texts=("Baud Rate", "SPS"), extra_horizontal_px=28)
 
         # ── Initial render ──────────────────────────────────────────────────
         self.refresh_theme()
@@ -403,8 +403,10 @@ class EyeDiagramView(QWidget):
         self._spin_nsps.setValue(nsps_init)
         self._spin_nsps.setFixedWidth(110)
 
-        # Cycle-mode toggle button (SPS ⇄ Baud Rate)
-        self._btn_cycle_mode = QPushButton("⇄ Baud Rate")
+        # Cycle-mode toggle button (SPS / Baud Rate)
+        from PyQt6.QtCore import QSize
+        self._btn_cycle_mode = QPushButton("Baud Rate")
+        self._btn_cycle_mode.setIconSize(QSize(14, 14))
         self._btn_cycle_mode.setCheckable(True)
         self._btn_cycle_mode.setChecked(False)
         self._btn_cycle_mode.setFocusPolicy(Qt.FocusPolicy.NoFocus)
@@ -569,7 +571,7 @@ class EyeDiagramView(QWidget):
         try:
             if self._cycle_mode == 'baud':
                 # Update toggle button appearance
-                self._btn_cycle_mode.setText("⇄ SPS")
+                self._btn_cycle_mode.setText("SPS")
                 self._btn_cycle_mode.setChecked(True)
 
                 # Reconfigure slider label
@@ -605,7 +607,7 @@ class EyeDiagramView(QWidget):
                 self._lbl_sps.setVisible(True)
 
             else:  # 'sps'
-                self._btn_cycle_mode.setText("⇄ Baud Rate")
+                self._btn_cycle_mode.setText("Baud Rate")
                 self._btn_cycle_mode.setChecked(False)
 
                 self._main_slider_label.setText("Nsps:")
@@ -853,5 +855,9 @@ class EyeDiagramView(QWidget):
             f"border-bottom: 1px solid {p.border}; }}"
         )
         self.setStyleSheet(toolbar_style)
+
+        if hasattr(self, '_btn_cycle_mode'):
+            from .widgets import make_monochrome_svg_icon
+            self._btn_cycle_mode.setIcon(make_monochrome_svg_icon("swap", p.text_main, 14))
 
         # Group box label colours handled by global stylesheet
