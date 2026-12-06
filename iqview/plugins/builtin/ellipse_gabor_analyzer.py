@@ -358,19 +358,6 @@ def _analyze_elliptical_region(
         ss_tot = max(float(np.sum((shell_lin - np.mean(shell_lin)) ** 2)), 1e-12)
         gauss_r2 = float(np.clip(1.0 - ss_res / ss_tot, 0.0, 1.0))
 
-    # Re-center & decimate radially-apodized baseband IQ to fitted bandwidth `2 * rf_fit`
-    bw_fit = 2.0 * rf_fit
-    c0 = max(0, int(round((mu_t - rt_fit - seg_t0) * fs)))
-    c1 = min(n_seg, max(c0 + 4, int(round((mu_t + rt_fit - seg_t0) * fs))))
-    iq_crop = z_clean[c0:c1] * np.exp(-2j * np.pi * mu_f_rel * (np.arange(c1 - c0) / fs))
-    out_fs = fs
-    if 0.0 < bw_fit < fs * 0.95 and len(iq_crop) >= 16:
-        target_len = max(8, int(round(len(iq_crop) * (bw_fit / fs))))
-        iq_out = np.asarray(sp_signal.resample(iq_crop, target_len), dtype=np.complex64)
-        out_fs = float(len(iq_out)) / max(len(iq_crop) / fs, 1e-12)
-    else:
-        iq_out = np.asarray(iq_crop, dtype=np.complex64)
-
     return {
         "mu_t": mu_t,
         "mu_f": mu_f_world,
@@ -386,9 +373,59 @@ def _analyze_elliptical_region(
         "rho_centers": rho_centers,
         "shell_norm_db": shell_norm_db,
         "ideal_gauss_db": ideal_gauss_db,
-        "iq_bb": iq_out,
-        "fs_bb": out_fs,
+        "z_clean": z_clean,
+        "seg_t0": seg_t0,
+        "f_ref_world": f_center_init,
     }
+
+
+def _build_geometry_matched_iq(
+    z_clean: np.ndarray,
+    seg_t0: float,
+    fs: float,
+    f_ref_world: float,
+    target_ct: float,
+    target_cf: float,
+    target_rt: float,
+    target_rf: float,
+) -> Tuple[Optional[np.ndarray], Optional[float]]:
+    """Crop, mix, and decimate `z_clean` to match the final overlay's exact geometry."""
+    n_seg = len(z_clean)
+    if n_seg < 4 or fs <= 0.0 or target_rt <= 0.0 or target_rf <= 0.0:
+        return None, None
+
+    seg_t1 = seg_t0 + n_seg / fs
+    req_t0 = target_ct - target_rt
+    req_t1 = target_ct + target_rt
+    tol_s = 1.5 / fs
+    # Never cache truncated IQ if the final overlay extends outside the analyzed segment
+    if req_t0 < seg_t0 - tol_s or req_t1 > seg_t1 + tol_s:
+        return None, None
+
+    c0 = max(0, int(round((req_t0 - seg_t0) * fs)))
+    c1 = min(n_seg, max(c0 + 4, int(round((req_t1 - seg_t0) * fs))))
+    if c1 - c0 < 4:
+        return None, None
+
+    f_shift_rel = float(target_cf - f_ref_world)
+    if abs(f_shift_rel) > 1e-6:
+        t_rel = np.arange(c1 - c0, dtype=np.float64) / fs
+        iq_crop = z_clean[c0:c1] * np.exp(-2j * np.pi * f_shift_rel * t_rel)
+    else:
+        iq_crop = z_clean[c0:c1]
+
+    bw_target = 2.0 * float(target_rf)
+    out_fs = float(fs)
+    if 0.0 < bw_target < fs * 0.95 and len(iq_crop) >= 16:
+        target_len = min(len(iq_crop), max(8, int(round(len(iq_crop) * (bw_target / fs)))))
+        if target_len < len(iq_crop):
+            iq_out = np.asarray(sp_signal.resample(iq_crop, target_len), dtype=np.complex64)
+            out_fs = float(len(iq_out)) / max(len(iq_crop) / fs, 1e-12)
+        else:
+            iq_out = np.asarray(iq_crop, dtype=np.complex64)
+    else:
+        iq_out = np.asarray(iq_crop, dtype=np.complex64)
+    return iq_out, out_fs
 
 
 def _format_ellipse_annotation(
@@ -494,18 +531,39 @@ def _analyze_existing_ellipses(
             "display_str": tag,
             "hover_str": hover_md,
             "metadata": merged_meta,
-            "iq": m["iq_bb"],
-            "fs": m["fs_bb"],
         }
+        final_ct, final_cf, final_rt, final_rf = ct, cf, rt, rf
         if snap_ellipses:
             # Clamp snapped radii within sensible bounds of the user-drawn box
-            new_rt = float(np.clip(m["rt_fit"], max(2.0 / fs, 0.05 * rt), 1.35 * rt))
-            new_rf = float(np.clip(m["rf_fit"], max(fs / 65536.0, 0.05 * rf), 1.35 * rf))
-            new_ct = float(np.clip(m["mu_t"], ct - rt, ct + rt))
-            new_cf = float(np.clip(m["mu_f"], cf - rf, cf + rf))
-            upd_kwargs["center"] = (new_ct, new_cf)
-            upd_kwargs["radii"] = (new_rt, new_rf)
+            final_rt = float(np.clip(m["rt_fit"], max(2.0 / fs, 0.05 * rt), 1.35 * rt))
+            final_rf = float(np.clip(m["rf_fit"], max(fs / 65536.0, 0.05 * rf), 1.35 * rf))
+            final_ct = float(np.clip(m["mu_t"], ct - rt, ct + rt))
+            final_cf = float(np.clip(m["mu_f"], cf - rf, cf + rf))
+            upd_kwargs["center"] = (final_ct, final_cf)
+            upd_kwargs["radii"] = (final_rt, final_rf)
             upd_kwargs["color"] = col_hex
+
+        z_clean = m.pop("z_clean", None)
+        if z_clean is not None and rt_work >= final_rt - 1e-12:
+            iq_bb, fs_bb = _build_geometry_matched_iq(
+                z_clean=z_clean,
+                seg_t0=m["seg_t0"],
+                fs=fs,
+                f_ref_world=m["f_ref_world"],
+                target_ct=final_ct,
+                target_cf=final_cf,
+                target_rt=final_rt,
+                target_rf=final_rf,
+            )
+            if iq_bb is not None and fs_bb is not None:
+                upd_kwargs["iq"] = iq_bb
+                upd_kwargs["fs"] = fs_bb
+            elif snap_ellipses:
+                upd_kwargs["iq"] = None
+                upd_kwargs["fs"] = None
+        elif snap_ellipses:
+            upd_kwargs["iq"] = None
+            upd_kwargs["fs"] = None
 
         result.update(o.id, **upd_kwargs)
         tbp_t.append(m["mu_t"])
@@ -683,6 +741,22 @@ def _detect_pulse_ellipses(
             # Ensure visual radii are at least visible on the STFT grid while storing exact Gabor radii in metadata
             vis_rt = max(m["rt_fit"], 0.35 * dt_hop)
             vis_rf = max(m["rf_fit"], 0.5 * df_bin)
+
+            z_clean = m.pop("z_clean", None)
+            iq_bb, fs_bb = (None, None)
+            if z_clean is not None:
+                iq_bb, fs_bb = _build_geometry_matched_iq(
+                    z_clean=z_clean,
+                    seg_t0=m["seg_t0"],
+                    fs=fs,
+                    f_ref_world=m["f_ref_world"],
+                    target_ct=m["mu_t"],
+                    target_cf=m["mu_f"],
+                    target_rt=vis_rt,
+                    target_rf=vis_rf,
+                )
+            m["iq_bb"] = iq_bb
+            m["fs_bb"] = fs_bb
 
             left_margin = float("inf") if is_first_batch else (m["mu_t"] - t0_chunk)
             right_margin = float("inf") if is_last_batch else (t1_chunk - m["mu_t"])
