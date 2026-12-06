@@ -570,16 +570,12 @@ def _detect_pulse_ellipses(
     max_dur_s = float(max_duration_ms) * 1e-3
 
     batch_dur = min(max(0.05, float(info.duration)), max(0.05, 2_000_000.0 / fs))
-    overlap_dur = min(0.005, 0.1 * batch_dur)
+    overlap_dur = min(max(0.005, max_dur_s), 0.25 * batch_dur)
 
-    n_created = 0
-    best_m: Optional[Dict[str, Any]] = None
-    best_snr = -1e9
-    tbp_t: List[float] = []
-    tbp_v: List[float] = []
+    candidates: List[Dict[str, Any]] = []
+    batch_counter = 0
 
-    def _process_chunk(chunk: np.ndarray, t0_chunk: float) -> None:
-        nonlocal n_created, best_m, best_snr
+    def _process_chunk(chunk: np.ndarray, t0_chunk: float, t1_chunk: float, b_idx: int) -> None:
         if len(chunk) < 64 or info.is_cancelled():
             return
 
@@ -637,12 +633,14 @@ def _detect_pulse_ellipses(
         if num_comp == 0:
             return
 
+        is_first_batch = t0_chunk <= float(info.t_start) + 0.5 / fs
+        is_last_batch = t1_chunk >= float(info.t_end) - 0.5 / fs
+        matched_prev: set[int] = set()
+
         slices = ndimage.find_objects(labeled)
         for comp_idx, slc in enumerate(slices, start=1):
             if slc is None or info.is_cancelled():
                 continue
-            if n_created >= 250:
-                break
 
             f_slc, t_slc = slc
             t0_b = float(t_world[t_slc.start]) - 0.5 * dt_hop
@@ -682,37 +680,44 @@ def _detect_pulse_ellipses(
             if m is None or m["peak_snr_db"] < threshold_db:
                 continue
 
-            n_created += 1
-            tag, hover_md, meta, col_hex = _format_ellipse_annotation(
-                n_created, m, containment_pct
-            )
             # Ensure visual radii are at least visible on the STFT grid while storing exact Gabor radii in metadata
             vis_rt = max(m["rt_fit"], 0.35 * dt_hop)
             vis_rf = max(m["rf_fit"], 0.5 * df_bin)
 
-            result.add(
-                Ellipse(
-                    t_center=m["mu_t"],
-                    f_center=m["mu_f"],
-                    t_radius=vis_rt,
-                    f_radius=vis_rf,
-                    color=col_hex,
-                    alpha=0.22,
-                    border_width=2,
-                    display_str=tag,
-                    hover_str=hover_md,
-                    locked=bool(lock_ellipses),
-                    z_order=8,
-                    metadata=meta,
-                    iq=m["iq_bb"],
-                    fs=m["fs_bb"],
-                )
-            )
-            tbp_t.append(m["mu_t"])
-            tbp_v.append(m["tbp"])
-            if m["snr_db"] > best_snr:
-                best_snr = m["snr_db"]
-                best_m = m
+            left_margin = float("inf") if is_first_batch else (m["mu_t"] - t0_chunk)
+            right_margin = float("inf") if is_last_batch else (t1_chunk - m["mu_t"])
+            edge_margin = min(left_margin, right_margin)
+
+            # Deduplicate pulses detected across overlapping batch boundaries,
+            # keeping the detection farther from its batch edge (un-truncated).
+            best_match_i: Optional[int] = None
+            best_match_d2 = 1.5
+            for ci, prev in enumerate(candidates):
+                if ci in matched_prev or prev["batch_idx"] == b_idx:
+                    continue
+                t_scale = max(vis_rt, prev["vis_rt"], dt_hop)
+                f_scale = max(vis_rf, prev["vis_rf"], df_bin)
+                dt = m["mu_t"] - prev["m"]["mu_t"]
+                df = m["mu_f"] - prev["m"]["mu_f"]
+                d2 = (dt / t_scale) ** 2 + (df / f_scale) ** 2
+                if d2 <= best_match_d2:
+                    best_match_d2 = d2
+                    best_match_i = ci
+
+            cand = {
+                "m": m,
+                "vis_rt": vis_rt,
+                "vis_rf": vis_rf,
+                "batch_idx": b_idx,
+                "edge_margin": edge_margin,
+            }
+            if best_match_i is not None:
+                matched_prev.add(best_match_i)
+                prev = candidates[best_match_i]
+                if (edge_margin, m["peak_snr_db"]) > (prev["edge_margin"], prev["m"]["peak_snr_db"]):
+                    candidates[best_match_i] = cand
+            elif len(candidates) < 250:
+                candidates.append(cand)
 
     if (
         samples is not None
@@ -720,12 +725,53 @@ def _detect_pulse_ellipses(
         and len(samples) <= 2_500_000
         and getattr(info, "_extract_iq_cb", None) is None
     ):
-        _process_chunk(np.asarray(samples, dtype=np.complex64), float(info.t_start))
+        t0_s = float(info.t_start)
+        t1_s = t0_s + len(samples) / fs
+        _process_chunk(np.asarray(samples, dtype=np.complex64), t0_s, t1_s, 0)
     else:
-        for batch_iq, b_t0, _b_t1 in info.iter_batches(duration_s=batch_dur, overlap_s=overlap_dur):
+        for batch_iq, b_t0, b_t1 in info.iter_batches(duration_s=batch_dur, overlap_s=overlap_dur):
             if info.is_cancelled():
                 return result
-            _process_chunk(batch_iq, b_t0)
+            _process_chunk(batch_iq, b_t0, b_t1, batch_counter)
+            batch_counter += 1
+
+    candidates.sort(key=lambda c: (c["m"]["mu_t"], c["m"]["mu_f"]))
+
+    n_created = 0
+    best_m: Optional[Dict[str, Any]] = None
+    best_snr = -1e9
+    tbp_t: List[float] = []
+    tbp_v: List[float] = []
+
+    for c in candidates:
+        m = c["m"]
+        n_created += 1
+        tag, hover_md, meta, col_hex = _format_ellipse_annotation(
+            n_created, m, containment_pct
+        )
+        result.add(
+            Ellipse(
+                t_center=m["mu_t"],
+                f_center=m["mu_f"],
+                t_radius=c["vis_rt"],
+                f_radius=c["vis_rf"],
+                color=col_hex,
+                alpha=0.22,
+                border_width=2,
+                display_str=tag,
+                hover_str=hover_md,
+                locked=bool(lock_ellipses),
+                z_order=8,
+                metadata=meta,
+                iq=m["iq_bb"],
+                fs=m["fs_bb"],
+            )
+        )
+        tbp_t.append(m["mu_t"])
+        tbp_v.append(m["tbp"])
+        if m["snr_db"] > best_snr:
+            best_snr = m["snr_db"]
+            best_m = m
 
     if best_m is not None:
         result.set_plot_tab_title("Gabor Pulse Ellipses")
