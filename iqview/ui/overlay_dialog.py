@@ -72,7 +72,21 @@ class OverlayDialog(QDialog):
         super().__init__(parent)
         self.parent_window = parent_window
         self._editing = overlay is not None
-        self._overlay = overlay if overlay is not None else Overlay()
+        if overlay is not None:
+            import copy
+            clone = copy.copy(overlay)
+            clone.points = list(overlay.points) if overlay.points else []
+            clone.metadata = dict(overlay.metadata) if overlay.metadata else {}
+            self._overlay = clone
+            self._initial_geom = (
+                overlay.shape,
+                list(overlay.points) if overlay.points else [],
+                overlay.center,
+                overlay.radii,
+            )
+        else:
+            self._overlay = Overlay()
+            self._initial_geom = None
 
         enable_resizable_dialog(self)
 
@@ -571,5 +585,12 @@ class OverlayDialog(QDialog):
         # Advanced
         o.z_order = self.sp_z_order.value()
         o.source  = self.le_source.text().strip() or "user"
+
+        # Invalidate cached IQ on the returned copy if geometry changed
+        if self._initial_geom is not None:
+            new_geom = (o.shape, list(o.points) if o.points else [], o.center, o.radii)
+            if new_geom != self._initial_geom:
+                o.iq = None
+                o.fs = None
 
         return o
