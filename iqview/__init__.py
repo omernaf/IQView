@@ -270,7 +270,7 @@ def view(
         data_type   = np.float32
         is_complex  = True
         file_path   = None
-        type_str    = None
+        type_str    = "complex64"
         window_name = name or "<array>"
         startup_error = None
 
