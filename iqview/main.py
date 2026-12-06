@@ -418,10 +418,13 @@ def main():
                 data_source = None
                 file_path = None
     elif file_path:
+        if not os.path.exists(file_path):
+            print(f"Error: File not found: '{file_path}'", file=sys.stderr)
+            sys.exit(1)
+        if not os.path.isfile(file_path):
+            print(f"Error: Path is not a regular file: '{file_path}'", file=sys.stderr)
+            sys.exit(1)
         if has_byte_slice:
-            if not os.path.exists(file_path):
-                print(f"Error: File not found: '{file_path}'", file=sys.stderr)
-                sys.exit(1)
             file_size = os.path.getsize(file_path)
             if sb >= file_size:
                 print(f"Error: Start byte ({sb:,}) exceeds file size ({file_size:,} bytes).", file=sys.stderr)
