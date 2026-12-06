@@ -105,11 +105,13 @@ def download_for_target(target: dict, iqview_wheel: Path, platforms: list, outpu
               "Some wheels may not be available for this version — skipping.\n")
         return False
 
-    # Copy the iqview wheel into this folder
+    # Copy the iqview wheel into this folder (always overwrite rebuilt wheels and prune stale ones)
+    for stale in folder.glob("iqview-*.whl"):
+        if stale.resolve() != iqview_wheel.resolve():
+            stale.unlink()
     dest_wheel = folder / iqview_wheel.name
-    if not dest_wheel.exists():
-        shutil.copy2(iqview_wheel, dest_wheel)
-        print(f"  ✓ Copied {iqview_wheel.name} → {dest_wheel}")
+    shutil.copy2(iqview_wheel, dest_wheel)
+    print(f"  ✓ Copied {iqview_wheel.name} → {dest_wheel}")
 
     if os_name == "windows":
         # Write install + uninstall bats for convenience
