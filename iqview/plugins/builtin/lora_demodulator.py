@@ -429,6 +429,73 @@ def _estimate_chirp_direction(active_span: np.ndarray, sf: int) -> str:
     return "up" if score_up >= score_down else "down"
 
 
+def _estimate_circular_band_center(iq: np.ndarray, fs: float, bw: float) -> float:
+    """Estimate the circular center frequency (Hz) of a LoRa band of width `bw` inside `[-fs/2, +fs/2)`.
+
+    Using a circular sliding window over the Welch PSD accurately locates the band center
+    even when `1.0 < fs/bw <= 1.08` and a nonzero CFO causes the chirp to wrap across `±fs/2`.
+    """
+    if len(iq) < 32 or fs <= 0.0 or bw <= 0.0 or bw >= fs * 0.999:
+        return 0.0
+    nperseg = min(1024, max(64, len(iq) // 4))
+    nperseg = min(nperseg, len(iq))
+    try:
+        freqs, psd = sp_signal.welch(
+            iq, fs=fs, window="hann", nperseg=nperseg,
+            return_onesided=False, detrend=False,
+        )
+    except Exception:
+        return 0.0
+    freqs = np.fft.fftshift(freqs)
+    psd = np.fft.fftshift(np.maximum(psd.astype(np.float64), 0.0))
+    n_bins = len(psd)
+    if n_bins < 8:
+        return 0.0
+
+    win_bins = max(1, min(n_bins - 1, int(round((bw / fs) * n_bins))))
+    psd2 = np.concatenate([psd, psd])
+    cs = np.concatenate([[0.0], np.cumsum(psd2)])
+    band_power = cs[win_bins : win_bins + n_bins] - cs[:n_bins]
+    max_p = float(np.max(band_power))
+    if max_p <= 0.0:
+        return 0.0
+
+    # Average circularly over any near-tie plateau (>= 99.5% of max) to center cleanly
+    top_idx = np.where(band_power >= 0.995 * max_p)[0]
+    if len(top_idx) == 1:
+        best_start = float(top_idx[0])
+    else:
+        angles = 2.0 * np.pi * (top_idx.astype(np.float64) / float(n_bins))
+        mean_ang = float(np.arctan2(np.mean(np.sin(angles)), np.mean(np.cos(angles))))
+        best_start = (mean_ang / (2.0 * np.pi) * float(n_bins)) % float(n_bins)
+
+    center_bin = (best_start + 0.5 * float(win_bins)) % float(n_bins)
+    df = float(fs) / float(n_bins)
+    f_center = float(freqs[0]) + center_bin * df
+    # Wrap cleanly into (-fs/2, +fs/2]
+    f_center = ((f_center + 0.5 * fs) % fs) - 0.5 * fs
+    return float(f_center)
+
+
+def _subbin_peak_signed(spec_mag: np.ndarray) -> float:
+    """Return signed continuous FFT bin peak in [-N/2, +N/2) using 3-point parabolic refinement."""
+    n_bins = len(spec_mag)
+    if n_bins == 0:
+        return 0.0
+    k = int(np.argmax(spec_mag))
+    y_m = float(spec_mag[(k - 1) % n_bins])
+    y_0 = float(spec_mag[k])
+    y_p = float(spec_mag[(k + 1) % n_bins])
+    denom = y_m - 2.0 * y_0 + y_p
+    delta = 0.0
+    if abs(denom) > 1e-12:
+        delta = float(np.clip(0.5 * (y_m - y_p) / denom, -0.5, 0.5))
+    pos = (k + delta) % float(n_bins)
+    if pos >= 0.5 * n_bins:
+        pos -= float(n_bins)
+    return float(pos)
+
+
 def _demodulate_lora_iq(
     iq: np.ndarray,
     fs: float,
@@ -454,10 +521,10 @@ def _demodulate_lora_iq(
     # 2. Coarse frequency centering, zero-phase anti-alias filtering, & resampling to fs_chip = bw
     iq_work = np.asarray(iq, dtype=np.complex64)
     f_shift_hz = 0.0
-    if fs > 1.08 * bw and abs(f_band_offset) > 0.005 * bw:
-        max_shift = max(0.0, 0.5 * (fs - bw))
-        f_shift_hz = float(np.clip(f_band_offset, -max_shift, max_shift))
-        if abs(f_shift_hz) > 0.0:
+    if fs > 1.001 * bw:
+        f_circ = _estimate_circular_band_center(iq_work, fs, bw)
+        if abs(f_circ) > 0.005 * bw:
+            f_shift_hz = float(f_circ)
             t_vec = np.arange(len(iq_work), dtype=np.float64) / float(fs)
             iq_work = (iq_work * np.exp(-1j * 2.0 * np.pi * f_shift_hz * t_vec)).astype(np.complex64)
 
@@ -550,23 +617,47 @@ def _demodulate_lora_iq(
     if sfd_start - 3 * N < 0 or sfd_start + int(round(2.25 * N)) > len(iq_proc):
         return None
 
-    # 6. Accurate CFO Recovery on aligned dechirped preamble symbols
-    pre_seg = iq_proc[sfd_start - 3 * N : sfd_start - 2 * N]
-    pre_prev = iq_proc[sfd_start - 4 * N : sfd_start - 3 * N] if sfd_start >= 4 * N else pre_seg
+    # 6. Accurate CFO Recovery & integer-sample timing refinement on aligned preamble + SFD
+    sfd_ref = np.conj(sfd_chirp)
+    dir_sign = 1.0 if direction == "up" else -1.0
 
-    fft_pre = np.fft.fft(pre_seg * pre_ref)
-    fft_prev = np.fft.fft(pre_prev * pre_ref)
-    k_bin = int(np.argmax(np.abs(fft_pre) + np.abs(fft_prev)))
-    k_cfo = k_bin if k_bin < N // 2 else k_bin - N
+    def _extract_pre_sfd(start_idx: int):
+        p_seg = iq_proc[start_idx - 3 * N : start_idx - 2 * N]
+        p_prev = iq_proc[start_idx - 4 * N : start_idx - 3 * N] if start_idx >= 4 * N else p_seg
+        s1_seg = iq_proc[start_idx : start_idx + N]
+        s2_seg = iq_proc[start_idx + N : start_idx + 2 * N]
+        fp = np.fft.fft(p_seg * pre_ref)
+        fpp = np.fft.fft(p_prev * pre_ref)
+        fs1 = np.fft.fft(s1_seg * sfd_ref)
+        fs2 = np.fft.fft(s2_seg * sfd_ref)
+        return p_seg, p_prev, fp, fpp, fs1, fs2
+
+    pre_seg, pre_prev, fft_pre, fft_prev, fft_sfd1, fft_sfd2 = _extract_pre_sfd(sfd_start)
+    pre_mag = np.abs(fft_pre) + np.abs(fft_prev)
+    sfd_mag = np.abs(fft_sfd1) + np.abs(fft_sfd2)
+
+    # Check if sfd_start has an integer sample error dt:
+    # f_pre = cfo_bins + dir_sign * dt, f_sfd = cfo_bins - dir_sign * dt
+    # => f_pre - f_sfd = 2 * dir_sign * dt
+    f_pre_sub = _subbin_peak_signed(pre_mag)
+    f_sfd_sub = _subbin_peak_signed(sfd_mag)
+    bin_diff = ((f_pre_sub - f_sfd_sub + 0.5 * N) % N) - 0.5 * N
+    dt_fix = int(round(dir_sign * bin_diff * 0.5))
+    if dt_fix != 0:
+        cand_start = sfd_start - dt_fix
+        if cand_start - 3 * N >= 0 and cand_start + int(round(2.25 * N)) <= len(iq_proc):
+            sfd_start = cand_start
+            pre_seg, pre_prev, fft_pre, fft_prev, fft_sfd1, fft_sfd2 = _extract_pre_sfd(sfd_start)
+            pre_mag = np.abs(fft_pre) + np.abs(fft_prev)
+            sfd_mag = np.abs(fft_sfd1) + np.abs(fft_sfd2)
+            f_pre_sub = _subbin_peak_signed(pre_mag)
+            f_sfd_sub = _subbin_peak_signed(sfd_mag)
+            bin_diff = ((f_pre_sub - f_sfd_sub + 0.5 * N) % N) - 0.5 * N
+
+    k_bin = int(np.argmax(pre_mag))
 
     # Validate that both the preamble and SFD exhibit genuine dechirped spectral peaks
     # (rejects AWGN noise, CW tones, FSK, and non-LoRa bursts).
-    sfd_ref = np.conj(sfd_chirp)
-    sfd1_seg = iq_proc[sfd_start : sfd_start + N]
-    sfd2_seg = iq_proc[sfd_start + N : sfd_start + 2 * N]
-    fft_sfd1 = np.fft.fft(sfd1_seg * sfd_ref)
-    fft_sfd2 = np.fft.fft(sfd2_seg * sfd_ref)
-
     pre_spec = (np.abs(fft_pre) ** 2 + np.abs(fft_prev) ** 2).astype(np.float64)
     sfd_spec = (np.abs(fft_sfd1) ** 2 + np.abs(fft_sfd2) ** 2).astype(np.float64)
 
@@ -587,16 +678,24 @@ def _demodulate_lora_iq(
     if _peak_to_noise_ratio(pre_spec) < papr_thresh or _peak_to_noise_ratio(sfd_spec) < papr_thresh:
         return None
 
+    # Timing-invariant fractional CFO (modulo BW/N) from inter-symbol phase progression
     if sfd_start >= 4 * N:
         dot = fft_pre[k_bin] * np.conj(fft_prev[k_bin])
         cfo_frac = float(np.angle(dot) / (2.0 * np.pi * (N / bw)))
     else:
         cfo_frac = 0.0
-    cfo_local_hz = float((k_cfo * (bw / N)) + cfo_frac)
+    delta_f_bins = cfo_frac * (N / bw)
+
+    # Combine timing-free circular midpoint (f_pre + f_sfd)/2 with exact fractional phase
+    # so ±1-sample sfd_start rounding or fractional timing offset never causes a ±BW/N CFO jump.
+    f_cfo_coarse = ((f_sfd_sub + 0.5 * bin_diff + 0.5 * N) % N) - 0.5 * N
+    k_cfo_true = int(round(f_cfo_coarse - delta_f_bins))
+    cfo_local_hz = float((k_cfo_true * (bw / N)) + cfo_frac)
     cfo_hz = float(f_shift_hz + cfo_local_hz)
 
-    # Fold fractional CFO derotation into the dechirp reference so NetID and payload
-    # symbols snap cleanly onto integer FFT bins instead of straddling two bins.
+    # Fold the timing-invariant fractional CFO into pre_ref_demod and use timing-free
+    # k_cfo_true so fractional sample timing offsets never bias NetID or payload symbols.
+    k_cfo = k_cfo_true
     if abs(cfo_frac) > 1e-6:
         t_sym = np.arange(N, dtype=np.float64) / bw
         pre_ref_demod = (pre_ref * np.exp(-2j * np.pi * cfo_frac * t_sym)).astype(np.complex64)
