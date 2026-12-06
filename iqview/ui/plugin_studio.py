@@ -1565,6 +1565,8 @@ class PluginStudioDialog(QDialog):
         self.ed_chain_category.setText(chain_obj.category or "Chains")
         self.ed_chain_desc.setText(chain_obj.description or "")
 
+        self._active_chain_step_idx = -1
+        self._chain_step_widgets.clear()
         self._chain_steps = []
         for s in chain_obj.steps:
             t = s["target"]
