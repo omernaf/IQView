@@ -897,21 +897,33 @@ class SpectrogramView(QWidget):
             pass
 
     def capture_raw_image(self):
-        """Captures only the spectrogram image data as a QImage, scaled to preserve visual aspect ratio."""
+        """Captures only the spectrogram image data as a QImage, matching on-screen orientation and aspect ratio."""
         pix = self.img.getPixmap()
         if pix.isNull():
             return QtGui.QImage()
             
         raw_img = pix.toImage()
+
+        # With imageAxisOrder='row-major', QImage pixel y=0 corresponds to array row=0.
+        # In Standard mode (invertY=False), row=0 (f_min) renders at the bottom of the screen,
+        # so flip vertically to match what the user sees. In Waterfall mode (invertY=True),
+        # row=0 (t=0) renders at the top, so no vertical flip is needed.
+        flip_x = bool(self.view_box.xInverted())
+        flip_y = not bool(self.view_box.yInverted())
+        if flip_x or flip_y:
+            raw_img = raw_img.mirrored(flip_x, flip_y)
         
         # Get the visual size of the ViewBox (the actual screen area)
         # This determines the aspect ratio the user sees.
         view_size = self.view_box.size()
+        w, h = int(view_size.width()), int(view_size.height())
+        if w <= 0 or h <= 0:
+            return raw_img
         
         # Rescale the raw image to match the visual proportions
         return raw_img.scaled(
-            int(view_size.width()), 
-            int(view_size.height()), 
+            w,
+            h,
             Qt.AspectRatioMode.IgnoreAspectRatio, 
             Qt.TransformationMode.SmoothTransformation
         )
