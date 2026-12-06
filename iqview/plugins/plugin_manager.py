@@ -37,6 +37,7 @@ import copy
 import importlib.util
 import json
 import os
+import sys
 import traceback
 import uuid
 from typing import Any, Callable, Dict, List, Optional, Tuple
@@ -538,6 +539,12 @@ class PluginManagerMixin:
         # Chains explicitly define step parameters in their pipeline definition.
         # Save newly configured chain parameters directly without resurrecting stale session params.
         self.save_plugin_params(name, active_params)
+        prev_entry = self._loaded_plugins.get(name)
+        if prev_entry is not None:
+            prev_mod = prev_entry.get("module")
+            if prev_mod is not None and getattr(prev_mod, "__name__", None) != mod_name:
+                sys.modules.pop(getattr(prev_mod, "__name__", ""), None)
+
         self._loaded_plugins[name] = {
             "name":                  name,
             "path":                  path,
@@ -610,9 +617,13 @@ class PluginManagerMixin:
 
         try:
             spec   = importlib.util.spec_from_file_location(mod_name, path)
+            if spec is None or spec.loader is None:
+                raise ImportError(f"Could not create module spec for {path}")
             module = importlib.util.module_from_spec(spec)
+            sys.modules[mod_name] = module
             spec.loader.exec_module(module)
         except Exception as exc:
+            sys.modules.pop(mod_name, None)
             debug_print(f"[IQView] Failed to load plugin from {path}")
             if is_debug():
                 traceback.print_exc()
@@ -642,6 +653,7 @@ class PluginManagerMixin:
             )
 
         if not hasattr(module, "run") or not callable(module.run):
+            sys.modules.pop(mod_name, None)
             debug_print(
                 f"[IQView] Failed to load plugin from {path}: "
                 "no callable run() and no PluginChain"
@@ -704,6 +716,12 @@ class PluginManagerMixin:
             mtime = os.path.getmtime(path)
         except OSError:
             mtime = 0.0
+
+        prev_entry = self._loaded_plugins.get(name)
+        if prev_entry is not None:
+            prev_mod = prev_entry.get("module")
+            if prev_mod is not None and getattr(prev_mod, "__name__", None) != mod_name:
+                sys.modules.pop(getattr(prev_mod, "__name__", ""), None)
 
         self._loaded_plugins[name] = {
             "name":                  name,
