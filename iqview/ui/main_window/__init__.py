@@ -160,8 +160,15 @@ class SpectrogramWindow(QMainWindow, UIComponentsMixin, MarkerManagerMixin, Over
             for dv in self.detached_views:
                 if hasattr(dv, 'refresh_theme'):
                     dv.refresh_theme()
-        if hasattr(self, '_log_viewer') and self._log_viewer is not None and self._log_viewer.isVisible():
+        # Refresh LogViewerDialog (both cached instance and any open child instance)
+        refreshed_logs = set()
+        if hasattr(self, '_log_viewer') and self._log_viewer is not None:
             self._log_viewer.apply_theme()
+            refreshed_logs.add(id(self._log_viewer))
+        from ..log_viewer_dialog import LogViewerDialog
+        for dlg in self.findChildren(LogViewerDialog):
+            if id(dlg) not in refreshed_logs:
+                dlg.apply_theme()
 
     def on_settings_applied(self):
         """Handle settings changes: refresh theme and re-process if filter is active."""
@@ -277,6 +284,8 @@ class SpectrogramWindow(QMainWindow, UIComponentsMixin, MarkerManagerMixin, Over
         if not hasattr(self, '_log_viewer') or self._log_viewer is None:
             from ..log_viewer_dialog import LogViewerDialog
             self._log_viewer = LogViewerDialog(parent=self)
+        else:
+            self._log_viewer.apply_theme()
         if not self._log_viewer.isVisible():
             self._log_viewer.show()
         self._log_viewer.raise_()

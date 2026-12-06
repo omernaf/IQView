@@ -252,6 +252,10 @@ class LogViewerDialog(QDialog):
         if hasattr(self, "highlighter"):
             self.highlighter.set_theme(theme_name)
 
+    def refresh_theme(self, theme_name: Optional[str] = None) -> None:
+        """Alias for apply_theme() matching the app-wide theme refresh protocol."""
+        self.apply_theme(theme_name)
+
     def _matches_filter(self, entry: LogEntry, query: str, level_choice: str, stream_choice: str) -> bool:
         """Check if an entry passes the active filter criteria."""
         # 1. Stream filter
