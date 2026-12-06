@@ -68,13 +68,8 @@ class ViewControllerMixin:
         total_delta_db = delta_psd - delta_norm
 
         if total_delta_db != 0.0:
-            if hasattr(self, 'spectrogram_view') and hasattr(self.spectrogram_view, 'level_region'):
-                low, high = self.spectrogram_view.level_region.getRegion()
-                if hasattr(self.spectrogram_view.level_region, 'lines') and len(self.spectrogram_view.level_region.lines) > 0:
-                    bounds = self.spectrogram_view.level_region.lines[0].bounds()
-                    if bounds and bounds[0] is not None and bounds[1] is not None:
-                        self.spectrogram_view.level_region.setBounds([bounds[0] + total_delta_db, bounds[1] + total_delta_db])
-                self.spectrogram_view.level_region.setRegion([low + total_delta_db, high + total_delta_db])
+            if hasattr(self, 'spectrogram_view') and hasattr(self.spectrogram_view, 'shift_level_scale'):
+                self.spectrogram_view.shift_level_scale(total_delta_db)
             
         # Remap current view, markers, endless markers, and filter bounds BEFORE reprocessing
         # so lazy/viewport/filter workers read the updated coordinates.

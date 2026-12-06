@@ -638,6 +638,16 @@ class MultiRowSpectrogramView(QWidget):
             self._current_freq_range = (
                 (f_lo_req, f_hi_req) if custom_freq else (f_min, f_min + rate)
             )
+
+            # Sync right-side spectrum envelope & level_region Y-axis with Multi-Row data
+            if sv is not None and hasattr(sv, '_update_spectrum_envelope'):
+                valid_specs = [s for s in spectra if s is not None and s.size > 0]
+                if valid_specs:
+                    stacked_min = np.min([np.min(s, axis=1) for s in valid_specs], axis=0)
+                    stacked_max = np.max([np.max(s, axis=1) for s in valid_specs], axis=0)
+                    env_pair = np.stack([stacked_min, stacked_max], axis=1)
+                    min_v, max_v = sv._compute_auto_levels(env_pair)
+                    sv._update_spectrum_envelope(env_pair, fc, rate, min_v, max_v, auto_range=False)
         finally:
             self._syncing = False
 

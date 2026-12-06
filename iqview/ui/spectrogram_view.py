@@ -548,6 +548,39 @@ class SpectrogramView(QWidget):
             self.spectrum_plot.setYRange(env_lo, env_hi, padding=0.1)
             self.level_region.setBounds([env_lo - pad, env_hi + pad])
 
+    def shift_level_scale(self, delta_db: float):
+        """Shift level_region, spectrum_plot Y-axis, envelope curves, and colorbar by delta_db."""
+        if not delta_db or not np.isfinite(delta_db):
+            return
+        low, high = self.level_region.getRegion()
+        new_low = low + delta_db
+        new_high = high + delta_db
+
+        # Shift existing envelope curves so the visual reference moves with level_region
+        for curve in (self.min_env_curve, self.max_env_curve):
+            x_d, y_d = curve.getData()
+            if x_d is not None and y_d is not None and len(y_d) > 0:
+                curve.setData(x_d, np.asarray(y_d, dtype=np.float64) + delta_db)
+
+        # Shift level_region bounds and spectrum_plot Y-range so handles never move off-screen
+        new_bounds = None
+        if hasattr(self.level_region, 'lines') and len(self.level_region.lines) > 0:
+            bounds = self.level_region.lines[0].bounds()
+            if bounds and bounds[0] is not None and bounds[1] is not None:
+                new_bounds = [bounds[0] + delta_db, bounds[1] + delta_db]
+                self.level_region.setBounds(new_bounds)
+
+        yr = self.spectrum_plot.viewRange()[1]
+        y0 = min(yr[0] + delta_db, new_low)
+        y1 = max(yr[1] + delta_db, new_high)
+        if new_bounds is not None:
+            y0 = min(y0, new_bounds[0])
+            y1 = max(y1, new_bounds[1])
+        self.spectrum_plot.setYRange(y0, y1, padding=0)
+        self.level_region.setRegion([new_low, new_high])
+        if hasattr(self, 'colorbar_axis'):
+            self.colorbar_axis.setRange(new_low, new_high)
+
     # ---- Public update methods ----
 
     def update_lazy_tile(self, spectrogram, fc, rate, t_start, t_end,
