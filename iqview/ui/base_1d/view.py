@@ -246,10 +246,12 @@ class Base1DPlotView(QWidget):
             self.handle_marker_clear(clear_mode)
             return
         elif key_name == self._get_kb("keybinds/open_settings", "I"):
+            self.release_held_modifier_modes()
             if self.parent_window and hasattr(self.parent_window, "sidebar"):
                 self.parent_window.sidebar.open_settings()
             return
         elif key_name == self._get_kb("keybinds/open_logs", "L"):
+            self.release_held_modifier_modes()
             if self.parent_window:
                 if hasattr(self.parent_window, "open_log_viewer"):
                     self.parent_window.open_log_viewer()
@@ -311,11 +313,28 @@ class Base1DPlotView(QWidget):
 
         super().keyPressEvent(event)
 
+    def release_held_modifier_modes(self):
+        """Clear transient Hold-Ctrl (ZOOM) / Hold-Space (MOVE) flags and restore previous mode."""
+        was_held = getattr(self, "_zoom_key_held", False) or getattr(self, "_move_key_held", False)
+        self._zoom_key_held = False
+        self._move_key_held = False
+        if was_held and getattr(self, "interaction_mode", None) in ("ZOOM", "MOVE"):
+            prev = getattr(self, "_prev_interaction_mode", self.primary_mode)
+            if not prev or prev in ("ZOOM", "MOVE"):
+                prev = self.primary_mode
+            self.set_interaction_mode(prev)
+
+    def hideEvent(self, event):
+        self.release_held_modifier_modes()
+        super().hideEvent(event)
+
     def keyReleaseEvent(self, event):
         event._from_subview = True
         if event.isAutoRepeat():
             return
         if isinstance(QApplication.focusWidget(), (QLineEdit, QDoubleSpinBox, QSpinBox)):
+            if getattr(self, "_zoom_key_held", False) or getattr(self, "_move_key_held", False):
+                self.release_held_modifier_modes()
             super().keyReleaseEvent(event)
             return
         key_name = key_event_to_name(event)

@@ -810,6 +810,8 @@ class PluginPlotView(Base1DPlotView):
         self.zoom_mode = mode == "ZOOM"
         if mode not in ("ZOOM", "MOVE"):
             self._prev_interaction_mode = mode
+            self._zoom_key_held = False
+            self._move_key_held = False
 
         if mode == "STATS":
             if len(self.stats_bounds) == 1:

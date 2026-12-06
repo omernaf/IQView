@@ -204,6 +204,8 @@ class ViewControllerMixin:
         self.zoom_mode = (mode == 'ZOOM')
         if mode not in ('ZOOM', 'MOVE'):
             self._prev_interaction_mode = mode
+            self._zoom_key_held = False
+            self._move_key_held = False
         
         self.refresh_cursor()
         self.marker_panel.update_headers(mode)

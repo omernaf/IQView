@@ -339,6 +339,8 @@ class UIComponentsMixin:
 
         # Add to tabs
         self.tabs.addTab(self.spec_tab_page, "Spectrogram")
+        if hasattr(self, '_release_all_tab_modifier_modes'):
+            self.tabs.currentChanged.connect(lambda _idx: self._release_all_tab_modifier_modes())
 
         # Hide close button on the first tab
         from PyQt6.QtWidgets import QTabBar

@@ -146,6 +146,13 @@ class DetachedViewWindow(QMainWindow):
         if hasattr(self.parent_window, 'dock_view'):
             self.parent_window.dock_view(self.view)
 
+    def changeEvent(self, event):
+        from PyQt6.QtCore import QEvent
+        if event.type() == QEvent.Type.WindowDeactivate:
+            if self.view and hasattr(self.view, 'release_held_modifier_modes'):
+                self.view.release_held_modifier_modes()
+        super().changeEvent(event)
+
     def keyPressEvent(self, event):
         if not getattr(event, '_from_subview', False) and self.view and hasattr(self.view, 'keyPressEvent'):
             event._from_subview = True

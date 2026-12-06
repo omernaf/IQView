@@ -351,9 +351,11 @@ class SpectrogramWindow(QMainWindow, UIComponentsMixin, MarkerManagerMixin, Over
             else:
                 self.handle_marker_clear(mode)
         elif key_name == self._get_kb('keybinds/open_settings', 'I'):
+            self.release_held_modifier_modes()
             if hasattr(self, 'sidebar'):
                 self.sidebar.open_settings()
         elif key_name == self._get_kb('keybinds/open_logs', 'L'):
+            self.release_held_modifier_modes()
             self.open_log_viewer()
         elif key_name == self._get_kb('keybinds/time_markers', 'T'):
             self._prev_interaction_mode = 'TIME'
@@ -395,12 +397,38 @@ class SpectrogramWindow(QMainWindow, UIComponentsMixin, MarkerManagerMixin, Over
             if self.interaction_mode == 'FILTER' and hasattr(self, 'marker_panel') and self.marker_panel.cb_bsf.isEnabled():
                 self.marker_panel.cb_bsf.click()
         elif key_name == self._get_kb('keybinds/panel_action', 'A'):
+            self.release_held_modifier_modes()
             if self.interaction_mode == 'OVERLAY' and hasattr(self, 'marker_panel'):
                 self.marker_panel.btn_manual_overlay.click()
             elif self.interaction_mode == 'PLUGINS' and hasattr(self, 'marker_panel'):
                 self.marker_panel.btn_load_plugin.click()
         else:
             super().keyPressEvent(event)
+
+    def release_held_modifier_modes(self):
+        """Clear transient Hold-Ctrl (ZOOM) / Hold-Space (MOVE) flags and restore previous mode."""
+        was_held = getattr(self, '_zoom_key_held', False) or getattr(self, '_move_key_held', False)
+        self._zoom_key_held = False
+        self._move_key_held = False
+        if was_held and getattr(self, 'interaction_mode', None) in ('ZOOM', 'MOVE'):
+            prev = getattr(self, '_prev_interaction_mode', 'TIME')
+            if not prev or prev in ('ZOOM', 'MOVE'):
+                prev = 'TIME'
+            self.set_interaction_mode(prev)
+
+    def _release_all_tab_modifier_modes(self):
+        self.release_held_modifier_modes()
+        if hasattr(self, 'tabs'):
+            for i in range(self.tabs.count()):
+                w = self.tabs.widget(i)
+                if w is not None and w is not self and hasattr(w, 'release_held_modifier_modes'):
+                    w.release_held_modifier_modes()
+
+    def changeEvent(self, event):
+        from PyQt6.QtCore import QEvent
+        if event.type() == QEvent.Type.WindowDeactivate:
+            self._release_all_tab_modifier_modes()
+        super().changeEvent(event)
 
     def keyReleaseEvent(self, event):
         if event.isAutoRepeat(): return
@@ -410,6 +438,9 @@ class SpectrogramWindow(QMainWindow, UIComponentsMixin, MarkerManagerMixin, Over
 
         from PyQt6.QtWidgets import QApplication, QLineEdit, QDoubleSpinBox, QSpinBox
         if isinstance(QApplication.focusWidget(), (QLineEdit, QDoubleSpinBox, QSpinBox)):
+            # Still clear stuck held-modifier state if focus moved into a text input mid-hold
+            if getattr(self, '_zoom_key_held', False) or getattr(self, '_move_key_held', False):
+                self.release_held_modifier_modes()
             super().keyReleaseEvent(event)
             return
 

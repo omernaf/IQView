@@ -255,6 +255,8 @@ class TimeDomainView(Base1DPlotView):
         self.zoom_mode = (mode == 'ZOOM')
         if mode not in ('ZOOM', 'MOVE'):
             self._prev_interaction_mode = mode
+            self._zoom_key_held = False
+            self._move_key_held = False
         
         # Toggle Region visibility
         if mode == 'STATS':
