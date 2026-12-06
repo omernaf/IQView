@@ -1233,40 +1233,60 @@ class PluginManagerMixin:
         thread = QThread(self)
         worker.moveToThread(thread)
 
-        def _on_progress(pct: int, msg: str) -> None:
-            if self._plugin_progress is None or getattr(worker, "_cancelled", False):
+        _progress_closed = False
+
+        def _close_progress() -> None:
+            nonlocal _progress_closed
+            if _progress_closed:
                 return
-            if self._plugin_progress.maximum() == 0:
-                self._plugin_progress.setRange(0, 100)
-            self._plugin_progress.setValue(pct)
+            _progress_closed = True
+            if self._plugin_progress is progress_dialog:
+                self._plugin_progress = None
+            try:
+                progress_dialog.canceled.disconnect(_on_cancel_clicked)
+            except Exception:
+                pass
+            try:
+                progress_dialog.blockSignals(True)
+                progress_dialog.hide()
+                progress_dialog.close()
+                progress_dialog.deleteLater()
+            except Exception:
+                pass
+
+        def _on_progress(pct: int, msg: str) -> None:
+            if self._plugin_progress is not progress_dialog or _progress_closed or getattr(worker, "_cancelled", False):
+                return
+            if progress_dialog.maximum() == 0:
+                progress_dialog.setRange(0, 100)
+            progress_dialog.setValue(pct)
             if msg:
-                self._plugin_progress.setLabelText(f"Running {name}: {msg}")
+                progress_dialog.setLabelText(f"Running {name}: {msg}")
 
         def _on_cancel_clicked() -> None:
             worker.request_cancel()
             thread.requestInterruption()
-            if self._plugin_progress is not None:
+            if not _progress_closed and self._plugin_progress is progress_dialog:
                 try:
-                    self._plugin_progress.setLabelText(f"Cancelling {name}…")
+                    progress_dialog.setLabelText(f"Cancelling {name}…")
                 except Exception:
                     pass
             # Wait briefly for thread to exit cleanly
             if not thread.wait(300):
-                if self._plugin_progress is not None:
-                    try:
-                        self._plugin_progress.close()
-                    except Exception:
-                        pass
+                _close_progress()
 
         def _on_finished(result: object) -> None:
+            _close_progress()
             if getattr(worker, "_cancelled", False) or thread.isInterruptionRequested():
                 return
             self._on_plugin_finished(name, result)
 
         def _on_cancelled() -> None:
+            _close_progress()
             self.statusBar().showMessage(f"Plugin '{name}' cancelled.", 3000)
 
         def _on_error(msg: str) -> None:
+            _close_progress()
             if getattr(worker, "_cancelled", False) or thread.isInterruptionRequested():
                 return
             self._on_plugin_error(name, msg)
@@ -1290,17 +1310,11 @@ class PluginManagerMixin:
                 pair for pair in getattr(self, "_detached_plugin_threads", [])
                 if pair[0] is not thread
             ]
-            if self._plugin_progress is progress_dialog:
-                try:
-                    progress_dialog.close()
-                except Exception:
-                    pass
-                self._plugin_progress = None
+            _close_progress()
 
         thread.finished.connect(_clear_thread)
         thread.finished.connect(worker.deleteLater)
         thread.finished.connect(thread.deleteLater)
-        thread.finished.connect(progress_dialog.close)
         progress_dialog.canceled.connect(_on_cancel_clicked)
 
         self._plugin_thread = thread
@@ -1310,11 +1324,15 @@ class PluginManagerMixin:
     def stop_plugin_threads(self, timeout_ms: int = 3000) -> None:
         """Cooperatively cancel and wait for any running plugin QThreads before window destruction."""
         if getattr(self, "_plugin_progress", None) is not None:
+            pd = self._plugin_progress
+            self._plugin_progress = None
             try:
-                self._plugin_progress.close()
+                pd.blockSignals(True)
+                pd.hide()
+                pd.close()
+                pd.deleteLater()
             except Exception:
                 pass
-            self._plugin_progress = None
 
         candidates: List[Tuple[QThread, Optional[_PluginWorker]]] = []
         if getattr(self, "_plugin_thread", None) is not None:

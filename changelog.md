@@ -30,6 +30,7 @@
 - **Descending FFT Size Dropdown Ordering**: Reversed the FFT Size dropdown lists in both the main sidebar (`SidePanel`) and Settings dialog (`SettingsDialog`) to order from largest to smallest (`65536` down to `32`), so scrolling up over the dropdown increases FFT size and scrolling down decreases it.
 
 ### Fixed
+- **Async Plugin `QProgressDialog` Lifecycle & Leak Fix (`iqview/plugins/plugin_manager.py`)**: Disconnected `canceled`, blocked signals, closed, and scheduled `deleteLater()` on `QProgressDialog` before invoking completion/error handlers so normal completion no longer triggers spurious cancellations, modal dialogs behind result popups, or per-run dialog leaks.
 - **Plugin Hot-Reload Syntax Error Handling & Rename Deduplication (`iqview/plugins/plugin_manager.py`)**: Aborted execution (returning `None` and showing the load error dialog on the GUI thread) instead of silently running stale cached code when a modified plugin fails to reload, and removed the old registry entry whenever `PLUGIN_NAME` changes on reload.
 - **Surface Syntax & Import Errors in `load_plugin()` (`iqview/plugins/plugin_manager.py`)**: Changed `load_plugin()` to pass `_silent=False` to `_load_plugin_from_path()` so syntax, import, or missing `run()` errors are reported in a clear dialog instead of silently swallowed.
 - **`Unload All Custom` Menu Enablement & Module Cleanup (`iqview/plugins/plugin_manager.py`)**: Enabled `Unload All Custom` only when at least one non-built-in plugin is loaded and cleaned up unloaded plugin modules from `sys.modules`.
