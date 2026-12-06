@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import numpy as np
 from scipy import fft as sp_fft
-from scipy import signal as sp_signal
+from scipy import ndimage as sp_ndimage
 
 from iqview import PluginResult
 from iqview.overlays import Rect
@@ -212,11 +212,11 @@ def run(samples: np.ndarray, info) -> PluginResult:
     info.progress(30, "Computing smoothed power envelope…")
     pwr = (sub_iq.real.astype(np.float64) ** 2) + (sub_iq.imag.astype(np.float64) ** 2)
     win_len = max(1, int(round((smooth_window_us * 1e-6) * sub_fs)))
-    if win_len > 1 and win_len < n_samples:
-        kernel = np.ones(win_len, dtype=np.float64) / float(win_len)
-        env = sp_signal.lfilter(kernel, [1.0], pwr)
-        for k in range(min(win_len - 1, len(env))):
-            env[k] = np.mean(pwr[: k + 1])
+    eff_win = min(win_len, n_samples)
+    if eff_win > 1:
+        # Zero-phase centered O(N) boxcar moving average (no causal lag or O(W^2) edge loop)
+        env = sp_ndimage.uniform_filter1d(pwr, size=eff_win, mode="nearest")
+        env = np.maximum(env, 0.0)
     else:
         env = pwr
 
