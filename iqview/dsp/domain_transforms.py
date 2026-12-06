@@ -224,6 +224,8 @@ def compute_region_statistics(
     """Compute Min, Max, Mean, Median, 10th/90th Percentiles, and Integrated Power over [r_min, r_max]."""
     if len(y_data) == 0 or len(x_axis) == 0:
         return None
+    if not (np.isfinite(r_min) and np.isfinite(r_max)):
+        return None
 
     b1, b2 = sorted([float(r_min), float(r_max)])
 
