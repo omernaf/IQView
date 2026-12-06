@@ -30,6 +30,7 @@
 - **Descending FFT Size Dropdown Ordering**: Reversed the FFT Size dropdown lists in both the main sidebar (`SidePanel`) and Settings dialog (`SettingsDialog`) to order from largest to smallest (`65536` down to `32`), so scrolling up over the dropdown increases FFT size and scrolling down decreases it.
 
 ### Fixed
+- **Debian Packaging Missing `dist/` Directory Guard (`scripts/make_deb.py`)**: Created `dist/` (and parent directories in `create_ar_archive()`) before writing the `.deb` archive so standalone online builds no longer crash with `FileNotFoundError` on clean checkouts.
 - **Offline Kit Rebuilt Wheel Overwrite (`prepare_offline.py`)**: Always overwrote the `iqview` wheel in each `offline_dist/` target folder (and pruned stale `iqview-*.whl` files) so rebuilding the same version no longer leaves stale wheels cached in offline kits.
 - **Offline Kit Linux Shell Script LF Line Endings (`prepare_offline.py`)**: Wrote `install_offline.sh` and `uninstall_iqview.sh` with `newline="\n"` so kits generated on Windows no longer emit CRLF (`\r\n`) shebangs that fail on Linux with `/bin/bash^M: bad interpreter`.
 - **Offline Kit Dependency & Python Target Alignment (`prepare_offline.py`)**: Aligned `DEPENDENCIES` to `pyqtgraph>=0.14.0` (matching `pyproject.toml`) and removed the unsupported Python 3.9 target from `PYTHON_TARGETS`.

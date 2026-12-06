@@ -20,7 +20,9 @@ def create_ar_archive(output_path, files):
     Creates a basic 'ar' archive (the format of a .deb file).
     files: list of (filename, bytes)
     """
-    with open(output_path, 'wb') as f:
+    out_p = Path(output_path)
+    out_p.parent.mkdir(parents=True, exist_ok=True)
+    with open(out_p, 'wb') as f:
         # Global header
         f.write(b"!<arch>\n")
         
@@ -292,7 +294,9 @@ exit 0
         # pip install will populate the venv at install time.
 
     # 3. Create the .deb
-    output_filename = f"dist/{PACKAGE_NAME}_{version}{suffix}_{ARCHITECTURE}.deb"
+    dist_dir = Path("dist")
+    dist_dir.mkdir(parents=True, exist_ok=True)
+    output_filename = str(dist_dir / f"{PACKAGE_NAME}_{version}{suffix}_{ARCHITECTURE}.deb")
     create_ar_archive(output_filename, [
         ("debian-binary", b"2.0\n"),
         ("control.tar.gz", control_buf.getvalue()),
