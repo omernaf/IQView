@@ -89,8 +89,17 @@ def normalize_bits_value(raw: Any) -> Optional[str]:
         if len(raw) == 0:
             return None
         arr = np.frombuffer(raw, dtype=np.uint8)
-        # If bytes are ASCII '0'/'1'/'?' characters, decode as text
-        if np.all(np.isin(arr, [ord("0"), ord("1"), ord("?"), ord(" "), ord("_"), ord("\n"), ord("\r")])):
+        # Treat as an ASCII bitstring only when at least one bit/missing character is present
+        # and every byte belongs to the same ASCII bit/missing/separator alphabet as the str branch
+        # (so pure-separator binary payloads like b"\x20" or b"\x0a\x0d" unpack as raw bytes).
+        arr_check = arr[2:] if (len(arr) > 2 and bytes(arr[:2]) in (b"0b", b"0B")) else arr
+        ascii_data = [ord(c) for c in (_BIT_CHARS | _MISSING_CHARS)]
+        ascii_allowed = ascii_data + [ord(c) for c in " _\t\r\n,-"]
+        if (
+            len(arr_check) > 0
+            and np.any(np.isin(arr_check, ascii_data))
+            and np.all(np.isin(arr_check, ascii_allowed))
+        ):
             return normalize_bits_value(raw.decode("ascii", errors="ignore"))
         bits = np.unpackbits(arr)
         return "".join("1" if b else "0" for b in bits)
