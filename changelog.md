@@ -30,6 +30,7 @@
 - **Descending FFT Size Dropdown Ordering**: Reversed the FFT Size dropdown lists in both the main sidebar (`SidePanel`) and Settings dialog (`SettingsDialog`) to order from largest to smallest (`65536` down to `32`), so scrolling up over the dropdown increases FFT size and scrolling down decreases it.
 
 ### Fixed
+- **App-Wide `QGroupBox` Title & Border Theming (`iqview/ui/themes.py`)**: Styled `QGroupBox` and `QGroupBox::title` globally with `p.text_header` and `p.border` so Dark-mode group titles in `EyeDiagramView` (`Symbol Timing`, `Signal Info`) and `OverlayDialog` (`Geometry`, `Style`, `Annotation`, `Advanced`) are crisp and legible instead of dark-on-dark.
 - **App-Wide `QRadioButton` Themed Indicators (`iqview/ui/themes.py`, `iqview/resources/assets/radio_dot_white.svg`)**: Styled `QRadioButton::indicator` in both themes so unselected radio buttons in Dark mode no longer render as bright solid white circles looking visually inverted against the selected option.
 - **App-Wide `QSpinBox` & `QDoubleSpinBox` Up/Down Chevron Icons (`iqview/ui/themes.py`, `iqview/ui/constellation_dialog.py`, `iqview/resources/assets/chevron_up_*.svg`)**: Styled spinbox up/down subcontrols globally with crisp theme-adaptive SVG chevrons and removed the arrow-less spinbox override in `ConstellationView`.
 - **App-Wide `QCheckBox` Checked Checkmark Icon (`iqview/ui/themes.py`, `iqview/resources/assets/checkmark_white.svg`)**: Added a crisp white SVG checkmark inside `QCheckBox::indicator:checked` so checked boxes no longer render as blank solid blue squares.

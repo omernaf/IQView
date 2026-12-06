@@ -317,6 +317,23 @@ def get_main_stylesheet(theme_name):
             border: 1px solid {p.border};
         }}
 
+        QGroupBox {{
+            border: 1px solid {p.border};
+            border-radius: 4px;
+            margin-top: 10px;
+            padding-top: 8px;
+            color: {p.text_header};
+            font-weight: bold;
+            font-size: 11px;
+        }}
+        QGroupBox::title {{
+            subcontrol-origin: margin;
+            subcontrol-position: top left;
+            left: 8px;
+            padding: 0 4px;
+            color: {p.text_header};
+        }}
+
         {get_splitter_stylesheet(p)}
         {get_scrollbar_stylesheet(p)}
     """
