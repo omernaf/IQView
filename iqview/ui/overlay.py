@@ -300,6 +300,11 @@ class Overlay:
         has_freq_bounds = sh in ("RECT", "ELLIPSE", "POLYGON", "Y_REGION") and bw > 0
 
         # 1. Fast path: per-burst IQ already cached on this overlay
+        has_wideband_src = (
+            (samples is not None and len(samples) > 0 and info is not None and "t_start" in info)
+            or (info is not None and hasattr(info, "extract_iq"))
+        )
+        req_flags = (bool(baseband), bool(filter_bw), bool(do_resample))
         if self.iq is not None and len(self.iq) > 0:
             cached_iq = np.asarray(self.iq, dtype=np.complex64)
             cached_fs = float(
@@ -307,9 +312,21 @@ class Overlay:
                 if self.fs is not None and self.fs > 0
                 else (info["sample_rate"] if info is not None and "sample_rate" in info else 1.0)
             )
-            if do_resample and has_freq_bounds and abs(cached_fs - bw) / max(cached_fs, bw) > 1e-3:
-                return self._resample_to_bw(cached_iq, cached_fs, bw)
-            return cached_iq, cached_fs
+            # Externally assigned o.iq is treated as canonical baseband+filtered+decimated IQ
+            if getattr(self, "_iq_cache_id", None) == id(self.iq):
+                cached_flags = getattr(self, "_iq_cache_flags", (True, True, True))
+            else:
+                cached_flags = (True, True, True)
+
+            flags_compatible = (not has_freq_bounds) or (
+                cached_flags[0] == req_flags[0]
+                and cached_flags[1] == req_flags[1]
+                and (cached_flags[2] == req_flags[2] or (req_flags[2] and not cached_flags[2]))
+            )
+            if flags_compatible or not has_wideband_src:
+                if do_resample and has_freq_bounds and abs(cached_fs - bw) / max(cached_fs, bw) > 1e-3:
+                    return self._resample_to_bw(cached_iq, cached_fs, bw)
+                return cached_iq, cached_fs
 
         # 2. On-demand slice & DDC from wideband samples or info.extract_iq
         fs = float(info["sample_rate"]) if (info is not None and "sample_rate" in info) else 1.0
@@ -374,9 +391,16 @@ class Overlay:
         if do_resample and has_freq_bounds and bw > 0:
             seg, out_fs = self._resample_to_bw(seg, fs, bw)
 
-        if not is_partial_slice:
+        # Only cache canonical baseband+filtered IQ (or wideband when overlay has no freq bounds)
+        # so raw/unshifted/unfiltered probe calls never poison downstream DDC consumers.
+        can_cache = (not is_partial_slice) and (
+            (not has_freq_bounds) or (bool(baseband) and bool(filter_bw))
+        )
+        if can_cache and (self.iq is None or req_flags == (True, True, True)):
             self.iq = seg
             self.fs = out_fs
+            self._iq_cache_flags = req_flags
+            self._iq_cache_id = id(seg)
         return seg, out_fs
 
     def get_samples(
