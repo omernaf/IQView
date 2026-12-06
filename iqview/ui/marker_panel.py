@@ -827,7 +827,7 @@ class MarkerPanel(QFrame):
             hl.setContentsMargins(5, 2, 5, 2)
             hl.setSpacing(8)
             l_id   = QLabel("#");          l_id.setFixedWidth(22);  l_id.setObjectName("header_label")
-            l_sh   = QLabel("Shape");      l_sh.setObjectName("header_label"); l_sh.setFixedWidth(40)
+            l_sh   = QLabel("Shape");      l_sh.setObjectName("header_label"); l_sh.setFixedWidth(68)
             l_tag  = QLabel("Tag");        l_tag.setObjectName("header_label")
             hl.addWidget(l_id)
             hl.addWidget(l_sh)
@@ -852,7 +852,7 @@ class MarkerPanel(QFrame):
             lbl_id.setStyleSheet("color: #008800; font-weight: bold;")
 
             lbl_shape = QLabel("RECT")
-            lbl_shape.setFixedWidth(40)
+            lbl_shape.setFixedWidth(68)
 
             edit_tag = QLineEdit()
             edit_tag.setFixedHeight(24)
