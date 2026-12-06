@@ -970,7 +970,7 @@ class SettingsDialog(QDialog):
             raise
 
     def _on_theme_changed(self, theme_text):
-        self._load_theme_specific_settings(theme_text)
+        self._load_theme_specific_settings(theme_text, include_global=False)
         self._update_dialog_style(theme_text)
         self._update_sidebar_style(theme_text)
         self._apply_theme_to_subwidgets(theme_text)
@@ -1038,7 +1038,7 @@ class SettingsDialog(QDialog):
             }}
         """)
 
-    def _load_theme_specific_settings(self, theme_text):
+    def _load_theme_specific_settings(self, theme_text, include_global: bool = True):
         theme = theme_text.lower()
         self.time_color_btn.setColor(str(self.mgr.get(f"ui/{theme}/time_marker_color")))
         self.time_style_combo.setCurrentText(str(self.mgr.get(f"ui/{theme}/time_marker_style")))
@@ -1053,8 +1053,10 @@ class SettingsDialog(QDialog):
         self.marker_grid_color_btn.setColor(str(self.mgr.get(f"ui/{theme}/marker_grid_color", "#c8c8ff")))
         self.marker_grid_style_combo.setCurrentText(str(self.mgr.get(f"ui/{theme}/marker_grid_style", "SolidLine")))
 
+        if not include_global:
+            return
         
-        # Load non-theme specific but related to appearance
+        # Load non-theme specific but related to appearance (initial load only)
         self.grid_enabled_cb.setChecked(bool(self.mgr.get("ui/grid_enabled", True)))
         alpha = int(self.mgr.get("ui/grid_alpha", 30))
         self.grid_alpha_slider.setValue(alpha)
