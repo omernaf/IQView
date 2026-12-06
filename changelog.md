@@ -30,6 +30,7 @@
 - **Descending FFT Size Dropdown Ordering**: Reversed the FFT Size dropdown lists in both the main sidebar (`SidePanel`) and Settings dialog (`SettingsDialog`) to order from largest to smallest (`65536` down to `32`), so scrolling up over the dropdown increases FFT size and scrolling down decreases it.
 
 ### Fixed
+- **Spectrogram Marker Contrast & Edge Badges (`iqview/utils/settings_manager.py`, `iqview/ui/main_window/marker_manager.py`, `iqview/ui/multi_row_view.py`)**: Increased default marker pen width to `2.5 px`, raised Light-mode marker default luminance (`#00b341` / `#e67300`) for readability over dark spectrogram noise floors, and added high-contrast `T1`/`T2` and `F1`/`F2` edge badges that stay synchronized with sorted marker order.
 - **Sidebar Monochrome Vector Icons (`iqview/ui/widgets.py`, `iqview/ui/side_panel.py`)**: Added `make_monochrome_svg_icon()` and replaced colorful Windows `⚙️`/`📋` emojis on the sidebar `Settings` and `Logs` buttons with theme-colored monochrome SVG icons matching the toolbar aesthetic.
 - **Sidebar `File Information` Loaded Filename Display (`iqview/ui/side_panel.py`, `iqview/ui/main_window/view_controller.py`)**: Added a read-only `File Name` field (with full-path tooltip) above `File Type` and `File Size` in `SidePanel`.
 - **Menu Bar Bottom Separator & Tonal Separation (`iqview/ui/themes.py`)**: Styled `QMenuBar` with `p.bg_sidebar` and a `1 px solid p.border` bottom divider so the Light-mode menu bar no longer blends flatly into the tab strip.

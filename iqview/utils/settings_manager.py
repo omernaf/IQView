@@ -64,7 +64,7 @@ class SettingsManager:
         "ui/waterfall": False,
         
         # Dark Theme Styles
-        "ui/dark/time_marker_color": "#00ff00",
+        "ui/dark/time_marker_color": "#00ff66",
         "ui/dark/time_marker_style": "DashLine",
         "ui/dark/freq_marker_color": "#ffaa00",
         "ui/dark/freq_marker_style": "DashLine",
@@ -72,9 +72,9 @@ class SettingsManager:
         "ui/dark/zoom_box_style": "DashLine",
 
         # Light Theme Styles
-        "ui/light/time_marker_color": "#008800",
+        "ui/light/time_marker_color": "#00b341",
         "ui/light/time_marker_style": "DashLine",
-        "ui/light/freq_marker_color": "#cc6600",
+        "ui/light/freq_marker_color": "#e67300",
         "ui/light/freq_marker_style": "DashLine",
         "ui/light/zoom_box_color": "#000000",
         "ui/light/zoom_box_style": "DashLine",

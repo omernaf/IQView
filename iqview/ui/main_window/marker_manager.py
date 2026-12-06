@@ -394,7 +394,20 @@ class MarkerManagerMixin:
                 }
                 style = style_map.get(str(style_name), Qt.PenStyle.DashLine)
                 
-                marker = pg.InfiniteLine(pos=val, angle=angle, movable=False, pen=pg.mkPen(color, width=2, style=style))
+                marker = pg.InfiniteLine(
+                    pos=val,
+                    angle=angle,
+                    movable=False,
+                    pen=pg.mkPen(color, width=2.5, style=style),
+                    label="T1" if is_time else "F1",
+                    labelOpts={
+                        "position": 0.96 if is_time else 0.04,
+                        "color": "#ffffff",
+                        "fill": pg.mkBrush(16, 18, 24, 210),
+                        "border": pg.mkPen(color, width=1.2),
+                        "movable": False,
+                    },
+                )
                 marker.setZValue(10)
                 self.spectrogram_view.plot_item.addItem(marker, ignoreBounds=True)
                 active_markers.append(marker)
@@ -791,6 +804,13 @@ class MarkerManagerMixin:
             m1_p, m2_p = (len(active_values) >= 1), (len(active_values) >= 2)
             self.marker_panel.set_locks_enabled(m1_p, m2_p)
 
+        # Keep T1/T2 and F1/F2 marker edge badges aligned with sorted M1/M2 order
+        for prefix, mlist in (("T", self.markers_time), ("F", self.markers_freq)):
+            for idx, m in enumerate(sorted(mlist, key=lambda item: item.value()), start=1):
+                lbl = getattr(m, "label", None)
+                if lbl is not None:
+                    lbl.setFormat(f"{prefix}{idx}")
+
         self.update_grid('TIME')
         self.update_grid('FREQ')
         self.sync_multi_row_markers()
@@ -1112,14 +1132,22 @@ class MarkerManagerMixin:
         
         for m in list(self.markers_time) + list(getattr(self, 'markers_time_endless', [])):
             val = m.value()
-            m.setPen(pg.mkPen(t_color, width=2, style=t_style))
+            m.setPen(pg.mkPen(t_color, width=2.5, style=t_style))
             m.setAngle(t_angle)
             m.setPos(val)
+            lbl = getattr(m, "label", None)
+            if lbl is not None and m in self.markers_time:
+                lbl.border = pg.mkPen(t_color, width=1.2)
+                lbl.update()
         for m in list(self.markers_freq) + list(getattr(self, 'markers_freq_endless', [])):
             val = m.value()
-            m.setPen(pg.mkPen(f_color, width=2, style=f_style))
+            m.setPen(pg.mkPen(f_color, width=2.5, style=f_style))
             m.setAngle(f_angle)
             m.setPos(val)
+            lbl = getattr(m, "label", None)
+            if lbl is not None and m in self.markers_freq:
+                lbl.border = pg.mkPen(f_color, width=1.2)
+                lbl.update()
         self.sync_multi_row_markers()
 
     def sync_multi_row_markers(self):

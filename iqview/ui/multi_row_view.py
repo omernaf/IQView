@@ -328,8 +328,8 @@ class MultiRowSpectrogramView(QWidget):
         f_style = style_map.get(str(settings_mgr.get(f"ui/{theme}/freq_marker_style")), Qt.PenStyle.DashLine)
         f_angle = 90 if is_waterfall else 0
 
-        t_pen = pg.mkPen(t_color, width=2, style=t_style)
-        f_pen = pg.mkPen(f_color, width=2, style=f_style)
+        t_pen = pg.mkPen(t_color, width=2.5, style=t_style)
+        f_pen = pg.mkPen(f_color, width=2.5, style=f_style)
 
         # Grid line styling
         g_color = settings_mgr.get(f"ui/{theme}/marker_grid_color", "#c8c8ff")
