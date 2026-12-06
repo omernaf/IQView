@@ -301,8 +301,23 @@ class FrequencyDomainView(Base1DPlotView):
             self.range_label.setText(f"Samples: {len(samples)}  |  Fs: {self.rate:g} Hz")
         self._first_plot = True
         self.zoom_y_dict.clear()
+
+        operator = self.operator_combo.currentText() if hasattr(self, 'operator_combo') else "Normal"
+        cf = resolve_operator_center_freq(self.center_freq, operator)
+        half_fs = 0.5 * self.rate
+        self._clamp_freq_annotations(cf - half_fs, cf + half_fs)
+
         if self.filter_mode in ('bpf', 'bsf') and len(self.filter_bounds) == 2:
-            self._apply_filter_and_replot()
+            sb = sorted(self.filter_bounds)
+            if sb[1] > sb[0]:
+                self._apply_filter_and_replot()
+            else:
+                self.compute_fft()
+                saved_mode = getattr(self, '_current_plot_mode_key', 'magnitude')
+                available = getattr(self, 'available_modes', {})
+                target = saved_mode if saved_mode in available else 'magnitude'
+                if target in available:
+                    available[target]()
         else:
             self.compute_fft()
             saved_mode = getattr(self, '_current_plot_mode_key', 'magnitude')
@@ -310,6 +325,92 @@ class FrequencyDomainView(Base1DPlotView):
             target = saved_mode if saved_mode in available else 'magnitude'
             if target in available:
                 available[target]()
+
+        if self.freq_axis is not None and len(self.freq_axis) > 0:
+            self._clamp_freq_annotations(float(self.freq_axis[0]), float(self.freq_axis[-1]))
+        self.update_marker_info()
+        if hasattr(self, 'stats_region') and (self.stats_region.isVisible() or len(self.stats_bounds) == 1):
+            self.update_statistics()
+
+    def _clamp_freq_annotations(self, f_min: float, f_max: float) -> None:
+        """Clamp frequency markers, stats bounds, and filter bounds to [f_min, f_max]."""
+        if not (np.isfinite(f_min) and np.isfinite(f_max)) or f_min > f_max:
+            return
+        for m in getattr(self, 'markers_freq', []):
+            val = float(m.value())
+            clamped = max(f_min, min(f_max, val))
+            if clamped != val:
+                m.setPos(clamped)
+        for m in getattr(self, 'markers_freq_endless', []):
+            val = float(m.value())
+            clamped = max(f_min, min(f_max, val))
+            if clamped != val:
+                m.setPos(clamped)
+        if getattr(self, 'stats_bounds', None):
+            self.stats_bounds = [max(f_min, min(f_max, float(b))) for b in self.stats_bounds]
+            if getattr(self, 'stats_marker_order', None):
+                self.stats_marker_order = [max(f_min, min(f_max, float(b))) for b in self.stats_marker_order]
+            if len(self.stats_bounds) == 2 and hasattr(self, 'stats_region'):
+                self.stats_region.blockSignals(True)
+                self.stats_region.setRegion(sorted(self.stats_bounds))
+                self.stats_region.blockSignals(False)
+            elif len(self.stats_bounds) == 1 and getattr(self, 'stats_line', None):
+                self.stats_line.setPos(self.stats_bounds[0])
+        if getattr(self, 'filter_bounds', None):
+            self.filter_bounds = [max(f_min, min(f_max, float(b))) for b in self.filter_bounds]
+            if getattr(self, 'filter_marker_order', None):
+                self.filter_marker_order = [max(f_min, min(f_max, float(b))) for b in self.filter_marker_order]
+            if len(self.filter_bounds) == 2 and hasattr(self, 'filter_region'):
+                self.filter_region.blockSignals(True)
+                self.filter_region.setRegion(sorted(self.filter_bounds))
+                self.filter_region.blockSignals(False)
+            elif len(self.filter_bounds) == 1 and getattr(self, 'filter_line', None):
+                self.filter_line.setPos(self.filter_bounds[0])
+
+    def _compute_y_range_for_view(self, freqs, data, default_min=0.0, default_max=1.0):
+        """Return (y_min_lim, y_max_lim, y_auto_min, y_auto_max).
+
+        Limits span the entire finite dataset so the user can always pan/zoom
+        freely, while initial auto-range focuses on the active base passband
+        when oversampled (>1x) so zero-padded out-of-band noise floor does not
+        crush the visible signal.
+        """
+        valid_mask = np.isfinite(data)
+        if np.any(valid_mask):
+            y_min_all = float(np.min(data[valid_mask]))
+            y_max_all = float(np.max(data[valid_mask]))
+        else:
+            y_min_all, y_max_all = float(default_min), float(default_max)
+
+        y_auto_min, y_auto_max = y_min_all, y_max_all
+        base_rate = float(getattr(self, "_base_rate", self.rate) or self.rate)
+        if base_rate > 0 and self.rate > base_rate * 1.001 and len(freqs) == len(data):
+            operator = self.operator_combo.currentText() if hasattr(self, 'operator_combo') else "Normal"
+            bw_scale = {"Normal": 0.5, "2nd Power": 1.0, "4th Power": 2.0}.get(operator, None)
+            if bw_scale is not None:
+                cf = resolve_operator_center_freq(self.center_freq, operator)
+                half_bw = bw_scale * base_rate
+                inband = valid_mask & (np.abs(freqs - cf) <= half_bw * 0.98)
+                if not np.any(inband):
+                    inband = valid_mask & (np.abs(freqs - cf) <= half_bw)
+                if np.any(inband):
+                    y_auto_min = float(np.min(data[inband]))
+                    y_auto_max = float(np.max(data[inband]))
+
+        y_range_all = y_max_all - y_min_all if y_max_all != y_min_all else 1.0
+        y_range_auto = y_auto_max - y_auto_min if y_auto_max != y_auto_min else 1.0
+
+        y_min_lim = min(y_min_all - y_range_all * 0.1, y_auto_min - y_range_auto * 0.1)
+        y_max_lim = max(y_max_all + y_range_all * 0.1, y_auto_max + y_range_auto * 0.1)
+        y_min_lim = float(np.clip(y_min_lim, -1e15, 1e15))
+        y_max_lim = float(np.clip(y_max_lim, -1e15, 1e15))
+
+        return (
+            y_min_lim,
+            y_max_lim,
+            float(y_auto_min - y_range_auto * 0.05),
+            float(y_auto_max + y_range_auto * 0.05),
+        )
 
     def compute_fft(self):
         """Perform FFT processing on the sample segment using signal length N."""
@@ -483,7 +584,12 @@ class FrequencyDomainView(Base1DPlotView):
         if len(src) == 0:
             return
         
-        nperseg = 4096 if len(src) > 4096 else 1024
+        base_samples = getattr(self, "_base_samples", None)
+        base_rate = float(getattr(self, "_base_rate", self.rate) or self.rate)
+        base_n = len(base_samples) if (base_samples is not None and len(base_samples) > 0) else len(src)
+        base_nperseg = 4096 if base_n > 4096 else 1024
+        os_ratio = (self.rate / base_rate) if base_rate > 0 else 1.0
+        nperseg = min(len(src), max(1, int(round(base_nperseg * os_ratio))))
         freqs, psd = compute_psd(src, fs=self.rate, method=method, nperseg=nperseg)
         
         operator = self.operator_combo.currentText()
@@ -569,15 +675,10 @@ class FrequencyDomainView(Base1DPlotView):
             self.plot_item.addItem(m)
 
         # Bounds checks
-        valid_data = data[np.isfinite(data)]
-        if len(valid_data) > 0:
-            y_min, y_max = np.min(valid_data), np.max(valid_data)
-        else:
-            y_min, y_max = -100.0, 0.0
-            
-        y_range = y_max - y_min if y_max != y_min else 1.0
         f_start, f_end = float(freqs[0]), float(freqs[-1])
-        y_min_lim, y_max_lim = float(y_min - y_range*0.1), float(y_max + y_range*0.1)
+        y_min_lim, y_max_lim, y_auto_min, y_auto_max = self._compute_y_range_for_view(
+            freqs, data, default_min=-100.0, default_max=0.0
+        )
 
         if hasattr(self, 'stats_region'):
             self.stats_region.setBounds([f_start, f_end])
@@ -589,13 +690,14 @@ class FrequencyDomainView(Base1DPlotView):
         if y_label in self.zoom_y_dict:
             self.plot_item.setYRange(*self.zoom_y_dict[y_label], padding=0)
         else:
-            self.plot_item.setYRange(float(y_min - y_range*0.05), float(y_max + y_range*0.05), padding=0)
+            self.plot_item.setYRange(y_auto_min, y_auto_max, padding=0)
             
         if old_x_range: self.plot_item.setXRange(*old_x_range, padding=0)
         else: self.plot_item.setXRange(f_start, f_end, padding=0)
         
         if self.stats_region.isVisible():
             self.update_statistics()
+        self.update_marker_info()
         self.update_grid('FREQ', force=True)
         self.update_grid('MAG', force=True)
         self.update_scrollbars()
@@ -675,32 +777,23 @@ class FrequencyDomainView(Base1DPlotView):
             self.plot_item.addItem(m)
 
         # Defensive check for y_min, y_max
-        valid_data = data[np.isfinite(data)]
-        if len(valid_data) > 0:
-            y_min, y_max = np.min(valid_data), np.max(valid_data)
-        else:
-            y_min, y_max = 0.0, 1.0
-            
-        y_range = y_max - y_min if y_max != y_min else 1.0
-        
         f_start, f_end = float(self.freq_axis[0]), float(self.freq_axis[-1])
-        y_min_lim, y_max_lim = float(y_min - y_range*0.1), float(y_max + y_range*0.1)
-        
-        # Ensure values are within safe bounds for pyqtgraph/Qt
-        y_min_lim = np.clip(y_min_lim, -1e15, 1e15)
-        y_max_lim = np.clip(y_max_lim, -1e15, 1e15)
+        y_min_lim, y_max_lim, y_auto_min, y_auto_max = self._compute_y_range_for_view(
+            self.freq_axis, data, default_min=0.0, default_max=1.0
+        )
 
         self.view_box.setLimits(xMin=f_start, xMax=f_end, yMin=y_min_lim, yMax=y_max_lim)
         
         if y_label in self.zoom_y_dict:
             self.plot_item.setYRange(*self.zoom_y_dict[y_label], padding=0)
         else:
-            self.plot_item.setYRange(float(y_min - y_range*0.05), float(y_max + y_range*0.05), padding=0)
+            self.plot_item.setYRange(y_auto_min, y_auto_max, padding=0)
             
         if old_x_range: self.plot_item.setXRange(*old_x_range, padding=0)
         else: self.plot_item.setXRange(f_start, f_end, padding=0)
         
         if self.stats_region.isVisible(): self.update_statistics()
+        self.update_marker_info()
         self.update_scrollbars()
 
     def update_statistics(self):
@@ -810,7 +903,14 @@ class FrequencyDomainView(Base1DPlotView):
             self.stats_p90_line.setVisible(show_p90)
 
     def freq_to_index(self, freq):
-        return np.searchsorted(self.freq_axis, freq)
+        if self.freq_axis is None or len(self.freq_axis) == 0:
+            return 0
+        idx = int(np.searchsorted(self.freq_axis, freq))
+        if idx >= len(self.freq_axis):
+            return len(self.freq_axis) - 1
+        if idx > 0 and abs(self.freq_axis[idx - 1] - freq) <= abs(self.freq_axis[idx] - freq):
+            return idx - 1
+        return idx
 
     def _handle_extra_drag(self, scene_pos, v_pos) -> bool:
         """Handle FILTER bound dragging in FrequencyDomainView."""
