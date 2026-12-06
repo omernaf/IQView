@@ -31,16 +31,25 @@ byte_data = typecast(interleaved, 'uint8');
 total_bytes = numel(byte_data);
 
 cmd_args = {'iqview', '-t', 'complex64'};
+temp_file_path = '';
 if ~isempty(data)
     if options.ForceTempFile
-        temp_file_path = fullfile(tempdir, 'iqview_temp.iq');
+        temp_file_path = [tempname(tempdir), '_iqview.32fc'];
         fid = fopen(temp_file_path, 'W');
         if fid == -1
-            error('Failed to open temporary file for writing.');
+            error('Failed to open temporary file for writing: %s', temp_file_path);
         end
-        fwrite(fid, byte_data, 'uint8');
-        fclose(fid);
-        cmd_args = [cmd_args, {'-f'}, {temp_file_path}];
+        try
+            fwrite(fid, byte_data, 'uint8');
+            fclose(fid);
+        catch ME
+            fclose(fid);
+            if exist(temp_file_path, 'file')
+                delete(temp_file_path);
+            end
+            rethrow(ME);
+        end
+        cmd_args = [cmd_args, {'-f'}, {temp_file_path}, {'--delete-on-exit'}];
     else
         cmd_args = [cmd_args, {'--stdin'}];
     end
@@ -70,7 +79,14 @@ end
 pb.redirectOutput(null_sink);
 pb.redirectError(null_sink);
 
-proc = pb.start();
+try
+    proc = pb.start();
+catch ME
+    if ~isempty(temp_file_path) && exist(temp_file_path, 'file')
+        delete(temp_file_path);
+    end
+    rethrow(ME);
+end
 if ~isempty(data) && ~options.ForceTempFile
     stdin_stream = proc.getOutputStream();
     

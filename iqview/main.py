@@ -75,6 +75,8 @@ def parse_args():
     parser.add_argument('--debug', action='store_true', help='Enable verbose debug logging')
     parser.add_argument('--profile', action='store_true', help='Enable cProfile profiling')
     parser.add_argument('-n', '--name', type=str, default=None, help='Custom window name')
+    parser.add_argument('--delete-on-exit', action='store_true',
+                        help='Delete the opened temporary input file when IQView exits')
 
     # Byte slicing flags
     parser.add_argument(
@@ -463,6 +465,19 @@ def main():
             startup_error["message"]
         ))
     
+    def _cleanup_temp_input():
+        if getattr(args, 'delete_on_exit', False) and file_path and not args.stdin:
+            try:
+                norm_tmp = os.path.normpath(os.path.abspath(file_path))
+                if os.path.isfile(norm_tmp):
+                    os.remove(norm_tmp)
+            except OSError:
+                pass
+
+    if getattr(args, 'delete_on_exit', False) and file_path and not args.stdin:
+        import atexit
+        atexit.register(_cleanup_temp_input)
+
     if args.profile:
         import cProfile
         import pstats
