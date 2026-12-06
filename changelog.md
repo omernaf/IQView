@@ -30,6 +30,7 @@
 - **Descending FFT Size Dropdown Ordering**: Reversed the FFT Size dropdown lists in both the main sidebar (`SidePanel`) and Settings dialog (`SettingsDialog`) to order from largest to smallest (`65536` down to `32`), so scrolling up over the dropdown increases FFT size and scrolling down decreases it.
 
 ### Fixed
+- **Offline Kit Linux Shell Script LF Line Endings (`prepare_offline.py`)**: Wrote `install_offline.sh` and `uninstall_iqview.sh` with `newline="\n"` so kits generated on Windows no longer emit CRLF (`\r\n`) shebangs that fail on Linux with `/bin/bash^M: bad interpreter`.
 - **Offline Kit Dependency & Python Target Alignment (`prepare_offline.py`)**: Aligned `DEPENDENCIES` to `pyqtgraph>=0.14.0` (matching `pyproject.toml`) and removed the unsupported Python 3.9 target from `PYTHON_TARGETS`.
 - **Package Python Version Requirement Alignment (`pyproject.toml`)**: Updated `requires-python` to `>=3.10` and removed the Python 3.9 classifier to match `pyqtgraph>=0.14.0` (`Requires-Python: >=3.10`).
 - **Unique Word Sync Odd-Nibble Hex Parsing (`iqview/plugins/builtin/uw_sync.py`)**: Unpacked hex sync words per 4-bit nibble in `_hex_to_bits()` instead of left-padding odd-length hex strings with a leading `'0'`, so 12-bit/odd-nibble sync words like `0x7E5` match their exact bit length rather than `0x07E5`.

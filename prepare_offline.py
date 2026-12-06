@@ -195,7 +195,7 @@ echo
 echo "IQView installed successfully!"
 echo "Run it with: iqview"
 """
-    sh_path.write_text(sh_content, encoding="utf-8")
+    sh_path.write_text(sh_content, encoding="utf-8", newline="\n")
     sh_path.chmod(0o755)
     print(f"  ✓ Wrote {sh_path.name}")
 
@@ -216,7 +216,7 @@ pip uninstall -y iqview numpy pyqtgraph PyOpenGL scipy soundfile PyQt6 PyQt6-Qt6
 echo
 echo "Done. You can now re-install from the offline kit to test it."
 """
-    sh_path.write_text(sh_content, encoding="utf-8")
+    sh_path.write_text(sh_content, encoding="utf-8", newline="\n")
     sh_path.chmod(0o755)
     print(f"  ✓ Wrote {sh_path.name}")
 
