@@ -30,16 +30,49 @@ if nargin < 4 || isempty(type)
     type = 'complex64';
 end
 
-% Convert data to interleaved float32 bytes: [ r0, i0, r1, i1, ... ]
-data_single = single(data( :));
-interleaved = zeros(2 * numel(data_single), 1, 'single');
-interleaved(1 : 2 : end) = real(data_single);
-interleaved(2 : 2 : end) = imag(data_single);
-byte_data = typecast(interleaved, 'uint8');
+% Normalize type name and serialize bytes to match IQView's exact wire format
+type_str = lower(strtrim(char(type)));
+if strncmp(type_str, 'np.', 3)
+    type_str = type_str(4:end);
+end
+
+data_vec = data(:);
+n_samples = numel(data_vec);
+switch type_str
+    case 'complex64'
+        % Interleaved float32: [ r0, i0, r1, i1, ... ]
+        d = single(data_vec);
+        interleaved = zeros(2 * n_samples, 1, 'single');
+        interleaved(1 : 2 : end) = real(d);
+        interleaved(2 : 2 : end) = imag(d);
+        byte_data = typecast(interleaved, 'uint8');
+    case 'complex128'
+        % Interleaved float64: [ r0, i0, r1, i1, ... ]
+        d = double(data_vec);
+        interleaved = zeros(2 * n_samples, 1, 'double');
+        interleaved(1 : 2 : end) = real(d);
+        interleaved(2 : 2 : end) = imag(d);
+        byte_data = typecast(interleaved, 'uint8');
+    case 'int16'
+        % Interleaved int16 IQ: [ r0, i0, r1, i1, ... ]
+        interleaved = zeros(2 * n_samples, 1, 'int16');
+        interleaved(1 : 2 : end) = int16(real(data_vec));
+        interleaved(2 : 2 : end) = int16(imag(data_vec));
+        byte_data = typecast(interleaved, 'uint8');
+    case 'float32'
+        % Real float32 samples
+        byte_data = typecast(single(real(data_vec)), 'uint8');
+    case 'float64'
+        % Real float64 samples
+        byte_data = typecast(double(real(data_vec)), 'uint8');
+    otherwise
+        error('iqview_stdin:UnsupportedType', ...
+            'Unsupported type "%s". Valid types: complex64, complex128, int16, float32, float64.', type_str);
+end
 total_bytes = numel(byte_data);
 % Build argument list and launch IQView via Java ProcessBuilder
 % (ProcessBuilder is used because MATLAB's system() can't write to a subprocess's stdin)
-cmd_args = {'iqview', '--stdin', sprintf('--rate=%.15g', fs), sprintf('--fc=%.15g', fc), '-t', type};
+cmd_args = {'iqview', '--stdin', sprintf('--rate=%.15g', fs), sprintf('--fc=%.15g', fc), '-t', type_str};
 pb = java.lang.ProcessBuilder(cmd_args);
 % Redirect child stdout/stderr to the OS null sink instead of an unread pipe
 % to prevent deadlocking MATLAB/IQView once the OS pipe buffer fills.
@@ -51,7 +84,7 @@ end
 pb.redirectOutput(null_sink);
 pb.redirectError(null_sink);
 
-fprintf('Launching IQView and streaming %d samples (%.2f MB)...\n', numel(data_single), total_bytes / 1024^2);
+fprintf('Launching IQView and streaming %d samples as %s (%.2f MB)...\n', n_samples, type_str, total_bytes / 1024^2);
 proc = pb.start();
 stdin_stream = proc.getOutputStream();
 
