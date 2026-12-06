@@ -443,6 +443,11 @@ class SidePanel(QFrame):
         # --- FILE INFORMATION ---
         self._add_section_header(lyt, "File Information")
 
+        lyt.addWidget(QLabel("File Name"))
+        self.filename_display = QLineEdit("N/A")
+        self.filename_display.setReadOnly(True)
+        lyt.addWidget(self.filename_display)
+
         lyt.addWidget(QLabel("File Type"))
         self.type_display = QLineEdit("N/A")
         self.type_display.setReadOnly(True)
@@ -548,7 +553,15 @@ class SidePanel(QFrame):
     # File info
     # ------------------------------------------------------------------
 
-    def set_file_info(self, file_type, size_bytes):
+    def set_file_info(self, file_type, size_bytes, file_name=None, full_path=None):
+        if hasattr(self, 'filename_display'):
+            if file_name:
+                self.filename_display.setText(str(file_name))
+                self.filename_display.setCursorPosition(0)
+                self.filename_display.setToolTip(str(full_path or file_name))
+            else:
+                self.filename_display.setText("N/A")
+                self.filename_display.setToolTip("")
         self.type_display.setText(str(file_type))
         if size_bytes is None:
             self.size_display.setText("N/A")

@@ -1068,7 +1068,18 @@ class ViewControllerMixin:
             else:
                 type_str = "N/A"
 
-        # Determine size
+        # Determine display filename and size
+        src_path = getattr(self, 'file_path', None) or (source if isinstance(source, str) else None)
+        if isinstance(src_path, str) and src_path:
+            disp_name = os.path.basename(src_path)
+            full_p = src_path
+        elif isinstance(source, (bytes, bytearray)):
+            disp_name = "<stdin>"
+            full_p = "<stdin>"
+        else:
+            disp_name = None
+            full_p = None
+
         try:
             if isinstance(source, str) and os.path.isfile(source):
                 file_size = os.path.getsize(source)
@@ -1076,9 +1087,9 @@ class ViewControllerMixin:
                 file_size = len(source)
             else:
                 file_size = None
-            self.sidebar.set_file_info(type_str, file_size)
+            self.sidebar.set_file_info(type_str, file_size, file_name=disp_name, full_path=full_p)
         except Exception:
-            self.sidebar.set_file_info(type_str, None)
+            self.sidebar.set_file_info(type_str, None, file_name=disp_name, full_path=full_p)
 
     def load_new_file(self, path, type_str=None, fs=None, fc=None):
         """Swap the data source to a new file and reprocess everything."""
