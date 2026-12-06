@@ -81,8 +81,9 @@ def get_main_stylesheet(theme_name):
         }}
         
         QMenuBar {{
-            background-color: {p.bg_main};
+            background-color: {p.bg_sidebar};
             color: {p.text_main};
+            border-bottom: 1px solid {p.border};
             font-size: 11px;
         }}
         QMenuBar::item {{
