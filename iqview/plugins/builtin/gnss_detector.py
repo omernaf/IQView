@@ -28,7 +28,7 @@ PLUGIN_DESCRIPTION       = (
     "BeiDou B1I) detecting visible satellites, Doppler shifts, code phases, and C/N0."
 )
 PLUGIN_CATEGORY          = "Detection"
-PLUGIN_NEEDS_WIDEBAND_IQ = True
+PLUGIN_NEEDS_WIDEBAND_IQ = False
 PLUGIN_BATCH_SECONDS     = None
 PLUGIN_RUN_ON_MAIN_THREAD = False
 
@@ -707,12 +707,12 @@ def parse_prn_selection(prn_str: str, max_prn: int = 32) -> List[int]:
 def run(samples: np.ndarray, info: PluginContext) -> PluginResult:
     result = PluginResult()
 
-    if samples is None or len(samples) == 0:
-        result.log("GNSS Detector: No IQ samples available in the active scope.")
-        return result
-
     fs = float(info.sample_rate)
     fc = float(info.center_freq)
+    if fs <= 0.0:
+        result.log("GNSS Detector: Invalid sample rate (fs <= 0).")
+        return result
+
     f_min = fc - (fs / 2.0)
     f_max = fc + (fs / 2.0)
 
@@ -745,6 +745,18 @@ def run(samples: np.ndarray, info: PluginContext) -> PluginResult:
         )
         result.log(f"GNSS Detector: {msg}")
         info.alert(msg, title="GNSS Detector — Out of Band", level="warning")
+        return result
+
+    # 2b. Lazily extract ONLY the short coherent window needed (<= 31 ms)
+    # so multi-GB wideband captures are never loaded entirely into RAM.
+    analysis_dur = float(integration_ms) * 1e-3
+    if samples is None or len(samples) == 0:
+        t0 = float(info.t_start)
+        t1 = min(float(info.t_end), t0 + analysis_dur + 1e-3)
+        if t1 > t0:
+            samples = info.extract_iq(t0, t1)
+    if samples is None or len(samples) == 0:
+        result.log("GNSS Detector: No IQ samples available in the active scope.")
         return result
 
     # 3. Coherent acquisition loop across active bands
