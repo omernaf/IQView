@@ -335,6 +335,11 @@ def _invert_gf2(A: np.ndarray) -> np.ndarray:
 def _right_inverse_gf2(G: np.ndarray, pivots: List[int]) -> np.ndarray:
     """Compute right inverse G_R (n x k) such that G @ G_R % 2 = I_k."""
     k, n = G.shape
+    if k == 0 or n == 0 or k > n or len(pivots) < k:
+        raise ValueError(
+            f"Generator matrix G ({k}x{n}) must have full row rank over GF(2) "
+            f"with k <= n (rank={len(pivots)}, k={k})."
+        )
     G_sub = G[:, pivots]
     G_sub_inv = _invert_gf2(G_sub)
     G_R = np.zeros((n, k), dtype=np.uint8)
@@ -473,7 +478,16 @@ def run(samples: np.ndarray, info: PluginContext) -> PluginResult:
                 title="Block FEC Decoder",
             )
             return result
-        H_cust, k_block, n_block, synd_table, G_R = _build_custom_syndrome_table(g_mat)
+        try:
+            H_cust, k_block, n_block, synd_table, G_R = _build_custom_syndrome_table(g_mat)
+        except ValueError as exc:
+            result.log(f"Block FEC: {exc}")
+            result.error(
+                f"Invalid Custom Generator Matrix:\n{exc}\n\n"
+                "Ensure rows are linearly independent over GF(2) and k <= n.",
+                title="Block FEC Decoder",
+            )
+            return result
         code_name = f"Custom({n_block},{k_block})"
 
         def _custom_dec(block: np.ndarray) -> Tuple[np.ndarray, int]:
