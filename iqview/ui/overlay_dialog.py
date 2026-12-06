@@ -112,16 +112,15 @@ class OverlayDialog(QDialog):
         shape_row.addWidget(self.cb_shape, 1)
         root.addLayout(shape_row)
 
-        # Resizable vertical splitter: Top = Geometry + Style, Bottom = Annotation + Advanced
-        self.main_splitter = QSplitter(Qt.Orientation.Vertical, self)
-
-        top_scroll = QScrollArea()
-        top_scroll.setWidgetResizable(True)
-        top_scroll.setFrameShape(QFrame.Shape.NoFrame)
-        top_container = QWidget()
-        top_lay = QVBoxLayout(top_container)
-        top_lay.setContentsMargins(0, 0, 4, 4)
-        top_lay.setSpacing(8)
+        # Single unified scrollable form hosting Geometry, Style, Annotation, and Advanced
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        form_container = QWidget()
+        body_lay = QVBoxLayout(form_container)
+        body_lay.setContentsMargins(0, 0, 6, 4)
+        body_lay.setSpacing(8)
 
         # ── 2. Geometry ────────────────────────────────────────────────
         geo_grp = QGroupBox("Geometry")
@@ -142,7 +141,7 @@ class OverlayDialog(QDialog):
             self._geo_stack.addWidget(pane)
 
         geo_lay.addWidget(self._geo_stack)
-        top_lay.addWidget(geo_grp, 1)
+        body_lay.addWidget(geo_grp)
 
         # Connect shape selector → switch pane
         self.cb_shape.currentIndexChanged.connect(self._on_shape_changed)
@@ -152,13 +151,13 @@ class OverlayDialog(QDialog):
         style_form = QFormLayout(style_grp)
         style_form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
 
-        # Fill colour
+        # Fill color
         self._fill_color = "#00aaff"
         self.btn_color = QPushButton()
-        self.btn_color.setMinimumHeight(28)
+        self.btn_color.setMinimumHeight(26)
         self._update_color_btn(self.btn_color, self._fill_color)
         self.btn_color.clicked.connect(lambda: self._pick_color('fill'))
-        style_form.addRow("Fill Colour:", self.btn_color)
+        style_form.addRow("Fill Color:", self.btn_color)
 
         # Alpha
         alpha_row = QHBoxLayout()
@@ -179,11 +178,11 @@ class OverlayDialog(QDialog):
         self.sp_border_w.setValue(2)
         style_form.addRow("Border Width (px):", self.sp_border_w)
 
-        # Border colour  (with "use fill colour" checkbox)
+        # Border color (with "use fill color" checkbox)
         border_color_row = QHBoxLayout()
         self._border_color = ""
         self.btn_border_color = QPushButton()
-        self.btn_border_color.setMinimumHeight(28)
+        self.btn_border_color.setMinimumHeight(26)
         self._update_color_btn(self.btn_border_color, self._fill_color)
         self.btn_border_color.clicked.connect(lambda: self._pick_color('border'))
         self.chk_border_auto = QCheckBox("Same as fill")
@@ -192,7 +191,7 @@ class OverlayDialog(QDialog):
         self.btn_border_color.setEnabled(False)
         border_color_row.addWidget(self.btn_border_color, 1)
         border_color_row.addWidget(self.chk_border_auto)
-        style_form.addRow("Border Colour:", border_color_row)
+        style_form.addRow("Border Color:", border_color_row)
 
         # Border style
         self.cb_border_style = QComboBox()
@@ -200,18 +199,7 @@ class OverlayDialog(QDialog):
             self.cb_border_style.addItem(s.capitalize(), s)
         style_form.addRow("Border Style:", self.cb_border_style)
 
-        top_lay.addWidget(style_grp)
-        top_scroll.setWidget(top_container)
-        top_scroll.setMinimumHeight(150)
-        self.main_splitter.addWidget(top_scroll)
-
-        bottom_scroll = QScrollArea()
-        bottom_scroll.setWidgetResizable(True)
-        bottom_scroll.setFrameShape(QFrame.Shape.NoFrame)
-        bottom_container = QWidget()
-        bottom_lay = QVBoxLayout(bottom_container)
-        bottom_lay.setContentsMargins(0, 4, 4, 0)
-        bottom_lay.setSpacing(8)
+        body_lay.addWidget(style_grp)
 
         # ── 4. Annotation ──────────────────────────────────────────────
         ann_grp = QGroupBox("Annotation")
@@ -233,7 +221,7 @@ class OverlayDialog(QDialog):
             self.cb_tag_pos.addItem(pos.replace("-", " ").title(), pos)
         ann_form.addRow("Tag position:", self.cb_tag_pos)
 
-        bottom_lay.addWidget(ann_grp, 1)
+        body_lay.addWidget(ann_grp)
 
         # ── 5. Advanced ────────────────────────────────────────────────
         adv_grp = QGroupBox("Advanced")
@@ -250,13 +238,10 @@ class OverlayDialog(QDialog):
         self.le_source.setText("user")
         adv_form.addRow("Source:", self.le_source)
 
-        bottom_lay.addWidget(adv_grp)
-        bottom_scroll.setWidget(bottom_container)
-        bottom_scroll.setMinimumHeight(115)
-        self.main_splitter.addWidget(bottom_scroll)
-
-        configure_splitter(self.main_splitter, sizes=[270, 175], stretch_factors=[3, 2])
-        root.addWidget(self.main_splitter, 1)
+        body_lay.addWidget(adv_grp)
+        body_lay.addStretch(1)
+        scroll.setWidget(form_container)
+        root.addWidget(scroll, 1)
 
         # ── Dialog buttons ─────────────────────────────────────────────
         buttons = QDialogButtonBox(
