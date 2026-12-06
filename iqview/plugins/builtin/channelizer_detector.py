@@ -450,8 +450,12 @@ def run(samples: np.ndarray, info) -> PluginResult:
 
     thresh_mult = float(10.0 ** (float(np.clip(threshold_db, -100.0, 200.0)) / 10.0))
 
+    nyq_lo = fc - 0.5 * fs
+    nyq_hi = fc + 0.5 * fs
+    f_start_eff = max(nyq_lo, min(f_start, nyq_hi))
+    f_end_eff   = max(nyq_lo, min(f_end, nyq_hi))
     channel_fcs = _compute_channel_centers(
-        f_start, f_end, ref_channel_fc, channel_spacing, overlap
+        f_start_eff, f_end_eff, ref_channel_fc, channel_spacing, overlap
     )
     num_channels = len(channel_fcs)
     if num_channels == 0:
@@ -496,6 +500,9 @@ def run(samples: np.ndarray, info) -> PluginResult:
     debug_active_channels = []
     init_samples = init_chunks * chunk_size
 
+    nyq_bin_lo = -(total_in // 2)
+    nyq_bin_hi = (total_in - 1) // 2
+
     for ch_idx, f_ch in enumerate(channel_fcs):
         if info.is_cancelled():
             break
@@ -506,9 +513,15 @@ def run(samples: np.ndarray, info) -> PluginResult:
 
         f_offset = f_ch - fc
         center_bin = int(round(f_offset * duration))
-        idx_bins = (center_bin + rel_bins) % total_in
+        signed_bins = center_bin + rel_bins
+        in_nyquist = (signed_bins >= nyq_bin_lo) & (signed_bins <= nyq_bin_hi)
+        if not np.any(in_nyquist):
+            continue
+        idx_bins = signed_bins % total_in
 
         X_ch = X_full[idx_bins] * H_scaled
+        if not np.all(in_nyquist):
+            X_ch[~in_nyquist] = 0.0
         ch_iq = sp_fft.ifft(X_ch, overwrite_x=True).astype(np.complex64, copy=False)
 
         if len(ch_iq) < max(L, n):
