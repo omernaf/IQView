@@ -845,6 +845,8 @@ class MarkerPanel(QFrame):
             from PyQt6.QtWidgets import QLineEdit
             i   = len(self._overlay_rows)
             row = QWidget()
+            row.setObjectName("overlay_row")
+            row.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
             rl  = QHBoxLayout(row)
             rl.setContentsMargins(5, 0, 5, 0)
             rl.setSpacing(8)
@@ -1010,7 +1012,7 @@ class MarkerPanel(QFrame):
             is_sel = (oid is not None and oid == overlay_id)
             if is_sel:
                 rd['widget'].setStyleSheet(
-                    "background: rgba(0, 170, 255, 0.18); border-radius: 4px;"
+                    "QWidget#overlay_row { background: rgba(0, 170, 255, 0.18); border-radius: 4px; }"
                 )
                 target_widget = rd['widget']
             else:
