@@ -112,41 +112,69 @@ def _estimate_baud_rate(f_demod: np.ndarray, fs: float) -> float:
     if n < 12 or fs <= 0:
         return max(100.0, fs / 8.0)
 
-    # 1. Cyclostationary tone of |df/dt|
-    df = np.abs(np.diff(f_demod))
-    max_seg = 65536
-    df_seg = df[:max_seg]
-    df_seg = df_seg - np.mean(df_seg)
-    nfft = max(256, min(max_seg * 2, 1 << int(np.ceil(np.log2(max(1, len(df_seg)) * 4)))))
-    win = np.hanning(len(df_seg))
-    spec = np.abs(sp_fft.rfft(df_seg * win, n=nfft))
-    freqs = sp_fft.rfftfreq(nfft, d=1.0 / fs)
+    # 1. Multi-scale cyclostationary tone of |df/dt|
+    # Search octave block-averaged scales so effective sps falls in [2.1, 32]
+    # and high-frequency FM discriminator noise is suppressed on wide channels (sps > 64).
+    best_score = -1.0
+    baud_fft = fs / 4.0
+    best_m = 1
 
-    f_min = max(fs / max(n * 0.5, 4.0), fs / 64.0)
-    f_max = fs / 2.1
-    valid = (freqs >= f_min) & (freqs <= f_max)
-    if np.any(valid):
+    for m in (1, 4, 16, 64, 256):
+        n_m = n // m
+        if n_m < 16:
+            break
+        if m == 1:
+            f_m = f_demod
+        else:
+            f_m = f_demod[: n_m * m].reshape(n_m, m).mean(axis=1)
+        fs_m = fs / m
+
+        df = np.abs(np.diff(f_m))
+        max_seg = 65536
+        df_seg = df[:max_seg]
+        df_seg = df_seg - np.mean(df_seg)
+        nfft = max(256, min(max_seg * 2, 1 << int(np.ceil(np.log2(max(1, len(df_seg)) * 4)))))
+        win = np.hanning(len(df_seg))
+        spec = np.abs(sp_fft.rfft(df_seg * win, n=nfft))
+        freqs = sp_fft.rfftfreq(nfft, d=1.0 / fs_m)
+
+        f_min = max(fs_m / max(len(df_seg) * 0.5, 4.0), 3.0 * fs_m / nfft, fs_m / 32.0)
+        f_max = fs_m / 2.1
+        valid = (freqs >= f_min) & (freqs <= f_max)
+        if not np.any(valid):
+            continue
         sub_spec = spec[valid]
         sub_freqs = freqs[valid]
+        med = float(np.median(sub_spec))
+        if med <= 1e-20:
+            continue
         peak_idx = int(np.argmax(sub_spec))
-        baud_fft = float(sub_freqs[peak_idx])
-    else:
-        baud_fft = fs / 4.0
+        score = float(sub_spec[peak_idx]) / med
+        if score > best_score:
+            best_score = score
+            baud_fft = float(sub_freqs[peak_idx])
+            best_m = m
 
-    # 2. Zero-crossing interval check to avoid harmonic lock
-    signs = f_demod >= 0.0
-    zc = np.where( signs[1:] != signs[:-1] )[0]
+    # 2. Zero-crossing interval check at the winning scale to avoid harmonic lock
+    n_ref = n // best_m
+    f_ref = f_demod if best_m == 1 else f_demod[: n_ref * best_m].reshape(n_ref, best_m).mean(axis=1)
+    fs_ref = fs / best_m
+    signs = f_ref >= 0.0
+    zc = np.where(signs[1:] != signs[:-1])[0]
     if len(zc) >= 3:
         intervals = np.diff(zc).astype(np.float64)
-        # Minimum symbol duration is around the 20th-35th percentile of zero-crossing intervals
-        t_sym_samples = float(np.percentile(intervals, 25.0))
-        if t_sym_samples >= 2.0:
-            baud_zc = fs / t_sym_samples
-            # If FFT picked 2x harmonic of zero-crossing baud, prefer fundamental
-            if 1.75 * baud_zc <= baud_fft <= 2.25 * baud_zc:
-                return baud_zc
+        # Filter out 1-sample noise glitches when estimating symbol period
+        long_intervals = intervals[intervals >= 2.0]
+        if len(long_intervals) >= 3:
+            # Minimum symbol duration is around the 25th percentile of zero-crossing intervals
+            t_sym_samples = float(np.percentile(long_intervals, 25.0))
+            if t_sym_samples >= 2.0:
+                baud_zc = fs_ref / t_sym_samples
+                # If FFT picked 2x harmonic of zero-crossing baud, prefer fundamental
+                if 1.75 * baud_zc <= baud_fft <= 2.25 * baud_zc:
+                    return float(np.clip(baud_zc, max(1.0, fs / 4096.0), fs / 2.0))
 
-    return float(np.clip(baud_fft, fs / 100.0, fs / 2.0))
+    return float(np.clip(baud_fft, max(1.0, fs / 4096.0), fs / 2.0))
 
 
 def _demodulate_fsk_burst(
