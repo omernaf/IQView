@@ -44,8 +44,8 @@ class MultiRowSpectrogramView(QWidget):
 
         self._inner = QWidget()
         self._inner_layout = QVBoxLayout(self._inner)
-        self._inner_layout.setContentsMargins(4, 4, 4, 4)
-        self._inner_layout.setSpacing(6)
+        self._inner_layout.setContentsMargins(0, 2, 0, 2)
+        self._inner_layout.setSpacing(2)
         self._scroll.setWidget(self._inner)
 
     # ------------------------------------------------------------------
@@ -89,10 +89,11 @@ class MultiRowSpectrogramView(QWidget):
 
             # -- Row title label --
             label = QLabel()
-            label.setFixedHeight(18)
+            label.setFixedHeight(20)
+            border_top = f"border-top: 1px solid {p.border};" if idx > 0 else "border-top: none;"
             label.setStyleSheet(
-                f"color: {p.text_dim}; font-size: 10px; "
-                f"background-color: {p.bg_main}; padding: 2px 4px;"
+                f"color: {p.text_dim}; font-size: 10px; font-weight: bold; "
+                f"background-color: {p.plot_bg}; {border_top} padding: 2px 6px 0px 50px;"
             )
 
             # -- PlotWidget with CustomViewBox so all interactions match the main view --
@@ -876,17 +877,18 @@ class MultiRowSpectrogramView(QWidget):
         p = self._palette()
 
         self._scroll.setStyleSheet(
-            f"QScrollArea {{ background-color: {p.bg_main}; border: none; }}"
+            f"QScrollArea {{ background-color: {p.plot_bg}; border: none; }}"
         )
         self._inner.setStyleSheet(
-            f"QWidget {{ background-color: {p.bg_main}; }}"
+            f"QWidget {{ background-color: {p.plot_bg}; }}"
         )
 
-        for row in self.rows:
+        for idx, row in enumerate(self.rows):
             row['widget'].setBackground(p.plot_bg)
+            border_top = f"border-top: 1px solid {p.border};" if idx > 0 else "border-top: none;"
             row['label'].setStyleSheet(
-                f"color: {p.text_dim}; font-size: 10px; "
-                f"background-color: {p.bg_main}; padding: 2px 4px;"
+                f"color: {p.text_dim}; font-size: 10px; font-weight: bold; "
+                f"background-color: {p.plot_bg}; {border_top} padding: 2px 6px 0px 50px;"
             )
             vb = row['plot'].getViewBox()
             if hasattr(vb, 'refresh_theme'):
