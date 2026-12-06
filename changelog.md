@@ -30,6 +30,7 @@
 - **Descending FFT Size Dropdown Ordering**: Reversed the FFT Size dropdown lists in both the main sidebar (`SidePanel`) and Settings dialog (`SettingsDialog`) to order from largest to smallest (`65536` down to `32`), so scrolling up over the dropdown increases FFT size and scrolling down decreases it.
 
 ### Fixed
+- **Plugins Quick Run Empty Dropdown Placeholder (`iqview/ui/marker_panel.py`)**: Added `"Select a plugin…"` placeholder text to `cb_quick_plugin` so the Quick Run dropdown no longer appears as a blank box when empty or unselected.
 - **Sticky Column Headers in Overlay & Endless Marker Tables (`iqview/ui/marker_panel.py`, `iqview/ui/base_1d/endless_marker_list.py`)**: Pinned the `# | Shape | Tag` and `ID | Sam/Bin | Pos` headers above their `QScrollArea` containers so column titles stay visible while scrolling long lists.
 - **Overlay Row Column Alignment With `Open in OrBit` (`iqview/ui/marker_panel.py`)**: Enabled `setRetainSizeWhenHidden(True)` on `btn_orbit` whenever at least one overlay carries demodulated bits (and disabled it when none do) so `Tag`, `Inspect`, `Hide`, `Lock`, `Edit`, and `Del` stay vertically aligned across all overlay rows.
 - **Light Theme Plugin Pill Borders & Overlay Index Contrast (`iqview/ui/marker_panel.py`)**: Replaced hardcoded `#444444` `Active Overlays` pill borders with theme-aware `p.border` / `p.bg_input`, and automatically adjusted low-contrast bright/dark overlay `#` index colors against the active Light/Dark theme.

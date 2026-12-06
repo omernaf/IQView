@@ -406,6 +406,7 @@ class MarkerPanel(QFrame):
         self.cb_quick_plugin = QComboBox()
         self.cb_quick_plugin.setFixedHeight(24)
         self.cb_quick_plugin.setMinimumWidth(160)
+        self.cb_quick_plugin.setPlaceholderText("Select a plugin…")
         self.cb_quick_plugin.setToolTip("Quick-select a plugin or chain to run/configure")
         self.cb_quick_plugin.currentIndexChanged.connect(self._on_quick_plugin_changed)
 
