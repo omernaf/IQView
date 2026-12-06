@@ -71,7 +71,11 @@ def _snapshot_overlay_for_thread(o) -> Any:
         except Exception:
             pass
         clone.iq = view
+        clone._snapshot_iq_id = id(view)
+    else:
+        clone._snapshot_iq_id = None
     clone.fs = saved_fs
+    clone._snapshot_fs = saved_fs
     return clone
 
 

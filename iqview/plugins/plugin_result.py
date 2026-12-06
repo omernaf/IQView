@@ -104,10 +104,30 @@ class PluginResult:
                     "shape", "points", "center", "radii", "color", "alpha",
                     "border_width", "border_color", "border_style",
                     "display_str", "hover_str", "tag_pos", "visible",
-                    "locked", "z_order", "metadata", "iq", "fs",
+                    "locked", "z_order", "metadata",
                 ):
                     if hasattr(ov, attr):
                         fields[attr] = getattr(ov, attr)
+                # Only include iq/fs when explicitly attached or modified relative to the
+                # read-only thread snapshot, so untouched snapshot views never overwrite
+                # main-thread writable IQ or defeat update_overlay()'s geom_changed check.
+                ov_iq = getattr(ov, "iq", None)
+                ov_fs = getattr(ov, "fs", None)
+                has_snap = hasattr(ov, "_snapshot_iq_id")
+                if has_snap:
+                    snap_id = getattr(ov, "_snapshot_iq_id", None)
+                    iq_changed = (
+                        (ov_iq is None and snap_id is not None)
+                        or (ov_iq is not None and id(ov_iq) != snap_id)
+                    )
+                    if iq_changed:
+                        fields["iq"] = ov_iq
+                        fields["fs"] = ov_fs
+                    elif ov_fs != getattr(ov, "_snapshot_fs", None) and ov_fs is not None:
+                        fields["fs"] = ov_fs
+                elif ov_iq is not None:
+                    fields["iq"] = ov_iq
+                    fields["fs"] = ov_fs
         self._updates.append((str(overlay_id), fields))
         return self
 
