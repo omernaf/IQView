@@ -30,3 +30,4 @@ profile_results.prof
 # Local bug audit & fix tracking logs
 BUG_AUDIT_REPORT.md
 BUG_FIX_LOG.md
+UI_AUDIT_REPORT.md
