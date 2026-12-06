@@ -177,6 +177,52 @@ def _estimate_baud_rate(f_demod: np.ndarray, fs: float) -> float:
     return float(np.clip(baud_fft, max(1.0, fs / 4096.0), fs / 2.0))
 
 
+def _estimate_cfo_and_fdev(core: np.ndarray, fs: float) -> tuple[float, float]:
+    """
+    Estimate CFO and frequency deviation using outlier-trimmed 1D 2-means clustering
+    with Ashman's D unimodality guard so >85% unbalanced and constant-tone bursts
+    do not collapse `cfo_hz` onto the majority tone.
+    """
+    p1, p99 = np.percentile(core, [1.0, 99.0])
+    clipped = core[(core >= p1) & (core <= p99)]
+    if len(clipped) < 4:
+        clipped = core
+
+    c_lo = float(np.percentile(clipped, 2.0))
+    c_hi = float(np.percentile(clipped, 98.0))
+    span = c_hi - c_lo
+
+    # Noiseless / ultra-high-SNR constant tone (e.g. all-1s or all-0s)
+    if span < max(1.0, 1e-4 * fs):
+        return 0.0, max(1.0, abs(float(np.median(clipped))))
+
+    for _ in range(8):
+        mid = 0.5 * (c_lo + c_hi)
+        lo_vals = clipped[clipped <= mid]
+        hi_vals = clipped[clipped > mid]
+        if len(lo_vals) == 0 or len(hi_vals) == 0:
+            return 0.0, max(1.0, abs(float(np.median(clipped))))
+        new_lo = float(np.median(lo_vals))
+        new_hi = float(np.median(hi_vals))
+        if abs(new_lo - c_lo) < 1e-6 and abs(new_hi - c_hi) < 1e-6:
+            c_lo, c_hi = new_lo, new_hi
+            break
+        c_lo, c_hi = new_lo, new_hi
+
+    mid = 0.5 * (c_lo + c_hi)
+    lo_vals = clipped[clipped <= mid]
+    hi_vals = clipped[clipped > mid]
+    std_lo = float(np.std(lo_vals)) if len(lo_vals) > 1 else 0.0
+    std_hi = float(np.std(hi_vals)) if len(hi_vals) > 1 else 0.0
+    denom = float(np.hypot(std_lo, std_hi))
+    ashman_d = (np.sqrt(2.0) * (c_hi - c_lo) / denom) if denom > 1e-9 else float("inf")
+    if ashman_d < 2.85 and abs(mid) > 0.5 * (c_hi - c_lo):
+        # Unimodal shifted tone (all-1s or all-0s in noise): preserve 0 Hz discriminator center
+        return 0.0, max(1.0, abs(float(np.median(clipped))))
+
+    return 0.5 * (c_lo + c_hi), max(1.0, 0.5 * (c_hi - c_lo))
+
+
 def _demodulate_fsk_burst(
     iq: np.ndarray,
     fs: float,
@@ -213,13 +259,11 @@ def _demodulate_fsk_burst(
     dphi = np.angle(prod).astype(np.float64)
     f_inst = dphi * (fs / (2.0 * np.pi))
 
-    # Robust CFO and frequency deviation estimation using inner percentiles
+    # Robust CFO and frequency deviation estimation supporting unbalanced bitstreams
     core = f_inst[max(1, len(f_inst) // 10) : max(2, len(f_inst) - len(f_inst) // 10)]
     if len(core) < 4:
         core = f_inst
-    p15, p85 = np.percentile(core, [15.0, 85.0])
-    cfo_hz = 0.5 * float(p15 + p85)
-    f_dev_hz = max(1.0, 0.5 * float(p85 - p15))
+    cfo_hz, f_dev_hz = _estimate_cfo_and_fdev(core, fs)
 
     f_demod = f_inst - cfo_hz
     if invert_bits:
@@ -236,15 +280,15 @@ def _demodulate_fsk_burst(
     else:
         f_filt = f_demod
 
-    # Symbol clock recovery: search fractional sampling phase tau in [0, sps)
+    # Symbol clock recovery: search full fractional sampling phase tau in [0, sps)
     # that maximizes the mean absolute eye opening
     idx_grid = np.arange(len(f_filt), dtype=np.float64)
-    n_phases = 24
+    n_phases = 32
     best_tau = 0.5 * sps
     best_eye = -1.0
 
-    for tau in np.linspace(0.1 * sps, 0.9 * sps, n_phases):
-        sample_pos = np.arange(tau, len(f_filt) - 0.1 * sps, sps)
+    for tau in np.linspace(0.0, sps, n_phases, endpoint=False):
+        sample_pos = np.arange(tau, len(f_filt), sps)
         if len(sample_pos) < 1:
             continue
         vals = np.interp(sample_pos, idx_grid, f_filt)
