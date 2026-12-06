@@ -85,6 +85,8 @@ class EndlessMarkerListWidget(QWidget):
         # 3. Synchronize row count
         while len(self._endless_rows) > len(markers):
             row_data = self._endless_rows.pop()
+            row_data['widget'].hide()
+            row_data['widget'].setParent(None)
             row_data['widget'].deleteLater()
 
         while len(self._endless_rows) < len(markers):

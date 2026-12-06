@@ -149,6 +149,7 @@ class MultiRowSpectrogramView(QWidget):
             for w in (row['label'], row['widget']):
                 self._inner_layout.removeWidget(w)
                 w.hide()
+                w.setParent(None)
                 w.deleteLater()
 
     # ------------------------------------------------------------------

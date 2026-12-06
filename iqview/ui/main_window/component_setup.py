@@ -528,7 +528,10 @@ class UIComponentsMixin:
         if index > 0:  # Don't close Spectrogram
             widget = self.tabs.widget(index)
             self.tabs.removeTab(index)
-            widget.deleteLater()
+            if widget is not None:
+                widget.hide()
+                widget.setParent(None)
+                widget.deleteLater()
             self.update_tab_names()
 
     def update_tab_names(self):

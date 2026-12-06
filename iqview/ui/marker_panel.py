@@ -838,6 +838,8 @@ class MarkerPanel(QFrame):
         # Sync row count
         while len(self._overlay_rows) > len(overlays):
             rd = self._overlay_rows.pop()
+            rd['widget'].hide()
+            rd['widget'].setParent(None)
             rd['widget'].deleteLater()
         while len(self._overlay_rows) < len(overlays):
             from PyQt6.QtWidgets import QLineEdit
@@ -1149,6 +1151,8 @@ class MarkerPanel(QFrame):
         # Remove excess rows
         while len(self._endless_rows) > len(markers):
             row_data = self._endless_rows.pop()
+            row_data['widget'].hide()
+            row_data['widget'].setParent(None)
             row_data['widget'].deleteLater()
 
         # Add missing rows
@@ -1408,6 +1412,8 @@ class MarkerPanel(QFrame):
         # Sync row count
         while len(self._plugin_rows) > len(plugins_data):
             rd = self._plugin_rows.pop()
+            rd['widget'].hide()
+            rd['widget'].setParent(None)
             rd['widget'].deleteLater()
         while len(self._plugin_rows) < len(plugins_data):
             row = QWidget()
@@ -1585,8 +1591,11 @@ class MarkerPanel(QFrame):
 
         while self.plugin_pills_layout.count():
             item = self.plugin_pills_layout.takeAt(0)
-            if item.widget():
-                item.widget().deleteLater()
+            w = item.widget()
+            if w is not None:
+                w.hide()
+                w.setParent(None)
+                w.deleteLater()
 
         counts = {}
         vis_map = {}
