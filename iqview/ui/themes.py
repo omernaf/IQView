@@ -125,6 +125,26 @@ def get_main_stylesheet(theme_name):
         }}
         QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus {{ border-color: {p.accent}; }}
         QLineEdit[readOnly="true"] {{ color: {p.text_dim}; background-color: {p.bg_widget}; }}
+
+        QPlainTextEdit, QTextEdit, QTextBrowser {{
+            background-color: {p.bg_input};
+            color: {p.text_main};
+            border: 1px solid {p.border};
+            border-radius: 4px;
+            font-size: 11px;
+        }}
+        QPlainTextEdit:focus, QTextEdit:focus {{ border-color: {p.accent}; }}
+
+        QScrollArea {{
+            background-color: transparent;
+            border: none;
+        }}
+        QScrollArea > QWidget#qt_scrollarea_viewport {{
+            background-color: transparent;
+        }}
+        QScrollArea > QWidget#qt_scrollarea_viewport > QWidget {{
+            background-color: transparent;
+        }}
         
         QComboBox {{ 
             background-color: {p.bg_input}; 
