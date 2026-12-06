@@ -9,9 +9,10 @@ Accessible via the sidebar Logs button or the global keybind (default: 'L').
 
 from __future__ import annotations
 
+import collections
 import os
 import time
-from typing import List, Optional
+from typing import Deque, List, Optional
 
 from PyQt6 import QtCore, QtGui, QtWidgets
 from PyQt6.QtCore import Qt, QRegularExpression
@@ -113,7 +114,8 @@ class LogViewerDialog(QDialog):
         super().__init__(parent)
         self.parent_window = parent
         self.log_manager = LogManager.get_instance()
-        self._filtered_entries: List[LogEntry] = []
+        self._max_entries = int(getattr(self.log_manager, "_max_entries", 10000) or 10000)
+        self._filtered_entries: Deque[LogEntry] = collections.deque(maxlen=self._max_entries)
 
         self.setWindowTitle("Application Logs — IQView")
         self.setSizeGripEnabled(True)
@@ -181,6 +183,7 @@ class LogViewerDialog(QDialog):
         self.text_edit = QPlainTextEdit()
         self.text_edit.setReadOnly(True)
         self.text_edit.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
+        self.text_edit.setMaximumBlockCount(self._max_entries)
 
         # Monospace font
         fixed_font = QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont)
@@ -291,10 +294,10 @@ class LogViewerDialog(QDialog):
         stream_choice = self.stream_combo.currentText()
 
         all_entries = self.log_manager.get_entries()
-        self._filtered_entries = [
-            e for e in all_entries
-            if self._matches_filter(e, query, level_choice, stream_choice)
-        ]
+        self._filtered_entries = collections.deque(
+            (e for e in all_entries if self._matches_filter(e, query, level_choice, stream_choice)),
+            maxlen=self._max_entries,
+        )
 
         text = "\n".join(e.format_line() for e in self._filtered_entries)
 
@@ -309,8 +312,16 @@ class LogViewerDialog(QDialog):
         self._update_status()
 
     def _update_status(self) -> None:
-        total = len(self.log_manager.get_entries())
-        showing = len(self._filtered_entries)
+        all_entries = self.log_manager.get_entries()
+        total = len(all_entries)
+        # Drop any filtered entries that have already been evicted from the ring buffer
+        if all_entries and self._filtered_entries:
+            oldest_ts = all_entries[0].timestamp
+            while self._filtered_entries and self._filtered_entries[0].timestamp < oldest_ts:
+                self._filtered_entries.popleft()
+        elif not all_entries:
+            self._filtered_entries.clear()
+        showing = min(len(self._filtered_entries), total)
         if total == showing:
             self.status_lbl.setText(f"{total:,} log entries")
         else:
