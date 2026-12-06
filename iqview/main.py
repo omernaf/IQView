@@ -154,6 +154,7 @@ def main():
     
     # Priority: 1. User Input, 2. Auto-detection from filename, 3. App Settings
     type_str = args.type
+    user_type = args.type is not None
     user_rate = args.rate is not None
     user_fc = args.fc is not None
     fs = args.rate if user_rate else float(sm.get("core/fs", 1e6))
@@ -201,7 +202,7 @@ def main():
     if is_audio or is_caudio:
         # Audio files carry their own dtype and fs — handled like .mat
         dtype = np.float32
-        is_complex = False
+        is_complex = bool(is_caudio)
     else:
         dtype = DTYPE_MAP[type_str]
         is_complex = dtype in [np.complex64, np.complex128, np.int16]
@@ -270,7 +271,35 @@ def main():
     if args.stdin:
         print("Reading IQ data from stdin...", flush=True)
         raw_stdin = sys.stdin.buffer.read()
-        if has_byte_slice:
+        if is_audio or is_caudio:
+            data_bytes, err_or_type, loaded_fs, loaded_fc, loaded_complex = load_audio_file(
+                raw_stdin, complex_iq=is_caudio
+            )
+            if data_bytes is not None:
+                if has_byte_slice:
+                    audio_size = len(data_bytes)
+                    if sb >= audio_size:
+                        print(f"Error: Start byte ({sb:,}) exceeds audio data size ({audio_size:,} bytes).", file=sys.stderr)
+                        sys.exit(1)
+                    if stop_byte is not None and stop_byte > audio_size:
+                        print(f"Warning: Requested stop byte ({stop_byte:,}) exceeds audio data size ({audio_size:,} bytes). Reading to end of data.", file=sys.stderr)
+                    data_source = data_bytes[sb:stop_byte]
+                else:
+                    data_source = data_bytes
+                type_str = err_or_type
+                fs = args.rate if user_rate else loaded_fs
+                fc = args.fc if user_fc else loaded_fc
+                is_complex = loaded_complex
+                dtype = np.float32
+            else:
+                startup_error = {
+                    "title": "Unsupported Audio Format",
+                    "message": f"<b>Could not decode audio stream from stdin:</b><br><br>"
+                               f"<pre style='font-family:Consolas;'>{err_or_type}</pre><br>"
+                               f"Supported formats: WAV, FLAC, OGG, AIFF, AU, W64, CAF, RF64, SD2"
+                }
+                data_source = None
+        elif has_byte_slice:
             stdin_size = len(raw_stdin)
             if sb >= stdin_size:
                 print(f"Error: Start byte ({sb:,}) exceeds stdin data size ({stdin_size:,} bytes).", file=sys.stderr)
@@ -283,7 +312,7 @@ def main():
         else:
             data_source = raw_stdin
             print(f"Read {len(data_source):,} bytes from stdin.", flush=True)
-    elif file_path and (is_audio or is_caudio or os.path.splitext(file_path)[1].lower() in AUDIO_EXTENSIONS):
+    elif file_path and (is_audio or is_caudio or (not user_type and os.path.splitext(file_path)[1].lower() in AUDIO_EXTENSIONS)):
         data_bytes, err_or_type, loaded_fs, loaded_fc, loaded_complex = load_audio_file(
             file_path, complex_iq=is_caudio
         )

@@ -1,3 +1,4 @@
+import io
 import os
 import sys
 import numpy as np
@@ -321,24 +322,28 @@ def load_audio_file(path, complex_iq=False):
                is_complex — False (normal) or True (complex IQ mode)
         On error returns (None, error_str, None, None, None).
     """
-    ext = os.path.splitext(path)[1].lower()
+    is_stream = isinstance(path, (bytes, bytearray)) or hasattr(path, "read")
+    ext = "" if is_stream else os.path.splitext(path)[1].lower()
+    src = io.BytesIO(path) if isinstance(path, (bytes, bytearray)) else path
 
     try:
         # ── Primary path: soundfile handles WAV + FLAC + OGG + AIFF + … ──────
         try:
             import soundfile as sf
-            data, fs = sf.read(path, dtype='float32', always_2d=True)
+            data, fs = sf.read(src, dtype='float32', always_2d=True)
             # soundfile already normalises integers to [-1.0, 1.0] when
             # dtype='float32' is requested — no further scaling needed.
         except ImportError:
             # ── Fallback: scipy.io.wavfile for plain PCM WAV only ────────────
-            if ext != '.wav':
+            if not is_stream and ext != '.wav':
                 raise RuntimeError(
                     f"soundfile is not installed. Only .wav files are supported "
                     f"without it. Install it with: pip install soundfile"
                 )
             from scipy.io import wavfile
-            fs, raw = wavfile.read(path)
+            if hasattr(src, "seek"):
+                src.seek(0)
+            fs, raw = wavfile.read(src)
             # Normalise integer dtypes to float32 [-1.0, 1.0]
             if raw.dtype == np.int16:
                 data = raw.astype(np.float32) / 32768.0
