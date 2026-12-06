@@ -1743,6 +1743,26 @@ class ScientificNumberEdit(QLineEdit):
         self.setValue(self.value())
 
 
+def _resolve_dialog_theme(widget, default: str = "Dark") -> str:
+    """Walk the Qt parent chain to resolve the active UI theme reliably."""
+    cur = widget.parent() if widget is not None else None
+    while cur is not None:
+        sm = getattr(cur, "settings_mgr", None)
+        if sm is not None:
+            return str(sm.get("ui/theme", default))
+        pw = getattr(cur, "parent_window", None)
+        if pw is not None:
+            pw_sm = getattr(pw, "settings_mgr", None)
+            if pw_sm is not None:
+                return str(pw_sm.get("ui/theme", default))
+        cur = cur.parent() if callable(getattr(cur, "parent", None)) else None
+    try:
+        from ..utils.settings_manager import SettingsManager
+        return str(SettingsManager().get("ui/theme", default))
+    except Exception:
+        return default
+
+
 class PluginDocDialog(QDialog):
     """Rich documentation dialog displaying a plugin's operation, algorithm, and parameter reference."""
 
@@ -1772,9 +1792,7 @@ class PluginDocDialog(QDialog):
 
         layout = QVBoxLayout(self)
 
-        theme = "Dark"
-        if self.parent() and hasattr(self.parent(), "parent_window"):
-            theme = self.parent().parent_window.settings_mgr.get("ui/theme", "Dark")
+        theme = _resolve_dialog_theme(self)
         from .themes import get_main_stylesheet, get_palette
         p = get_palette(theme)
 
@@ -2019,9 +2037,7 @@ class PluginConfigDialog(QDialog):
         form_layout.setSpacing(6)
         form_layout.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
         
-        theme = "Dark"
-        if self.parent() and hasattr(self.parent(), 'parent_window'):
-            theme = self.parent().parent_window.settings_mgr.get("ui/theme", "Dark")
+        theme = _resolve_dialog_theme(self)
         from .themes import get_main_stylesheet
         self.setStyleSheet(get_main_stylesheet(theme))
         
