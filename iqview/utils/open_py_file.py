@@ -67,7 +67,9 @@ def open_py_file(path: str, parent_hwnd: int = 0) -> OpenPyResult:
     if sys.platform == "win32":
         return _open_windows(path, parent_hwnd)
     if sys.platform == "darwin":
-        return _spawn_or_error(["open", path], "Could not open the file.")
+        # Use `-t` so macOS always opens the .py file in the user's default text editor
+        # instead of executing it via Python Launcher.app.
+        return _spawn_or_error(["open", "-t", path], "Could not open the file.")
     return _open_linux(path)
 
 
