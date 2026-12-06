@@ -770,12 +770,23 @@ class PluginManagerMixin:
             new_name = self._load_plugin_from_path(
                 path,
                 _persist=False,
-                _silent=True,
+                _silent=not self._is_on_gui_thread(),
                 _preserve_params=info.get("params"),
                 _builtin=info.get("builtin", False),
             )
-            if new_name:
-                return self._loaded_plugins.get(new_name)
+            if not new_name:
+                return None
+            if new_name != name and name in self._loaded_plugins:
+                old_info = self._loaded_plugins.get(name)
+                if old_info is not None and old_info.get("path") == path:
+                    old_mod = old_info.get("module")
+                    if old_mod is not None:
+                        sys.modules.pop(getattr(old_mod, "__name__", ""), None)
+                    del self._loaded_plugins[name]
+                    self._remove_plugin_from_history(name)
+                    if self._is_on_gui_thread():
+                        self._rebuild_plugins_menu()
+            return self._loaded_plugins.get(new_name)
         return self._loaded_plugins.get(name)
 
 
@@ -1034,6 +1045,7 @@ class PluginManagerMixin:
         info = self._hot_reload_if_modified(name)
         if info is None:
             return
+        name = info.get("name", name)
 
         if not self._has_data():
             QMessageBox.information(

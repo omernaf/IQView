@@ -30,6 +30,7 @@
 - **Descending FFT Size Dropdown Ordering**: Reversed the FFT Size dropdown lists in both the main sidebar (`SidePanel`) and Settings dialog (`SettingsDialog`) to order from largest to smallest (`65536` down to `32`), so scrolling up over the dropdown increases FFT size and scrolling down decreases it.
 
 ### Fixed
+- **Plugin Hot-Reload Syntax Error Handling & Rename Deduplication (`iqview/plugins/plugin_manager.py`)**: Aborted execution (returning `None` and showing the load error dialog on the GUI thread) instead of silently running stale cached code when a modified plugin fails to reload, and removed the old registry entry whenever `PLUGIN_NAME` changes on reload.
 - **Surface Syntax & Import Errors in `load_plugin()` (`iqview/plugins/plugin_manager.py`)**: Changed `load_plugin()` to pass `_silent=False` to `_load_plugin_from_path()` so syntax, import, or missing `run()` errors are reported in a clear dialog instead of silently swallowed.
 - **`Unload All Custom` Menu Enablement & Module Cleanup (`iqview/plugins/plugin_manager.py`)**: Enabled `Unload All Custom` only when at least one non-built-in plugin is loaded and cleaned up unloaded plugin modules from `sys.modules`.
 - **Register Dynamically Loaded Plugin Modules in `sys.modules` (`iqview/plugins/plugin_manager.py`)**: Registered plugin modules in `sys.modules` before `exec_module()` (and cleaned up on load error or hot-reload replacement) so plugins using `from __future__ import annotations` with `@dataclass` no longer crash on import.
