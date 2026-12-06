@@ -30,6 +30,7 @@
 - **Descending FFT Size Dropdown Ordering**: Reversed the FFT Size dropdown lists in both the main sidebar (`SidePanel`) and Settings dialog (`SettingsDialog`) to order from largest to smallest (`65536` down to `32`), so scrolling up over the dropdown increases FFT size and scrolling down decreases it.
 
 ### Fixed
+- **Settings Dialog Time & Frequency Plots Default Load & Checkbox Styling (`iqview/ui/settings_dialog.py`)**: Stopped passing `default=[]` to `SettingsManager.get("core/time_plots")` / `get("core/frequency_plots")` (which overrode `DEFAULT_SETTINGS` and unchecked every plot on fresh installs) and scoped `PlotItemWidget.set_theme()` selectors so `QCheckBox::indicator:checked`, `QSpinBox`, and `QComboBox` retain their themed fills.
 - **Settings Dialog Finite & Positive Parameter Validation (`iqview/ui/settings_dialog.py`)**: Validated finite positive `fs`, finite `fc`, finite `overlap`, and finite positive `filter_ripple`/`filter_stopband` in `SettingsDialog.save_settings()` before persisting to `QSettings`.
 - **Atomic `SettingsDialog.save_settings()` Commit (`iqview/ui/settings_dialog.py`)**: Staged all parsed settings before writing to `SettingsManager` so any validation error aborts cleanly with zero partial mutations persisted to disk.
 - **Sidebar Multi-Row `Inf`/`NaN` Overflow & Revert (`iqview/ui/side_panel.py`)**: Validated finite numeric inputs, caught `OverflowError`, and reverted invalid text in `SidePanel.on_multirow_edit_finished()`.

@@ -79,8 +79,13 @@ class PlotItemWidget(QWidget):
         self.set_theme(p)
 
     def set_theme(self, p):
-        # Explicit color to override system light-mode default for checkboxes/labels on Windows
-        self.setStyleSheet(f"background: transparent; color: {p.text_main};")
+        # Scope transparency to container/text so QCheckBox::indicator:checked,
+        # QSpinBox, and QComboBox keep their themed backgrounds.
+        self.setStyleSheet(
+            f"PlotItemWidget {{ background: transparent; }} "
+            f"QLabel {{ background: transparent; color: {p.text_main}; }} "
+            f"QCheckBox {{ background: transparent; color: {p.text_main}; }}"
+        )
 
 class SettingsDialog(QDialog):
     settingsApplied = pyqtSignal()
@@ -601,8 +606,8 @@ class SettingsDialog(QDialog):
             "magnitude", "magnitude [dB]", "magnitude^2"
         ]
         
-        # Load active/sorted plots from settings
-        saved_plots = self.mgr.get("core/time_plots", [])
+        # Load active/sorted plots from settings (do not pass default=[] or it overrides DEFAULT_SETTINGS)
+        saved_plots = self.mgr.get("core/time_plots") or []
         
         # 1. Add saved ones
         filter_len = int(self.mgr.get("core/inst_freq_filter_len", 7))
@@ -652,7 +657,7 @@ class SettingsDialog(QDialog):
             "imag", "imag [dBFS]", "phase", "unwrapped phase"
         ]
         
-        saved_freq_plots = self.mgr.get("core/frequency_plots", [])
+        saved_freq_plots = self.mgr.get("core/frequency_plots") or []
         psd_algo = str(self.mgr.get("core/psd_algorithm", "Welch"))
         
         # 1. Add saved ones (with alias mapping)
