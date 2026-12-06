@@ -37,12 +37,18 @@ class DetachedViewWindow(QMainWindow):
         if initial_pos is not None:
             self.move(initial_pos)
 
+        # Show child view and activate its layout BEFORE mapping the window so
+        # detaching an inactive tab never flashes a blank window for 100 ms.
+        if self.view:
+            self.view.show()
+            if self.view.layout():
+                self.view.layout().activate()
+
         # Visibility and layout kick
         self.show()
 
-        # Use a slight delay to ensure the window has been fully mapped
-        # and has its final geometry before forcing a layout refresh.
-        QTimer.singleShot(100, self._force_refresh)
+        # Schedule a next-tick geometry sync once the window is mapped.
+        QTimer.singleShot(0, self._force_refresh)
 
     def _setup_toolbar(self):
         """Add a slim toolbar with a Dock Back button at the top of the window."""
@@ -104,11 +110,11 @@ class DetachedViewWindow(QMainWindow):
             QToolBar#detached_toolbar QToolButton:hover {{
                 background-color: {p.accent_dim};
                 border-color: {p.accent};
-                color: {p.accent};
+                color: {p.text_header};
             }}
             QToolBar#detached_toolbar QToolButton:pressed {{
                 background-color: {p.accent};
-                color: {p.bg_main};
+                color: #ffffff;
             }}
         """
 
