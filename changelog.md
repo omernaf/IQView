@@ -30,6 +30,7 @@
 - **Descending FFT Size Dropdown Ordering**: Reversed the FFT Size dropdown lists in both the main sidebar (`SidePanel`) and Settings dialog (`SettingsDialog`) to order from largest to smallest (`65536` down to `32`), so scrolling up over the dropdown increases FFT size and scrolling down decreases it.
 
 ### Fixed
+- **`Unload All Custom` Menu Enablement & Module Cleanup (`iqview/plugins/plugin_manager.py`)**: Enabled `Unload All Custom` only when at least one non-built-in plugin is loaded and cleaned up unloaded plugin modules from `sys.modules`.
 - **Register Dynamically Loaded Plugin Modules in `sys.modules` (`iqview/plugins/plugin_manager.py`)**: Registered plugin modules in `sys.modules` before `exec_module()` (and cleaned up on load error or hot-reload replacement) so plugins using `from __future__ import annotations` with `@dataclass` no longer crash on import.
 - **Thread-Safe Filter Snapshot for Background Plugin `extract_iq()` (`iqview/ui/main_window/data_handler.py`, `iqview/plugins/plugin_manager.py`)**: Added `snapshot_filter_config()` on the GUI thread and passed `_filter_snapshot` into `extract_iq_segment()` inside `PluginContext.extract_iq_cb` so background plugin `QThread`s never touch `QGraphicsItem` (`filter_region`) or `QSettings` off-thread.
 - **`OverlayDialog` Waterfall Mode Default View Range (`iqview/ui/overlay_dialog.py`)**: Swapped and ordered `(t_min, t_max, f_lo, f_hi)` from `plot_item.viewRange()` when `spectrogram_view.is_waterfall` is active so Add Overlay defaults no longer swap Time and Frequency in Waterfall mode.

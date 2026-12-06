@@ -315,10 +315,11 @@ class PluginManagerMixin:
 
         menu.addSeparator()
 
+        has_custom = any(not v.get("builtin", False) for v in self._loaded_plugins.values())
         unload_action = QAction("Unload &All Custom", self)
         unload_action.setStatusTip("Remove all custom user-loaded plugins")
         unload_action.triggered.connect(self._unload_all_plugins)
-        unload_action.setEnabled(bool(self._loaded_plugins))
+        unload_action.setEnabled(has_custom)
         menu.addAction(unload_action)
 
         # Dynamic: one action per loaded plugin
@@ -784,6 +785,9 @@ class PluginManagerMixin:
 
     def unload_plugin(self, name: str) -> None:
         if name in self._loaded_plugins:
+            old_mod = self._loaded_plugins[name].get("module")
+            if old_mod is not None:
+                sys.modules.pop(getattr(old_mod, "__name__", ""), None)
             del self._loaded_plugins[name]
             self._save_plugin_paths()
             self._remove_plugin_from_history(name)
@@ -799,6 +803,9 @@ class PluginManagerMixin:
             self.statusBar().showMessage("No custom plugins to unload.", 3000)
             return
         for k in custom_names:
+            old_mod = self._loaded_plugins[k].get("module")
+            if old_mod is not None:
+                sys.modules.pop(getattr(old_mod, "__name__", ""), None)
             del self._loaded_plugins[k]
         self._save_plugin_paths()
         loaded_set = set(self._loaded_plugins.keys())
