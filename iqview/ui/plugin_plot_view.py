@@ -495,6 +495,8 @@ class PluginPlotView(Base1DPlotView):
         for btn in self.plot_buttons:
             self.mode_group.removeButton(btn)
             self.plot_buttons_layout.removeWidget(btn)
+            btn.hide()
+            btn.setParent(None)
             btn.deleteLater()
         self.plot_buttons.clear()
 
