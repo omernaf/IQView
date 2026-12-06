@@ -207,6 +207,8 @@ def run(samples: np.ndarray, info) -> PluginResult:
                 new_t1 = new_t0 + snap_time_s
             if abs(new_t0 - t0) > 1e-12 or abs(new_t1 - t1) > 1e-12:
                 t0, t1 = float(new_t0), float(new_t1)
+                item["iq"] = None
+                item["fs"] = None
                 item["changed"] = True
 
         if snap_freq_hz > 0:
@@ -216,6 +218,8 @@ def run(samples: np.ndarray, info) -> PluginResult:
                 new_f1 = new_f0 + snap_freq_hz
             if abs(new_f0 - f0) > 1e-6 or abs(new_f1 - f1) > 1e-6:
                 f0, f1 = float(new_f0), float(new_f1)
+                item["iq"] = None
+                item["fs"] = None
                 item["changed"] = True
 
         if min_dur_s > 0 and (t1 - t0) < min_dur_s:
