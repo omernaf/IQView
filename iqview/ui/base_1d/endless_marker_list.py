@@ -21,8 +21,14 @@ class EndlessMarkerListWidget(QWidget):
 
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
-        self.scroll.setStyleSheet("background: transparent; border: none;")
+        self.scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.scroll.setStyleSheet(
+            "QScrollArea { background: transparent; border: none; }"
+            "QScrollArea > QWidget#qt_scrollarea_viewport { background: transparent; }"
+        )
         self.scroll_content = QWidget()
+        self.scroll_content.setObjectName("mp_scroll_content")
+        self.scroll_content.setStyleSheet("QWidget#mp_scroll_content { background: transparent; }")
         self.scroll_layout = QVBoxLayout(self.scroll_content)
         self.scroll_layout.setContentsMargins(0, 0, 0, 0)
         self.scroll_layout.setSpacing(2)

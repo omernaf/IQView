@@ -316,9 +316,14 @@ class MarkerPanel(QFrame):
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
         self.scroll.setFrameShape(QFrame.Shape.NoFrame)
-        self.scroll.setStyleSheet("background: transparent;")
+        self.scroll.setStyleSheet(
+            "QScrollArea { background: transparent; border: none; }"
+            "QScrollArea > QWidget#qt_scrollarea_viewport { background: transparent; }"
+        )
         
         self.scroll_content = QWidget()
+        self.scroll_content.setObjectName("mp_scroll_content")
+        self.scroll_content.setStyleSheet("QWidget#mp_scroll_content { background: transparent; }")
         self.scroll_layout = QVBoxLayout(self.scroll_content)
         self.scroll_layout.setContentsMargins(0, 0, 10, 0)
         self.scroll_layout.setSpacing(4)
@@ -369,9 +374,14 @@ class MarkerPanel(QFrame):
         self.overlay_scroll = QScrollArea()
         self.overlay_scroll.setWidgetResizable(True)
         self.overlay_scroll.setFrameShape(QFrame.Shape.NoFrame)
-        self.overlay_scroll.setStyleSheet("background: transparent;")
+        self.overlay_scroll.setStyleSheet(
+            "QScrollArea { background: transparent; border: none; }"
+            "QScrollArea > QWidget#qt_scrollarea_viewport { background: transparent; }"
+        )
         
         self.overlay_scroll_content = QWidget()
+        self.overlay_scroll_content.setObjectName("mp_scroll_content")
+        self.overlay_scroll_content.setStyleSheet("QWidget#mp_scroll_content { background: transparent; }")
         self.overlay_scroll_layout = QVBoxLayout(self.overlay_scroll_content)
         self.overlay_scroll_layout.setContentsMargins(0, 0, 10, 0)
         self.overlay_scroll_layout.setSpacing(4)
@@ -468,9 +478,14 @@ class MarkerPanel(QFrame):
         self.plugins_scroll = QScrollArea()
         self.plugins_scroll.setWidgetResizable(True)
         self.plugins_scroll.setFrameShape(QFrame.Shape.NoFrame)
-        self.plugins_scroll.setStyleSheet("background: transparent;")
+        self.plugins_scroll.setStyleSheet(
+            "QScrollArea { background: transparent; border: none; }"
+            "QScrollArea > QWidget#qt_scrollarea_viewport { background: transparent; }"
+        )
         
         self.plugins_scroll_content = QWidget()
+        self.plugins_scroll_content.setObjectName("mp_scroll_content")
+        self.plugins_scroll_content.setStyleSheet("QWidget#mp_scroll_content { background: transparent; }")
         self.plugins_scroll_layout = QVBoxLayout(self.plugins_scroll_content)
         self.plugins_scroll_layout.setContentsMargins(0, 0, 10, 0)
         self.plugins_scroll_layout.setSpacing(4)
