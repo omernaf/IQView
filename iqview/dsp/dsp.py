@@ -119,17 +119,25 @@ def apply_filter(data, fs, f_min, f_max, filter_type="Elliptic", order=8, rp=0.1
     
     # 2. Apply zero-phase Low-Pass Filter
     #    filtfilt / sosfiltfilt filter forward then backward: zero net phase, zero group delay.
+    #    If the array is shorter than SciPy's default padlen (e.g. 3*numtaps for FIR or 3*(2*sections+1)
+    #    for SOS), retry zero-phase filtering with an explicit reduced padlen = len(data) - 1
+    #    (or padtype=None for 1-sample arrays) instead of ever falling back to causal filtering.
     try:
         if is_fir:
             data_filtered = signal.filtfilt(filter_data, [1.0], data_shifted)
         else:
             data_filtered = signal.sosfiltfilt(filter_data, data_shifted)
     except ValueError:
-        # Data segment shorter than ~3x filter length — fall back to causal (BSF will be approximate).
+        padlen = max(0, len(data_shifted) - 1)
+        padtype = "odd" if padlen > 0 else None
         if is_fir:
-            data_filtered = signal.lfilter(filter_data, [1.0], data_shifted)
+            data_filtered = signal.filtfilt(
+                filter_data, [1.0], data_shifted, padtype=padtype, padlen=padlen
+            )
         else:
-            data_filtered = signal.sosfilt(filter_data, data_shifted)
+            data_filtered = signal.sosfiltfilt(
+                filter_data, data_shifted, padtype=padtype, padlen=padlen
+            )
 
     # 3. Shift back to original frequency band
     #    Zero-phase filtering has no delay, so a simple conjugate reversal is exact.
