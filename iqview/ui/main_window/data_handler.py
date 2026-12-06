@@ -288,6 +288,9 @@ class DataHandlerMixin:
             filter_order=int(self.settings_mgr.get("core/filter_order", 8)),
             filter_ripple=float(self.settings_mgr.get("core/filter_ripple", 0.1)),
             filter_stopband=float(self.settings_mgr.get("core/filter_stopband", 60.0)),
+            filter_taps=int(self.settings_mgr.get("core/filter_taps", 101)),
+            fir_window=str(self.settings_mgr.get("core/fir_window", "Hamming")),
+            filter_bessel_norm=str(self.settings_mgr.get("core/filter_bessel_norm", "phase")),
         )
         mw = self._multirow_worker
         mw.progress.connect(lambda c, t, _w=mw: self.update_progress(c, t, _worker=_w))
@@ -565,6 +568,9 @@ class DataHandlerMixin:
             filter_order=int(self.settings_mgr.get("core/filter_order", 8)),
             filter_ripple=float(self.settings_mgr.get("core/filter_ripple", 0.1)),
             filter_stopband=float(self.settings_mgr.get("core/filter_stopband", 60.0)),
+            filter_taps=int(self.settings_mgr.get("core/filter_taps", 101)),
+            fir_window=str(self.settings_mgr.get("core/fir_window", "Hamming")),
+            filter_bessel_norm=str(self.settings_mgr.get("core/filter_bessel_norm", "phase")),
         )
         mw = self._multirow_worker
         mw.progress.connect(lambda c, t, _w=mw: self.update_progress(c, t, _worker=_w))
