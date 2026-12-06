@@ -972,9 +972,22 @@ class FrequencyDomainView(Base1DPlotView):
         self.update_scrollbars()
 
     def refresh_plot_style(self):
-        theme = self.settings_mgr.get("ui/theme", "Dark")
+        theme = self.settings_mgr.get("ui/theme", "Dark") if self.settings_mgr else "Dark"
         p = get_palette(theme)
-        self.plot_widget.setBackground(p.bg_widget)
+        self.plot_widget.setBackground(p.plot_bg)
+
+        from PyQt6.QtGui import QFont
+        font = QFont()
+        axis_font_size = int(self.settings_mgr.get("ui/axis_font_size", 10)) if self.settings_mgr else 10
+        font.setPointSize(axis_font_size)
+
+        grid_enabled = bool(self.settings_mgr.get("ui/grid_enabled", True)) if self.settings_mgr else True
+        grid_alpha = (int(self.settings_mgr.get("ui/grid_alpha", 30)) if self.settings_mgr else 30) / 100.0
+
+        self.plot_item.getAxis('left').setTickFont(font)
+        self.plot_item.getAxis('bottom').setTickFont(font)
+        self.plot_widget.showGrid(x=grid_enabled, y=grid_enabled, alpha=grid_alpha)
+
         self.plot_item.getAxis('bottom').setPen(p.text_dim)
         self.plot_item.getAxis('left').setPen(p.text_dim)
         self.plot_item.getAxis('bottom').setTextPen(p.text_dim)
