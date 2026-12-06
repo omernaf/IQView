@@ -12,6 +12,7 @@ from __future__ import annotations
 import copy
 import numpy as np
 from scipy import fft as sp_fft
+from scipy import special as sp_special
 
 from iqview import PluginResult
 
@@ -76,6 +77,7 @@ def _measure_burst(iq: np.ndarray, fs: float, obw_percent: float = 99.0):
     win_norm = max(float(np.sum(win ** 2)), 1e-20)
     if n <= nfft:
         spec = (np.abs(sp_fft.fftshift(sp_fft.fft(iq * win, n=nfft))) ** 2) / win_norm
+        count = 1
     else:
         # Average overlapping segments (Welch-style)
         step = max(1, nfft // 2)
@@ -91,13 +93,32 @@ def _measure_burst(iq: np.ndarray, fs: float, obw_percent: float = 99.0):
 
     freqs_rel = sp_fft.fftshift(sp_fft.fftfreq(nfft, d=1.0 / fs))
 
-    # Estimate noise floor per bin from the lowest 25% of spectral bins
-    sorted_spec = np.sort(spec)
-    noise_bin = max(float(np.median(sorted_spec[: max(4, nfft // 4)])), 1e-24)
+    # Unbiased Gamma/chi2 noise-floor estimator accounting for Welch averaging DOF.
+    # For 50%-overlapped Hann segments, adjacent-segment power correlation rho = 1/36.
+    if count <= 1:
+        k_eff = 1.0
+    else:
+        rho = 1.0 / 36.0
+        k_eff = count / (1.0 + 2.0 * ((count - 1.0) / count) * rho)
+
+    # Pass 1: Gamma-quantile-unbiased 25th-percentile initial estimate
+    c_25 = float(sp_special.gammaincinv(k_eff, 0.25) / k_eff)
+    noise_init = max(float(np.percentile(spec, 25.0)) / max(c_25, 1e-12), 1e-24)
+
+    # Pass 2: Truncated-Gamma unbiased mean over noise-classified bins (<= 99th pct)
+    u_99 = float(sp_special.gammaincinv(k_eff, 0.99) / k_eff)
+    is_noise = spec <= (noise_init * u_99)
+    if int(np.count_nonzero(is_noise)) >= max(8, nfft // 8):
+        trunc_factor = float(sp_special.gammainc(k_eff + 1.0, k_eff * u_99) / 0.99)
+        noise_bin = max(float(np.mean(spec[is_noise])) / max(trunc_factor, 1e-12), 1e-24)
+    else:
+        c_125 = float(sp_special.gammaincinv(k_eff, 0.125) / k_eff)
+        noise_bin = max(float(np.percentile(spec, 12.5)) / max(c_125, 1e-12), 1e-24)
+
     total_noise = noise_bin * nfft
     total_power = max(float(np.sum(spec)), 1e-24)
-    sig_power = max(total_power - total_noise, total_power * 0.05)
-    snr_db = float(10.0 * np.log10(max(sig_power / max(total_noise, 1e-24), 1e-6)))
+    sig_power = max(total_power - total_noise, 0.0)
+    snr_db = float(10.0 * np.log10(max(sig_power / max(total_noise, 1e-24), 1e-3)))
 
     # Subtract baseline noise before integrating OBW CDF
     clean_spec = np.maximum(0.0, spec - noise_bin * 1.25)
