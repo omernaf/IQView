@@ -236,8 +236,8 @@ class ConstellationView(QWidget):
         self._mini_item.setMenuEnabled(False)
         self._mini_item.hideButtons()
         self._mini_item.setMouseEnabled(x=False, y=False)
-        self._mini_item.getAxis('left').setStyle(showValues=False)
-        self._mini_item.getAxis('left').setWidth(10)
+        self._mini_item.getAxis('left').setStyle(showValues=False, tickLength=0)
+        self._mini_item.getAxis('left').setWidth(4)
         self._mini_item.setLabel('bottom', 'Sample Index')
 
         n = len(self._raw_samples)
