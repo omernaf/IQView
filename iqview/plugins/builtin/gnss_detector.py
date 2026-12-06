@@ -653,9 +653,12 @@ def pcps_search_channel(
     c_n0 = float(10.0 * np.log10(snr_coh) + 30.0)
     c_n0 = float(np.clip(c_n0, 20.0, 58.0))
 
-    # 1D correlation profile around the peak Doppler bin
-    profile_1d = corr_grid[d_max_idx].copy()
+    # 1D correlation profile around the peak Doppler bin, aligned to code-phase axis
+    # (index k corresponds to code delay k / samples_per_chip matching code_delay_chips)
+    phase_order = (-np.arange(samples_per_ms)) % samples_per_ms
+    profile_1d = corr_grid[d_max_idx, phase_order].copy()
     profile_norm = profile_1d / max(noise_mean, 1e-12)
+    p2_norm = float(p2 / max(noise_mean, 1e-12))
 
     return {
         "pnr": round(pnr, 2),
@@ -664,6 +667,7 @@ def pcps_search_channel(
         "c_n0_db_hz": round(c_n0, 1),
         "peak_power": round(p1, 2),
         "noise_floor": round(noise_mean, 2),
+        "p2_norm": p2_norm,
         "profile_1d": profile_norm,
         "tau_idx": int(tau_max_idx),
     }
@@ -1101,11 +1105,12 @@ def run(samples: np.ndarray, info: PluginContext) -> PluginResult:
             else:
                 prn_title = f"PRN {int(best_prn):02d}"
 
+            thresh_level = float(pnr_threshold) * float(strongest_detection.get("p2_norm", 1.0))
             result.add_plot(
                 title=f"Correlation Profile ({prn_title})",
                 y={
                     "Correlation Envelope": prof,
-                    "Acquisition Threshold": np.full(n_pts, float(pnr_threshold) ** 2, dtype=np.float32),
+                    "Acquisition Threshold": np.full(n_pts, thresh_level, dtype=np.float32),
                 },
                 x=chips_axis,
                 x_label="Code Phase",
