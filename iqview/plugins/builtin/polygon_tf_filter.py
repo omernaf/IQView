@@ -1113,17 +1113,10 @@ def run(samples: np.ndarray, info: PluginContext) -> PluginResult:
     open_output_tab = str(info.params.get("open_output_tab", TAB_NONE))
     lock_polygons = bool(info.params.get("lock_polygons", False))
 
-    # Collect visible Polygon overlays overlapping the active execution scope
-    t_lo_s = float(min(info.t_start, info.t_end))
-    t_hi_s = float(max(info.t_start, info.t_end))
+    # Collect visible Polygon overlays overlapping the active execution scope (time & frequency)
     polys_in_scope = [
-        o
-        for o in (info.overlays or [])
-        if getattr(o, "visible", True)
-        and o._shape_name() == "POLYGON"
-        and len(getattr(o, "points", [])) >= 3
-        and float(o.t_end) >= t_lo_s
-        and float(o.t_start) <= t_hi_s
+        o for o in info.overlays_in_scope(shapes=("POLYGON",))
+        if len(getattr(o, "points", [])) >= 3
     ]
 
     if mode == MODE_AUTO:

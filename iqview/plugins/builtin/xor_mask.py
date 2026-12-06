@@ -174,10 +174,7 @@ def _bits_to_hex(bits: np.ndarray) -> str:
 def run(samples: np.ndarray, info: PluginContext) -> PluginResult:
     result = PluginResult()
 
-    target_overlays = [
-        o for o in info.overlays
-        if o.shape == OverlayShape.RECT or (hasattr(o, "_shape_name") and o._shape_name() == "RECT")
-    ]
+    target_overlays = info.overlays_in_scope(shapes=("RECT",))
     if not target_overlays:
         result.log("No Rect overlays found in active scope.")
         result.warning("No Rect overlays found in active scope.", title="XOR Mask / De-Whitening")

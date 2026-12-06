@@ -789,17 +789,10 @@ def run(samples: np.ndarray, info: PluginContext) -> PluginResult:
     max_duration_ms = float(info.params.get("max_duration_ms", 50.0))
     lock_ellipses = bool(info.params.get("lock_ellipses", False))
 
-    t_lo_s = float(min(info.t_start, info.t_end))
-    t_hi_s = float(max(info.t_start, info.t_end))
     ellipses_in_scope = [
-        o
-        for o in (info.overlays or [])
-        if getattr(o, "visible", True)
-        and o._shape_name() == "ELLIPSE"
-        and getattr(o, "center", None) is not None
+        o for o in info.overlays_in_scope(shapes=("ELLIPSE",))
+        if getattr(o, "center", None) is not None
         and getattr(o, "radii", None) is not None
-        and float(o.t_end) >= t_lo_s
-        and float(o.t_start) <= t_hi_s
     ]
 
     if mode == MODE_AUTO:

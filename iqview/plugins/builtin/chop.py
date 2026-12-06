@@ -118,10 +118,7 @@ def _chop_bits(bits: np.ndarray, offset: int, length: int) -> tuple[np.ndarray, 
 def run(samples: np.ndarray, info: PluginContext) -> PluginResult:
     result = PluginResult()
 
-    target_overlays = [
-        o for o in info.overlays
-        if o.shape == OverlayShape.RECT or (hasattr(o, "_shape_name") and o._shape_name() == "RECT")
-    ]
+    target_overlays = info.overlays_in_scope(shapes=("RECT",))
     if not target_overlays:
         result.log("No Rect overlays found in active scope.")
         result.warning("No Rect overlays found in active scope.", title="Chop")
