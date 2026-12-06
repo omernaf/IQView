@@ -240,11 +240,14 @@ def _decode_golay23(block: np.ndarray) -> Tuple[np.ndarray, int]:
     r24 = np.append(block, p0)
     m, err = _decode_golay24(r24)
     if err != -1 and err <= 3:
-        return m, err
+        # Count corrected bits strictly within the 23 received bits (exclude synthetic 24th bit)
+        c23 = (m @ G_GOLAY24[:, :23]) % 2
+        return m, int(np.sum(block != c23))
     r24[23] = 1 - p0
     m2, err2 = _decode_golay24(r24)
     if err2 != -1 and err2 <= 3:
-        return m2, err2
+        c23 = (m2 @ G_GOLAY24[:, :23]) % 2
+        return m2, int(np.sum(block != c23))
     return block[:12].copy(), -1
 
 
