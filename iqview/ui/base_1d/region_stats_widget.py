@@ -216,7 +216,7 @@ class RegionStatsWidget(QWidget):
             self.stats_total_power = FormattedLineEdit(); self.stats_total_power.setFixedWidth(110); self.stats_total_power.setReadOnly(True); self.stats_total_power.setAlignment(Qt.AlignmentFlag.AlignCenter)
             self.res_layout.addWidget(self.stats_total_power, 3, 4)
 
-        # Percentiles (Cols 5-6)
+        # Percentiles (Cols 5-6) with matching red/green line-preview legend
         w_90 = QWidget()
         l_90 = QHBoxLayout(w_90)
         l_90.setContentsMargins(0, 0, 0, 0)
@@ -225,8 +225,13 @@ class RegionStatsWidget(QWidget):
         self.cb_p90 = QCheckBox()
         self.cb_p90.setChecked(True)
         self.cb_p90.setToolTip("Toggle 90th percentile indicator line (red)")
+        swatch_90 = QLabel()
+        swatch_90.setFixedSize(14, 4)
+        swatch_90.setStyleSheet("background: transparent; border-bottom: 2px dotted #ff3232;")
+        swatch_90.setToolTip("Red dotted line on plot")
         self.st_res_lbl_90th = QLabel(f"90th % ({default_unit})"); self.st_res_lbl_90th.setObjectName("header_label")
         l_90.addWidget(self.cb_p90)
+        l_90.addWidget(swatch_90)
         l_90.addWidget(self.st_res_lbl_90th)
 
         w_10 = QWidget()
@@ -237,8 +242,13 @@ class RegionStatsWidget(QWidget):
         self.cb_p10 = QCheckBox()
         self.cb_p10.setChecked(True)
         self.cb_p10.setToolTip("Toggle 10th percentile indicator line (green)")
+        swatch_10 = QLabel()
+        swatch_10.setFixedSize(14, 4)
+        swatch_10.setStyleSheet("background: transparent; border-bottom: 2px dotted #2ecc71;")
+        swatch_10.setToolTip("Green dotted line on plot")
         self.st_res_lbl_10th = QLabel(f"10th % ({default_unit})"); self.st_res_lbl_10th.setObjectName("header_label")
         l_10.addWidget(self.cb_p10)
+        l_10.addWidget(swatch_10)
         l_10.addWidget(self.st_res_lbl_10th)
 
         self.cb_p90.toggled.connect(self._on_percentile_toggled)
@@ -255,6 +265,7 @@ class RegionStatsWidget(QWidget):
         self.res_layout.addWidget(self.stats_90th_val, 1, 6)
         self.res_layout.addWidget(self.stats_10th_val, 2, 6)
         self.res_layout.addWidget(self.stats_diff_val, 3, 6)
+        self.res_layout.setColumnStretch(7, 1)
 
         self.stats_sub_stack.setCurrentIndex(1)
 
