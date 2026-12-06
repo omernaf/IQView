@@ -1,6 +1,7 @@
 from PyQt6.QtWidgets import (QFrame, QGridLayout, QLabel, QLineEdit,
                               QVBoxLayout, QHBoxLayout, QComboBox,
-                              QPushButton, QTabWidget, QWidget, QCheckBox)
+                              QPushButton, QScrollArea, QTabWidget, QWidget,
+                              QCheckBox)
 from PyQt6.QtCore import pyqtSignal, Qt, QObject
 from PyQt6.QtGui import QFont, QPixmap
 from PyQt6 import QtGui
@@ -262,7 +263,6 @@ class SidePanel(QFrame):
         self.layout = QVBoxLayout(self)
         self.layout.setContentsMargins(10, 8, 8, 8)
         self.layout.setSpacing(3)
-        self.layout.setAlignment(Qt.AlignmentFlag.AlignTop)
 
         # ---- Title row (outside tabs) ----
         title_layout = QHBoxLayout()
@@ -300,7 +300,7 @@ class SidePanel(QFrame):
 
         # ---- Tab widget ----
         self.tab_widget = QTabWidget()
-        self.layout.addWidget(self.tab_widget)
+        self.layout.addWidget(self.tab_widget, 1)
 
         # -- Tab 1: Main --
         self._build_main_tab()
@@ -342,12 +342,22 @@ class SidePanel(QFrame):
         header.setObjectName("section_header")
         parent_layout.addWidget(header)
 
+    def _wrap_tab_scroll(self, content: QWidget) -> QScrollArea:
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        scroll.setMinimumHeight(180)
+        scroll.setWidget(content)
+        return scroll
+
     # -- Tab 1 --
 
     def _build_main_tab(self):
         tab = QWidget()
         lyt = QVBoxLayout(tab)
-        lyt.setContentsMargins(0, 4, 0, 0)
+        lyt.setContentsMargins(0, 4, 4, 4)
         lyt.setSpacing(2)
         lyt.setAlignment(Qt.AlignmentFlag.AlignTop)
 
@@ -432,14 +442,14 @@ class SidePanel(QFrame):
         lyt.addWidget(self.size_display)
 
         lyt.addStretch()
-        self.tab_widget.addTab(tab, "Main")
+        self.tab_widget.addTab(self._wrap_tab_scroll(tab), "Main")
 
     # -- Tab 2 --
 
     def _build_multirow_tab(self):
         tab = QWidget()
         lyt = QVBoxLayout(tab)
-        lyt.setContentsMargins(0, 4, 0, 0)
+        lyt.setContentsMargins(0, 4, 4, 4)
         lyt.setSpacing(2)
         lyt.setAlignment(Qt.AlignmentFlag.AlignTop)
 
@@ -501,7 +511,7 @@ class SidePanel(QFrame):
         lyt.addWidget(tip)
 
         lyt.addStretch()
-        self.tab_widget.addTab(tab, "Spectrogram\nSettings")
+        self.tab_widget.addTab(self._wrap_tab_scroll(tab), "Spectrogram\nSettings")
 
     # ------------------------------------------------------------------
     # Settings dialog
