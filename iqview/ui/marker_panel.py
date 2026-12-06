@@ -946,9 +946,19 @@ class MarkerPanel(QFrame):
             rd['overlay_id'] = overlay.id
             rd['widget'].setVisible(True)
             rd['lbl_id'].setText(str(i + 1))
-            rd['lbl_id'].setStyleSheet(
-                f"color: {overlay.border_color or overlay.color or '#008800'}; font-weight: bold;"
-            )
+            raw_col = overlay.border_color or overlay.color or '#008800'
+            qc = QColor(raw_col)
+            theme_now = self.parent_window.settings_mgr.get("ui/theme", "Dark") if hasattr(self.parent_window, 'settings_mgr') else "Dark"
+            if qc.isValid():
+                luma = 0.299 * qc.red() + 0.587 * qc.green() + 0.114 * qc.blue()
+                if theme_now == "Light" and luma > 165:
+                    qc = qc.darker(190)
+                elif theme_now != "Light" and luma < 75:
+                    qc = qc.lighter(190)
+                idx_col = qc.name()
+            else:
+                idx_col = raw_col
+            rd['lbl_id'].setStyleSheet(f"color: {idx_col}; font-weight: bold;")
             shape_str = overlay.shape.value if hasattr(overlay.shape, 'value') else str(overlay.shape)
             rd['lbl_shape'].setText(shape_str)
             rd['edit_tag'].blockSignals(True)
@@ -1330,6 +1340,13 @@ class MarkerPanel(QFrame):
         if hasattr(self, 'btn_plugins'):
             self.btn_plugins.setIcon(self._get_icon("plugins"))
 
+        # Re-theme active plugin overlay pills and overlay index contrast on live theme switch
+        overlays = getattr(self.parent_window, 'overlays', None)
+        if overlays:
+            self.update_plugin_overlay_pills(overlays)
+            if hasattr(self, '_overlay_rows') and self._overlay_rows:
+                self.update_overlay_list(overlays)
+
     def update_plugins_list(self, loaded_plugins):
         """
         Populate the shared scroll area with plugin rows and sync the Quick-Run dropdown.
@@ -1629,9 +1646,12 @@ class MarkerPanel(QFrame):
             self.plugin_pills_widget.setVisible(False)
             return
 
+        theme = self.parent_window.settings_mgr.get("ui/theme", "Dark") if hasattr(self.parent_window, 'settings_mgr') else "Dark"
+        p = get_palette(theme)
+
         self.plugin_pills_widget.setVisible(True)
         lbl_hdr = QLabel("Active Overlays:")
-        lbl_hdr.setStyleSheet("font-size: 11px; font-weight: bold;")
+        lbl_hdr.setStyleSheet(f"font-size: 11px; font-weight: bold; color: {p.text_dim};")
         self.plugin_pills_layout.addWidget(lbl_hdr)
 
         for src, cnt in counts.items():
@@ -1639,8 +1659,9 @@ class MarkerPanel(QFrame):
             is_vis = vis_map.get(src, True)
 
             pill = QFrame()
+            pill.setObjectName("plugin_overlay_pill")
             pill.setStyleSheet(
-                "QFrame { border: 1px solid #444444; border-radius: 4px; padding: 1px 4px; }"
+                f"QFrame#plugin_overlay_pill {{ border: 1px solid {p.border}; background-color: {p.bg_input}; border-radius: 4px; padding: 1px 4px; }}"
             )
             pl = QHBoxLayout(pill)
             pl.setContentsMargins(4, 1, 4, 1)
