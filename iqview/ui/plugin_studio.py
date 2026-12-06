@@ -240,14 +240,16 @@ class PluginStudioDialog(QDialog):
 
         # Header Card
         hdr_frame = QFrame()
+        hdr_frame.setObjectName("studio_hdr_card")
         hdr_frame.setStyleSheet(
-            f"QFrame {{ background-color: {p.bg_widget}; border: 1px solid {p.border}; border-radius: 6px; padding: 6px; }}"
+            f"QFrame#studio_hdr_card {{ background-color: {p.bg_widget}; border: 1px solid {p.border}; border-radius: 6px; }}"
         )
         hdr_layout = QVBoxLayout(hdr_frame)
         hdr_layout.setContentsMargins(8, 6, 8, 6)
         hdr_layout.setSpacing(4)
 
         title_row = QHBoxLayout()
+        title_row.setSpacing(4)
         self.lbl_manage_title = QLabel("Select a plugin")
         self.lbl_manage_title.setStyleSheet(f"font-size: 15px; font-weight: bold; color: {p.text_header}; border: none;")
         title_row.addWidget(self.lbl_manage_title, 1)
@@ -289,6 +291,7 @@ class PluginStudioDialog(QDialog):
 
         # Execution Row inside Header
         exec_row = QHBoxLayout()
+        exec_row.setSpacing(4)
         exec_row.addWidget(QLabel("Scope:"))
         self.cb_studio_scope = QComboBox()
         self.cb_studio_scope.addItem("Current View", userData="view")
@@ -305,7 +308,7 @@ class PluginStudioDialog(QDialog):
 
         self.btn_studio_run = QPushButton("Run Plugin")
         self.btn_studio_run.setStyleSheet(
-            f"QPushButton {{ background-color: {p.accent_dim}; color: {p.text_header}; font-weight: bold; padding: 6px 14px; }}"
+            f"QPushButton {{ background-color: {p.accent_dim}; color: {p.text_header}; font-weight: bold; padding: 3px 10px; }}"
             f"QPushButton:hover {{ border-color: {p.accent}; }}"
         )
         self.btn_studio_run.clicked.connect(self._on_studio_run_selected)
@@ -313,11 +316,13 @@ class PluginStudioDialog(QDialog):
 
         exec_row.addStretch(1)
 
-        self.btn_toggle_plugin_ov = QPushButton("Show/Hide Overlays")
+        self.btn_toggle_plugin_ov = QPushButton("Show/Hide")
+        self.btn_toggle_plugin_ov.setToolTip("Show or hide overlays created by this plugin")
         self.btn_toggle_plugin_ov.clicked.connect(self._on_toggle_selected_plugin_overlays)
         exec_row.addWidget(self.btn_toggle_plugin_ov)
 
-        self.btn_clear_plugin_ov = QPushButton("Clear Overlays")
+        self.btn_clear_plugin_ov = QPushButton("Clear")
+        self.btn_clear_plugin_ov.setToolTip("Clear overlays created by this plugin")
         self.btn_clear_plugin_ov.clicked.connect(self._on_clear_selected_plugin_overlays)
         exec_row.addWidget(self.btn_clear_plugin_ov)
 
@@ -325,7 +330,7 @@ class PluginStudioDialog(QDialog):
 
         # Resizable vertical splitter on right pane: Header Card vs Sub-tabs
         self.manage_right_splitter = QSplitter(Qt.Orientation.Vertical, right_widget)
-        hdr_frame.setMinimumHeight(96)
+        hdr_frame.setMinimumHeight(148)
         self.manage_right_splitter.addWidget(hdr_frame)
 
         # Sub-tabs for Parameters vs Documentation
@@ -407,11 +412,11 @@ class PluginStudioDialog(QDialog):
         self.manage_subtabs.addTab(self.source_page, "Source (.py)")
         self.manage_subtabs.setMinimumHeight(160)
         self.manage_right_splitter.addWidget(self.manage_subtabs)
-        configure_splitter(self.manage_right_splitter, sizes=[120, 410], stretch_factors=[0, 1])
+        configure_splitter(self.manage_right_splitter, sizes=[164, 380], stretch_factors=[0, 1])
         right_layout.addWidget(self.manage_right_splitter, 1)
 
-        left_widget.setMinimumWidth(210)
-        right_widget.setMinimumWidth(440)
+        left_widget.setMinimumWidth(185)
+        right_widget.setMinimumWidth(420)
         splitter.addWidget(right_widget)
         self.manage_splitter = splitter
         configure_splitter(splitter, sizes=[245, 690], stretch_factors=[2, 5])
@@ -651,15 +656,16 @@ class PluginStudioDialog(QDialog):
         top_form.setColumnStretch(3, 3)
 
         self.create_v_splitter = QSplitter(Qt.Orientation.Vertical, self.tab_create)
-        top_group.setMinimumHeight(80)
+        top_group.setMinimumHeight(92)
         self.create_v_splitter.addWidget(top_group)
 
         # 3-Pane Splitter: Parameters Table | Python Code Preview (Editable) | Live Doc Preview
         mid_splitter = QSplitter(Qt.Orientation.Horizontal, self.tab_create)
 
         # Left: Visual Parameter Table
-        param_group = QGroupBox("1. Parameters (PLUGIN_PARAMS)")
-        param_group.setMinimumWidth(200)
+        param_group = QGroupBox("1. Parameters")
+        param_group.setToolTip("PLUGIN_PARAMS schema definition")
+        param_group.setMinimumWidth(180)
         param_layout = QVBoxLayout(param_group)
 
         self.tbl_tpl_params = QTableWidget(0, 5)
@@ -670,9 +676,12 @@ class PluginStudioDialog(QDialog):
         param_layout.addWidget(self.tbl_tpl_params, 1)
 
         p_btn_row = QHBoxLayout()
-        btn_add_p = QPushButton("Add Parameter")
+        p_btn_row.setSpacing(4)
+        btn_add_p = QPushButton("+ Add")
+        btn_add_p.setToolTip("Add a new PLUGIN_PARAMS row")
         btn_add_p.clicked.connect(self._on_add_template_param_row)
-        btn_del_p = QPushButton("Remove Selected")
+        btn_del_p = QPushButton("Remove")
+        btn_del_p.setToolTip("Remove the selected parameter row")
         btn_del_p.clicked.connect(self._on_remove_template_param_row)
         p_btn_row.addWidget(btn_add_p)
         p_btn_row.addWidget(btn_del_p)
@@ -683,7 +692,7 @@ class PluginStudioDialog(QDialog):
 
         # Middle: Live Python Code Preview (Editable)
         code_group = QGroupBox("2. Python Code Preview (Editable)")
-        code_group.setMinimumWidth(245)
+        code_group.setMinimumWidth(220)
         code_layout = QVBoxLayout(code_group)
         self.ed_tpl_code = QPlainTextEdit()
         mono = QFont("Consolas", 10)
@@ -693,13 +702,14 @@ class PluginStudioDialog(QDialog):
         code_layout.addWidget(self.ed_tpl_code, 1)
 
         code_btn_row = QHBoxLayout()
-        btn_regen = QPushButton("Regenerate Preview")
+        code_btn_row.setSpacing(4)
+        btn_regen = QPushButton("Regenerate")
         btn_regen.setToolTip("Regenerate Python code preview from the form and parameter table")
         btn_regen.clicked.connect(self._update_template_code_preview)
         btn_save_load = QPushButton("Save && Load .py…")
         btn_save_load.setToolTip("Save the generated plugin to a .py file and load it into IQView")
         btn_save_load.setStyleSheet(
-            f"QPushButton {{ background-color: {p.accent_dim}; color: {p.text_header}; font-weight: bold; padding: 6px 14px; }}"
+            f"QPushButton {{ background-color: {p.accent_dim}; color: {p.text_header}; font-weight: bold; padding: 3px 10px; }}"
             f"QPushButton:hover {{ border-color: {p.accent}; }}"
         )
         btn_save_load.clicked.connect(self._on_save_and_load_template)
@@ -712,7 +722,7 @@ class PluginStudioDialog(QDialog):
 
         # Right: Live Documentation Preview
         doc_group = QGroupBox("3. Live Documentation Preview")
-        doc_group.setMinimumWidth(210)
+        doc_group.setMinimumWidth(170)
         doc_layout = QVBoxLayout(doc_group)
         self.tpl_doc_preview = QTextBrowser()
         self.tpl_doc_preview.setOpenExternalLinks(True)
@@ -731,7 +741,7 @@ class PluginStudioDialog(QDialog):
         configure_splitter(mid_splitter, sizes=[255, 360, 315], stretch_factors=[2, 3, 3])
         mid_splitter.setMinimumHeight(185)
         self.create_v_splitter.addWidget(mid_splitter)
-        configure_splitter(self.create_v_splitter, sizes=[88, 415], stretch_factors=[0, 1])
+        configure_splitter(self.create_v_splitter, sizes=[102, 415], stretch_factors=[0, 1])
         layout.addWidget(self.create_v_splitter, 1)
 
         # Initialize default template preset
