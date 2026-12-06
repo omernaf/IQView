@@ -135,10 +135,27 @@ def _estimate_burst_freq_bounds(
     if n < 16:
         return f_min_clamp, f_max_clamp
 
-    nfft = min(4096, max(64, 1 << int(np.ceil(np.log2(min(n, 2048))))))
-    win = np.hanning(min(n, nfft)).astype(np.float32)
-    seg = burst_iq[: len(win)] * win
-    spec = np.abs(sp_fft.fftshift(sp_fft.fft(seg, n=nfft))) ** 2
+    nfft = min(2048, max(64, 1 << int(np.ceil(np.log2(min(n, 2048))))))
+    if n <= nfft:
+        win = np.hanning(n).astype(np.float32)
+        seg = burst_iq * win
+        spec = np.abs(sp_fft.fftshift(sp_fft.fft(seg, n=nfft))) ** 2
+    else:
+        win = np.hanning(nfft).astype(np.float32)
+        step = nfft // 2
+        n_overlap_segs = (n - nfft) // step + 1
+        max_segs = 64
+        if n_overlap_segs <= max_segs:
+            starts_idx = np.arange(0, n - nfft + 1, step, dtype=np.int64)
+            if starts_idx[-1] < n - nfft:
+                starts_idx = np.append(starts_idx, n - nfft)
+        else:
+            starts_idx = np.linspace(0, n - nfft, max_segs, dtype=np.int64)
+        frames = np.empty((len(starts_idx), nfft), dtype=np.complex64)
+        for i, st in enumerate(starts_idx):
+            frames[i] = burst_iq[st : st + nfft] * win
+        spec_raw = np.mean(np.abs(sp_fft.fft(frames, n=nfft, axis=1)) ** 2, axis=0)
+        spec = sp_fft.fftshift(spec_raw)
     freqs = sp_fft.fftshift(sp_fft.fftfreq(nfft, d=1.0 / fs)) + fc
 
     # Subtract median noise floor per bin so broadband noise doesn't inflate OBW
@@ -259,7 +276,8 @@ def run(samples: np.ndarray, info) -> PluginResult:
         peak_snr_db = float(10.0 * np.log10(max(peak_pwr / noise_floor, 1e-12)))
 
         if est_freq_bounds:
-            b_flo, b_fhi = _estimate_burst_freq_bounds(seg, sub_fs, sub_fc, f_start, f_end)
+            obw_iq = sub_iq[raw_s0:raw_s1] if (raw_s1 - raw_s0) >= 16 else seg
+            b_flo, b_fhi = _estimate_burst_freq_bounds(obw_iq, sub_fs, sub_fc, f_start, f_end)
         else:
             b_flo, b_fhi = f_start, f_end
 
