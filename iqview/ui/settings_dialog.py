@@ -539,7 +539,7 @@ class SettingsDialog(QDialog):
                 ("Stats Results Tab:", "keybinds/stats_res"),
                 ("Toggle BPF Filter:", "keybinds/toggle_bpf"),
                 ("Toggle BSF Filter:", "keybinds/toggle_bsf"),
-                ("Add Overlay / Load Plugin:", "keybinds/panel_action"),
+                ("Panel Primary Action:", "keybinds/panel_action"),
             ]),
             ("Plot Mode Toolbar Buttons", [
                 (f"Plot Mode {i}:", f"keybinds/plot_mode_{i}") for i in range(1, 11)
@@ -553,6 +553,14 @@ class SettingsDialog(QDialog):
             for label_text, setting_key in rows:
                 kb_edit = KeyBindEdit()
                 kb_edit.setText(str(self.mgr.get(setting_key, self.mgr.get_default(setting_key) or "")))
+                if setting_key == "keybinds/panel_action":
+                    kb_edit.setToolTip(
+                        "Context-sensitive primary action for the active panel:\n"
+                        "• Overlays: Add Overlay\n"
+                        "• Plugins: Load .py Plugin\n"
+                        "• Eye Diagram: Toggle SPS / Baud Rate\n"
+                        "• Constellation: Reset Carrier Phase to 0°"
+                    )
                 self.keybind_edits[setting_key] = kb_edit
                 self._add_reset_row(self.keyboard_form, label_text, kb_edit, setting_key)
 

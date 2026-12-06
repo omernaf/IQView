@@ -563,7 +563,7 @@ class MarkerPanel(QFrame):
         self.btn_home.setToolTip(format_tooltip_with_keybind(
             "Reset Zoom (Home)", _kb("keybinds/reset_zoom", "R")))
         self.btn_bpf.setToolTip(format_tooltip_with_keybind(
-            "BPF / BSF Selection Mode (Double-click to clear)", _kb("keybinds/filter_mode", "B")))
+            "BPF / BSF Filter Mode (Double-click to clear)", _kb("keybinds/filter_mode", "B")))
         self.btn_overlay.setToolTip(format_tooltip_with_keybind(
             "Overlay Mode — click or drag to place a shape", _kb("keybinds/overlay_mode", "O")))
         self.btn_plugins.setToolTip(format_tooltip_with_keybind(
