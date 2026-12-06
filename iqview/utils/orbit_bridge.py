@@ -96,7 +96,29 @@ def normalize_bits_value(raw: Any) -> Optional[str]:
         return "".join("1" if b else "0" for b in bits)
 
     if isinstance(raw, (list, tuple, np.ndarray)):
-        arr_seq = raw.tolist() if isinstance(raw, np.ndarray) else raw
+        if isinstance(raw, np.ndarray):
+            if raw.size == 0:
+                return None
+            if raw.ndim == 0:
+                scalar = raw.item()
+                if isinstance(scalar, (str, bytes, bytearray)):
+                    return normalize_bits_value(scalar)
+                arr_seq = [scalar]
+            elif raw.ndim == 1:
+                arr_seq = raw.tolist()
+            else:
+                squeezed = np.squeeze(raw)
+                if squeezed.ndim == 0:
+                    scalar = squeezed.item()
+                    if isinstance(scalar, (str, bytes, bytearray)):
+                        return normalize_bits_value(scalar)
+                    arr_seq = [scalar]
+                elif squeezed.ndim == 1:
+                    arr_seq = squeezed.tolist()
+                else:
+                    return None
+        else:
+            arr_seq = raw
         if len(arr_seq) == 0:
             return None
         out = []
