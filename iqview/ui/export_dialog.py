@@ -615,19 +615,24 @@ class ExportDialog(QtWidgets.QDialog):
 
         elif self.is_freq_domain:
             # ---- Frequency Domain export ----
-            f_start = s.freq_axis[0]
-            f_end = s.freq_axis[-1]
+            if getattr(s, 'freq_axis', None) is None or len(s.freq_axis) == 0:
+                QtWidgets.QMessageBox.warning(self, "Export Failed", "No spectrum data available to export.")
+                return
+
+            f_start = float(s.freq_axis[0])
+            f_end = float(s.freq_axis[-1])
 
             if self.radio_visible.isChecked():
                 xr, _ = s.view_box.viewRange()
-                f_start, f_end = xr[0], xr[1]
+                f_start, f_end = float(xr[0]), float(xr[1])
             elif self.radio_markers.isChecked():
-                m1 = s.markers_freq[0].value()
-                m2 = s.markers_freq[1].value()
-                f_start, f_end = min(m1, m2), max(m1, m2)
+                m1 = float(s.markers_freq[0].value())
+                m2 = float(s.markers_freq[1].value())
+                f_start, f_end = m1, m2
 
-            i_start = np.searchsorted(s.freq_axis, f_start)
-            i_end = np.searchsorted(s.freq_axis, f_end)
+            f_start, f_end = min(f_start, f_end), max(f_start, f_end)
+            i_start = int(np.searchsorted(s.freq_axis, f_start, side='left'))
+            i_end = int(np.searchsorted(s.freq_axis, f_end, side='right'))
             i_start, i_end = max(0, i_start), min(len(s.freq_axis), i_end)
 
             export_freqs = s.freq_axis[i_start:i_end]
