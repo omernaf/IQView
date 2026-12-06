@@ -307,5 +307,5 @@ def view(
             startup_error["message"]
         ))
 
-    sys.exit(app.exec())
+    return app.exec()
 
