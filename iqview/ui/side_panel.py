@@ -475,26 +475,26 @@ class SidePanel(QFrame):
 
         lyt.addWidget(QLabel("Number of Rows"))
         self.num_rows_edit = QLineEdit("1")
-        self.num_rows_edit.editingFinished.connect(self.on_multirow_edit_finished)
+        self.num_rows_edit.returnPressed.connect(self.on_multirow_edit_finished)
         lyt.addWidget(self.num_rows_edit)
 
         lyt.addWidget(QLabel("Start Sample"))
         self.start_sample_edit = FormattedLineEdit("0")
-        self.start_sample_edit.editingFinished.connect(
+        self.start_sample_edit.returnPressed.connect(
             self.on_multirow_edit_finished
         )
         lyt.addWidget(self.start_sample_edit)
 
         lyt.addWidget(QLabel("Samples Per Row"))
         self.samples_per_row_edit = FormattedLineEdit("0")
-        self.samples_per_row_edit.editingFinished.connect(
+        self.samples_per_row_edit.returnPressed.connect(
             self.on_multirow_edit_finished
         )
         lyt.addWidget(self.samples_per_row_edit)
 
         lyt.addWidget(QLabel("Row Period (samples)"))
         self.period_edit = FormattedLineEdit("0")
-        self.period_edit.editingFinished.connect(self.on_multirow_edit_finished)
+        self.period_edit.returnPressed.connect(self.on_multirow_edit_finished)
         lyt.addWidget(self.period_edit)
 
         # --- FREQUENCY RANGE ---
@@ -504,14 +504,14 @@ class SidePanel(QFrame):
         self.freq_max_edit = FocusLineEdit(
             default_hz=self.fc + self.fs / 2.0
         )
-        self.freq_max_edit.editingFinished.connect(self.on_multirow_edit_finished)
+        self.freq_max_edit.returnPressed.connect(self.on_multirow_edit_finished)
         lyt.addWidget(self.freq_max_edit)
 
         lyt.addWidget(QLabel("Freq Min"))
         self.freq_min_edit = FocusLineEdit(
             default_hz=self.fc - self.fs / 2.0
         )
-        self.freq_min_edit.editingFinished.connect(self.on_multirow_edit_finished)
+        self.freq_min_edit.returnPressed.connect(self.on_multirow_edit_finished)
         lyt.addWidget(self.freq_min_edit)
 
         tip = QLabel(
