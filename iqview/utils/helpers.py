@@ -120,37 +120,67 @@ def detect_params_from_filename(filename):
     # (prevents regex backtracking from truncating '1000foo' to '100')
     eb = r'(?![a-zA-Z0-9])'
 
-    # Matches: "fs_10M", "rate=500k", "sr-2.4G", "samp2m"
-    fs_pattern = sb + r'(?:fs|sr|rate|samp)' + sep + r'(\d+(?:\.\d+)?)\s*([kKmMgG]?)(?:sps|hz|Hz)?' + eb
+    # Unit suffix: allows optional space/underscore before an explicit Hz/sps unit (e.g. "10.5_MHz",
+    # "10_Msps") OR optional spaces before a bare SI prefix ("10M", "500k").
+    unit_suffix = r'(?:[\s_]*([kKmMgG]?)(sps|hz)|\s*([kKmMgG])?())'
 
-    # Matches: "fc_915M", "freq=433k", "center-2.4G", "fc_-10MHz", "fc=-10MHz", "fc--10MHz"
-    fc_pattern = sb + r'(?:fc|freq|center)' + fc_sep + r'(-?\d+(?:\.\d+)?)\s*([kKmMgG]?)(?:sps|hz|Hz)?' + eb
+    # Matches: "fs_10M", "fs_10.5_MHz", "rate=500k", "sr-2.4G", "samp2m"
+    fs_pattern = sb + r'(?:fs|sr|rate|samp)' + sep + r'(\d+(?:\.\d+)?)' + unit_suffix + eb
 
-    # Matches: "10Msps", "500ksps"
-    sps_pattern = sb + r'(\d+(?:\.\d+)?)\s*([kKmMgG]?)sps' + eb
+    # Matches: "fc_915M", "fc_915_MHz", "freq=433k", "center-2.4G", "fc_-10MHz", "fc=-10MHz", "fc--10MHz"
+    fc_pattern = sb + r'(?:fc|freq|center)' + fc_sep + r'(-?\d+(?:\.\d+)?)' + unit_suffix + eb
 
-    # Matches: "915MHz", "2.4GHz", "_-10MHz", "--10MHz", "-10MHz"
-    hz_pattern = r'((?:(?<=^)|(?<=[_=\s-]))-\d+(?:\.\d+)?|' + sb + r'\d+(?:\.\d+)?)\s*([kKmMgG]?)hz' + eb
+    # Matches: "10Msps", "500ksps", "10_Msps"
+    sps_pattern = sb + r'(\d+(?:\.\d+)?)[\s_]*([kKmMgG]?)sps' + eb
+
+    # Matches: "915MHz", "2.4GHz", "915_MHz", "_-10MHz", "--10MHz", "-10MHz"
+    hz_pattern = r'((?:(?<=^)|(?<=[_=\s-]))-\d+(?:\.\d+)?|' + sb + r'\d+(?:\.\d+)?)[\s_]*([kKmMgG]?)hz' + eb
+
+    def _extract_unit_match(m):
+        mult = m.group(2) if m.group(3) else (m.group(4) or "")
+        has_unit = bool(m.group(3) or m.group(4))
+        return parse_value(m.group(1), mult), has_unit
 
     fs = None
     fc = None
 
     basename = os.path.basename(filename)
 
-    # Try to find explicit fs
-    match_fs = re.search(fs_pattern, basename, re.IGNORECASE)
-    if match_fs:
-        fs = parse_value(match_fs.group(1), match_fs.group(2))
-    else:
-        # Try explicit sps units
-        match_sps = re.search(sps_pattern, basename, re.IGNORECASE)
-        if match_sps:
-            fs = parse_value(match_sps.group(1), match_sps.group(2))
+    # Priority for fs (must always be strictly positive > 0):
+    #   1. Explicit fs/sr/rate/samp keyword WITH an explicit unit/multiplier (e.g. fs_10.5_MHz, rate=500k)
+    #   2. Explicit sps unit anywhere in filename (e.g. 10Msps, 500_ksps)
+    #   3. Unitless fs/sr/rate/samp keyword (e.g. fs_2000000)
+    match_fs = None
+    unitless_fs_match = None
+    unitless_fs_val = None
+    for m in re.finditer(fs_pattern, basename, re.IGNORECASE):
+        val, has_unit = _extract_unit_match(m)
+        if val <= 0:
+            continue
+        if has_unit:
+            fs = val
+            match_fs = m
+            break
+        if unitless_fs_match is None:
+            unitless_fs_match = m
+            unitless_fs_val = val
+
+    if fs is None:
+        for m in re.finditer(sps_pattern, basename, re.IGNORECASE):
+            val = parse_value(m.group(1), m.group(2))
+            if val > 0:
+                fs = val
+                match_fs = m
+                break
+
+    if fs is None and unitless_fs_match is not None:
+        fs = unitless_fs_val
+        match_fs = unitless_fs_match
 
     # Try to find explicit fc
     match_fc = re.search(fc_pattern, basename, re.IGNORECASE)
     if match_fc:
-        fc = parse_value(match_fc.group(1), match_fc.group(2))
+        fc, _ = _extract_unit_match(match_fc)
 
     # Inspect remaining standalone Hz values when either fs or fc is still missing
     if fs is None or fc is None:
