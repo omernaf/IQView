@@ -5,6 +5,7 @@ from PyQt6.QtWidgets import (QFrame, QGridLayout, QLabel, QLineEdit,
 from PyQt6.QtCore import pyqtSignal, Qt, QObject
 from PyQt6.QtGui import QFont, QPixmap
 from PyQt6 import QtGui
+from .widgets import FormattedLineEdit
 import numpy as np
 import importlib.resources
 import os
@@ -354,6 +355,17 @@ class SidePanel(QFrame):
 
     # -- Tab 1 --
 
+    @staticmethod
+    def _fmt_num(val) -> str:
+        """Format whole floats cleanly as integer strings for grouped display."""
+        try:
+            f = float(val)
+            if np.isfinite(f) and f == int(f) and abs(f) < 1e15:
+                return str(int(f))
+            return f"{f:g}"
+        except (ValueError, TypeError, OverflowError):
+            return str(val)
+
     def _build_main_tab(self):
         tab = QWidget()
         lyt = QVBoxLayout(tab)
@@ -365,12 +377,12 @@ class SidePanel(QFrame):
         self._add_section_header(lyt, "Core Settings")
 
         lyt.addWidget(QLabel("Sample Rate (Hz)"))
-        self.fs_edit = QLineEdit(str(self.fs))
+        self.fs_edit = FormattedLineEdit(self._fmt_num(self.fs))
         self.fs_edit.returnPressed.connect(self.on_edit_finished)
         lyt.addWidget(self.fs_edit)
 
         lyt.addWidget(QLabel("Center Freq (Hz)"))
-        self.fc_edit = QLineEdit(str(self.fc))
+        self.fc_edit = FormattedLineEdit(self._fmt_num(self.fc))
         self.fc_edit.returnPressed.connect(self.on_edit_finished)
         lyt.addWidget(self.fc_edit)
 
@@ -394,7 +406,7 @@ class SidePanel(QFrame):
         lyt.addWidget(self.fft_combo)
 
         lyt.addWidget(QLabel("Window Size (samples)"))
-        self.window_size_edit = QLineEdit(str(self.window_size))
+        self.window_size_edit = FormattedLineEdit(str(self.window_size))
         self.window_size_edit.returnPressed.connect(self.on_window_size_edited)
         lyt.addWidget(self.window_size_edit)
 
@@ -467,21 +479,21 @@ class SidePanel(QFrame):
         lyt.addWidget(self.num_rows_edit)
 
         lyt.addWidget(QLabel("Start Sample"))
-        self.start_sample_edit = QLineEdit("0")
+        self.start_sample_edit = FormattedLineEdit("0")
         self.start_sample_edit.editingFinished.connect(
             self.on_multirow_edit_finished
         )
         lyt.addWidget(self.start_sample_edit)
 
         lyt.addWidget(QLabel("Samples Per Row"))
-        self.samples_per_row_edit = QLineEdit("0")
+        self.samples_per_row_edit = FormattedLineEdit("0")
         self.samples_per_row_edit.editingFinished.connect(
             self.on_multirow_edit_finished
         )
         lyt.addWidget(self.samples_per_row_edit)
 
         lyt.addWidget(QLabel("Row Period (samples)"))
-        self.period_edit = QLineEdit("0")
+        self.period_edit = FormattedLineEdit("0")
         self.period_edit.editingFinished.connect(self.on_multirow_edit_finished)
         lyt.addWidget(self.period_edit)
 
@@ -642,23 +654,29 @@ class SidePanel(QFrame):
 
     def on_edit_finished(self):
         try:
-            new_fs = float(self.fs_edit.text())
+            new_fs = FocusLineEdit._parse_hz(self.fs_edit.text().replace(",", ""))
             if not np.isfinite(new_fs) or new_fs <= 0.0:
                 self.fs_edit.blockSignals(True)
-                self.fs_edit.setText(f"{self.fs:g}")
+                self.fs_edit.setText(self._fmt_num(self.fs))
                 self.fs_edit.blockSignals(False)
                 return
 
-            new_fc = float(self.fc_edit.text())
+            new_fc = FocusLineEdit._parse_hz(self.fc_edit.text().replace(",", ""))
             if not np.isfinite(new_fc):
                 self.fc_edit.blockSignals(True)
-                self.fc_edit.setText(f"{self.fc:g}")
+                self.fc_edit.setText(self._fmt_num(self.fc))
                 self.fc_edit.blockSignals(False)
                 return
 
             old_fs, old_fc = self.fs, self.fc
             self.fs = new_fs
             self.fc = new_fc
+            self.fs_edit.blockSignals(True)
+            self.fs_edit.setText(self._fmt_num(self.fs))
+            self.fs_edit.blockSignals(False)
+            self.fc_edit.blockSignals(True)
+            self.fc_edit.setText(self._fmt_num(self.fc))
+            self.fc_edit.blockSignals(False)
 
             # Keep Tab 2 Freq Min / Freq Max synchronized when Fs or Fc changes in Main tab
             if (new_fs != old_fs or new_fc != old_fc) and hasattr(self, 'freq_min_edit') and hasattr(self, 'freq_max_edit'):
@@ -699,10 +717,10 @@ class SidePanel(QFrame):
             self.parametersChanged.emit(params)
         except ValueError:
             self.fs_edit.blockSignals(True)
-            self.fs_edit.setText(f"{self.fs:g}")
+            self.fs_edit.setText(self._fmt_num(self.fs))
             self.fs_edit.blockSignals(False)
             self.fc_edit.blockSignals(True)
-            self.fc_edit.setText(f"{self.fc:g}")
+            self.fc_edit.setText(self._fmt_num(self.fc))
             self.fc_edit.blockSignals(False)
 
     # ------------------------------------------------------------------
@@ -753,10 +771,10 @@ class SidePanel(QFrame):
         """Called by the main window when fs/fc are detected from filename or new file is loaded."""
         if fs is not None:
             self.fs = fs
-            self.fs_edit.setText(str(fs))
+            self.fs_edit.setText(self._fmt_num(fs))
         if fc is not None:
             self.fc = fc
-            self.fc_edit.setText(str(fc))
+            self.fc_edit.setText(self._fmt_num(fc))
         if norm_db is not None:
             self.norm_db = float(norm_db)
             if hasattr(self, 'norm_edit'):
