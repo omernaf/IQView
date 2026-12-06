@@ -2,10 +2,10 @@ from PyQt6.QtWidgets import (QFrame, QGridLayout, QLabel, QLineEdit,
                               QVBoxLayout, QHBoxLayout, QComboBox,
                               QPushButton, QScrollArea, QTabWidget, QWidget,
                               QCheckBox)
-from PyQt6.QtCore import pyqtSignal, Qt, QObject
+from PyQt6.QtCore import pyqtSignal, Qt, QObject, QSize
 from PyQt6.QtGui import QFont, QPixmap
 from PyQt6 import QtGui
-from .widgets import FormattedLineEdit
+from .widgets import FormattedLineEdit, make_monochrome_svg_icon
 import numpy as np
 import importlib.resources
 import os
@@ -314,12 +314,14 @@ class SidePanel(QFrame):
         footer_btns.setContentsMargins(0, 4, 0, 0)
         footer_btns.setSpacing(6)
 
-        self.settings_btn = QPushButton("⚙️ Settings")
+        self.settings_btn = QPushButton("Settings")
+        self.settings_btn.setIconSize(QSize(14, 14))
         self.settings_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.settings_btn.clicked.connect(self.open_settings)
         footer_btns.addWidget(self.settings_btn, 1)
 
-        self.logs_btn = QPushButton("📋 Logs")
+        self.logs_btn = QPushButton("Logs")
+        self.logs_btn.setIconSize(QSize(14, 14))
         self.logs_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.logs_btn.clicked.connect(self.open_logs)
         footer_btns.addWidget(self.logs_btn, 1)
@@ -329,12 +331,17 @@ class SidePanel(QFrame):
 
     def update_button_tooltips(self):
         from .widgets import format_tooltip_with_keybind
+        from .themes import get_palette
         s = getattr(self.parent_window, 'settings_mgr', None) if self.parent_window else None
+        theme = s.get("ui/theme", "Dark") if s else "Dark"
+        icon_col = get_palette(theme).text_main
         kb = s.get("keybinds/open_settings", "I") if s else "I"
         if hasattr(self, 'settings_btn'):
+            self.settings_btn.setIcon(make_monochrome_svg_icon("gear", icon_col, 14))
             self.settings_btn.setToolTip(format_tooltip_with_keybind("Open Settings", kb))
         kb_logs = s.get("keybinds/open_logs", "L") if s else "L"
         if hasattr(self, 'logs_btn'):
+            self.logs_btn.setIcon(make_monochrome_svg_icon("logs", icon_col, 14))
             self.logs_btn.setToolTip(format_tooltip_with_keybind("View Application Logs", kb_logs))
 
     def _add_section_header(self, parent_layout, text):

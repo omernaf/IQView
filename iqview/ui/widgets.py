@@ -1140,3 +1140,51 @@ class PeakImageItem(pg.ImageItem):
             self.autoDownsample = True
             self._imageHasNans = orig_nans
             self._lastDownsample = (xds, yds)
+
+
+_MONOCHROME_SVG_PATHS = {
+    "gear": (
+        '<circle cx="8" cy="8" r="2.4" fill="none" stroke="{c}" stroke-width="1.5"/>'
+        '<path d="M8 1.6v1.6M8 12.8v1.6M1.6 8h1.6M12.8 8h1.6'
+        'M3.5 3.5l1.1 1.1M11.4 11.4l1.1 1.1M12.5 3.5l-1.1 1.1M4.6 11.4l-1.1 1.1" '
+        'stroke="{c}" stroke-width="1.5" stroke-linecap="round"/>'
+    ),
+    "logs": (
+        '<rect x="2.5" y="2" width="11" height="12" rx="1.5" fill="none" stroke="{c}" stroke-width="1.4"/>'
+        '<path d="M5 5.5h6M5 8h6M5 10.5h4" stroke="{c}" stroke-width="1.3" stroke-linecap="round"/>'
+    ),
+    "eye": (
+        '<path d="M1.5 8s2.5-4.2 6.5-4.2S14.5 8 14.5 8s-2.5 4.2-6.5 4.2S1.5 8 1.5 8z" '
+        'fill="none" stroke="{c}" stroke-width="1.4"/>'
+        '<circle cx="8" cy="8" r="2" fill="{c}"/>'
+    ),
+    "eye_off": (
+        '<path d="M2 2l12 12" stroke="{c}" stroke-width="1.5" stroke-linecap="round"/>'
+        '<path d="M5.2 4.3A7 7 0 0 1 8 3.8c4 0 6.5 4.2 6.5 4.2a11 11 0 0 1-2.2 2.7'
+        'M10.8 11.7A7 7 0 0 1 8 12.2c-4 0-6.5-4.2-6.5-4.2a11 11 0 0 1 2.2-2.7" '
+        'fill="none" stroke="{c}" stroke-width="1.4" stroke-linecap="round"/>'
+    ),
+    "trash": (
+        '<path d="M2.5 4.5h11M6 4.5V3h4v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5" '
+        'fill="none" stroke="{c}" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>'
+    ),
+    "swap": (
+        '<path d="M3 5.5h10M10.5 3L13 5.5L10.5 8M13 10.5H3M5.5 8L3 10.5L5.5 13" '
+        'fill="none" stroke="{c}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>'
+    ),
+}
+
+
+def make_monochrome_svg_icon(name: str, color: str, size: int = 14) -> QtGui.QIcon:
+    """Render a crisp, theme-colored monochrome SVG vector icon as a QIcon."""
+    body = _MONOCHROME_SVG_PATHS.get(name)
+    if not body:
+        return QtGui.QIcon()
+    svg = (
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{size}" height="{size}" '
+        f'viewBox="0 0 16 16">{body.format(c=color)}</svg>'
+    ).encode("utf-8")
+    pm = QtGui.QPixmap()
+    if pm.loadFromData(svg, "SVG"):
+        return QtGui.QIcon(pm)
+    return QtGui.QIcon()

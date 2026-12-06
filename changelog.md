@@ -30,6 +30,7 @@
 - **Descending FFT Size Dropdown Ordering**: Reversed the FFT Size dropdown lists in both the main sidebar (`SidePanel`) and Settings dialog (`SettingsDialog`) to order from largest to smallest (`65536` down to `32`), so scrolling up over the dropdown increases FFT size and scrolling down decreases it.
 
 ### Fixed
+- **Sidebar Monochrome Vector Icons (`iqview/ui/widgets.py`, `iqview/ui/side_panel.py`)**: Added `make_monochrome_svg_icon()` and replaced colorful Windows `⚙️`/`📋` emojis on the sidebar `Settings` and `Logs` buttons with theme-colored monochrome SVG icons matching the toolbar aesthetic.
 - **Sidebar `File Information` Loaded Filename Display (`iqview/ui/side_panel.py`, `iqview/ui/main_window/view_controller.py`)**: Added a read-only `File Name` field (with full-path tooltip) above `File Type` and `File Size` in `SidePanel`.
 - **Menu Bar Bottom Separator & Tonal Separation (`iqview/ui/themes.py`)**: Styled `QMenuBar` with `p.bg_sidebar` and a `1 px solid p.border` bottom divider so the Light-mode menu bar no longer blends flatly into the tab strip.
 - **Stale Analysis Tabs Cleared on File Switch (`iqview/ui/main_window/view_controller.py`)**: Closed docked analysis tabs (`Time`, `Freq`, `Eye`, `Scatter`, plugin plot tabs) and returned focus to `Spectrogram` inside `load_new_file()` so tabs from a previous capture no longer linger alongside the newly loaded file.
