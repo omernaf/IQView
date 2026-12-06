@@ -61,6 +61,7 @@ def get_main_stylesheet(theme_name):
     p = get_palette(theme_name)
     is_light = (theme_name == "Light")
     chevron_down = _asset_url("chevron_down_light.svg" if is_light else "chevron_down_dark.svg")
+    checkmark = _asset_url("checkmark_white.svg")
     return f"""
         QMainWindow, QWidget#central, QDialog {{ 
             background-color: {p.bg_main}; 
@@ -220,6 +221,7 @@ def get_main_stylesheet(theme_name):
         QCheckBox::indicator:checked {{
             background-color: {p.accent};
             border-color: {p.accent};
+            image: url("{checkmark}");
         }}
         QCheckBox::indicator:hover {{
             border-color: {p.accent};
