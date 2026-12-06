@@ -535,14 +535,24 @@ StartupWMClass=iqview
             f.write(content)
         os.chmod(desktop_file, 0o755)
         
-        # Update desktop database
-        subprocess.run(["update-desktop-database", desktop_dir], capture_output=True)
+        # Update desktop database (optional on minimal/headless Linux installs)
+        update_db_bin = shutil.which("update-desktop-database")
+        if update_db_bin:
+            try:
+                subprocess.run([update_db_bin, desktop_dir], capture_output=True)
+            except OSError:
+                pass
         
-        # Set as default for all supported extensions
-        desktop_filename = os.path.basename(desktop_file)
-        for ext in _get_supported_extensions():
-            mime_type = f"application/x-extension-{ext[1:]}"
-            subprocess.run(["xdg-mime", "default", desktop_filename, mime_type], capture_output=True)
+        # Set as default for all supported extensions (optional if xdg-utils is absent)
+        xdg_mime_bin = shutil.which("xdg-mime")
+        if xdg_mime_bin:
+            desktop_filename = os.path.basename(desktop_file)
+            for ext in _get_supported_extensions():
+                mime_type = f"application/x-extension-{ext[1:]}"
+                try:
+                    subprocess.run([xdg_mime_bin, "default", desktop_filename, mime_type], capture_output=True)
+                except OSError:
+                    break
             
         scope = "All Users" if is_admin() else "Current User"
         print(f"  [OK] Desktop file created at {desktop_file} ({scope})")
@@ -562,7 +572,12 @@ def _uninstall_linux_desktop():
             try:
                 os.remove(desktop_file)
                 desktop_dir = os.path.dirname(desktop_file)
-                subprocess.run(["update-desktop-database", desktop_dir], capture_output=True)
+                update_db_bin = shutil.which("update-desktop-database")
+                if update_db_bin:
+                    try:
+                        subprocess.run([update_db_bin, desktop_dir], capture_output=True)
+                    except OSError:
+                        pass
                 print(f"  [OK] .desktop file removed from {desktop_file}")
                 removed = True
             except Exception as e:
