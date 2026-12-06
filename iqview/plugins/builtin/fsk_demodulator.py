@@ -114,10 +114,12 @@ def _estimate_baud_rate(f_demod: np.ndarray, fs: float) -> float:
 
     # 1. Cyclostationary tone of |df/dt|
     df = np.abs(np.diff(f_demod))
-    df = df - np.mean(df)
-    nfft = max(256, 1 << int(np.ceil(np.log2(min(len(df) * 4, 16384)))))
-    win = np.hanning(len(df))
-    spec = np.abs(sp_fft.rfft(df * win, n=nfft))
+    max_seg = 65536
+    df_seg = df[:max_seg]
+    df_seg = df_seg - np.mean(df_seg)
+    nfft = max(256, min(max_seg * 2, 1 << int(np.ceil(np.log2(max(1, len(df_seg)) * 4)))))
+    win = np.hanning(len(df_seg))
+    spec = np.abs(sp_fft.rfft(df_seg * win, n=nfft))
     freqs = sp_fft.rfftfreq(nfft, d=1.0 / fs)
 
     f_min = max(fs / max(n * 0.5, 4.0), fs / 64.0)
