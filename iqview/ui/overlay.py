@@ -333,6 +333,15 @@ class Overlay:
         fc = float(info["center_freq"]) if (info is not None and "center_freq" in info) else 0.0
 
         t0, t1 = self.t_start, self.t_end
+        if sh == "Y_REGION":
+            # Y_REGION spans a frequency band across the full active time scope
+            if info is not None and "t_start" in info and "t_end" in info:
+                t0, t1 = float(info["t_start"]), float(info["t_end"])
+            elif samples is not None and len(samples) > 0 and fs > 0:
+                info_t0 = float(info["t_start"]) if (info is not None and "t_start" in info) else 0.0
+                t0, t1 = info_t0, info_t0 + len(samples) / fs
+            elif info is not None and "time_duration" in info:
+                t0, t1 = 0.0, float(info["time_duration"])
         if t1 <= t0:
             return np.empty(0, dtype=np.complex64), fs
 
@@ -393,7 +402,8 @@ class Overlay:
 
         # Only cache canonical baseband+filtered IQ (or wideband when overlay has no freq bounds)
         # so raw/unshifted/unfiltered probe calls never poison downstream DDC consumers.
-        can_cache = (not is_partial_slice) and (
+        # Y_REGION has no fixed time bounds (its span depends on active scope), so skip caching.
+        can_cache = (not is_partial_slice) and (sh != "Y_REGION") and (
             (not has_freq_bounds) or (bool(baseband) and bool(filter_bw))
         )
         if can_cache and (self.iq is None or req_flags == (True, True, True)):
