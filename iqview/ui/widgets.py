@@ -4,6 +4,26 @@ import numpy as np
 import pyqtgraph as pg
 from .themes import get_palette
 
+
+def _format_overlay_bits_for_clipboard(bits_val) -> str:
+    """Format overlay metadata['bits'] cleanly without NumPy '...' truncation."""
+    if isinstance(bits_val, str):
+        return bits_val
+    if isinstance(bits_val, np.ndarray):
+        flat = bits_val.ravel()
+        if flat.dtype.kind in ("U", "S", "O"):
+            return "".join(str(x) for x in flat)
+        return "".join("1" if x else "0" for x in flat)
+    if isinstance(bits_val, (list, tuple)):
+        return "".join(
+            ("1" if x else "0") if isinstance(x, (bool, int, np.bool_, np.integer)) else str(x)
+            for x in bits_val
+        )
+    if isinstance(bits_val, (bytes, bytearray)):
+        return "".join(f"{b:08b}" for b in bits_val)
+    return str(bits_val)
+
+
 class DoubleClickButton(QtWidgets.QPushButton):
     doubleClicked = pyqtSignal()
     
@@ -867,13 +887,15 @@ class CustomViewBox(pg.ViewBox):
                     def _copy_ov_text(_c=False, o=top_ov):
                         import json
                         cb = QtWidgets.QApplication.clipboard()
-                        if cb is not None:
-                            if "bits" in o.metadata:
-                                cb.setText(str(o.metadata["bits"]))
-                            elif o.hover_str:
-                                cb.setText(o.hover_str)
-                            else:
-                                cb.setText(json.dumps(o.metadata, indent=2, default=str))
+                        if cb is None:
+                            return
+                        meta = o.metadata if isinstance(o.metadata, dict) else {}
+                        if "bits" in meta and meta["bits"] is not None:
+                            cb.setText(_format_overlay_bits_for_clipboard(meta["bits"]))
+                        elif o.hover_str:
+                            cb.setText(o.hover_str)
+                        else:
+                            cb.setText(json.dumps(meta, indent=2, default=str))
                     copy_act.triggered.connect(_copy_ov_text)
 
                 if hasattr(self.ui_controller, 'marker_panel') and hasattr(self.ui_controller.marker_panel, '_on_overlay_edit'):
