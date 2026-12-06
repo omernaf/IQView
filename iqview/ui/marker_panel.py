@@ -879,6 +879,7 @@ class MarkerPanel(QFrame):
 
             btn_inspect = QPushButton("Inspect")
             btn_inspect.setFixedHeight(24)
+            btn_inspect.setFixedWidth(62)
             btn_inspect.setToolTip("Inspect overlay metadata, full text/bits, and narrowband IQ")
 
             btn_orbit = QPushButton("Open in OrBit")
@@ -941,6 +942,8 @@ class MarkerPanel(QFrame):
             self._overlay_rows.append(rd_entry)
 
         # Update data
+        from iqview.utils.orbit_bridge import overlay_has_bits
+        any_has_bits = any(overlay_has_bits(o) for o in overlays)
         for i, overlay in enumerate(overlays):
             rd = self._overlay_rows[i]
             rd['overlay_id'] = overlay.id
@@ -979,8 +982,11 @@ class MarkerPanel(QFrame):
                 if has_meta_or_iq else ""
             )
 
-            from iqview.utils.orbit_bridge import overlay_has_bits
             has_bits = overlay_has_bits(overlay)
+            sp_orbit = rd['btn_orbit'].sizePolicy()
+            if sp_orbit.retainSizeWhenHidden() != any_has_bits:
+                sp_orbit.setRetainSizeWhenHidden(any_has_bits)
+                rd['btn_orbit'].setSizePolicy(sp_orbit)
             rd['btn_orbit'].setVisible(has_bits)
 
             rd['btn_vis'].setText("Hide" if overlay.visible else "Show")
