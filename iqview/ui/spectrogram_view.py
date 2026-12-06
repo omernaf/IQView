@@ -162,6 +162,28 @@ class SpectrogramView(QWidget):
         self.img = PeakImageItem()
         self.img.setZValue(-100) # Ensure image is always behind markers and grid
         self.plot_item.addItem(self.img)
+
+        # Initialize sensible empty-state axes (avoid -400..400 ms / mHz defaults)
+        init_fc = float(getattr(parent_window, 'fc', 0.0) or 0.0)
+        init_rate = float(getattr(parent_window, 'rate', 1e6) or 1e6)
+        if init_rate <= 0:
+            init_rate = 1e6
+        self.plot_item.setXRange(0.0, 1.0, padding=0)
+        self.plot_item.setYRange(init_fc - init_rate / 2.0, init_fc + init_rate / 2.0, padding=0)
+
+        # Centered onboarding prompt inside the plot scene (works with software & OpenGL)
+        self._empty_text_item = pg.TextItem(anchor=(0.5, 0.5))
+        self._empty_text_item.setZValue(50)
+        self.plot_item.addItem(self._empty_text_item, ignoreBounds=True)
+        has_initial_data = bool(
+            parent_window is not None and (
+                getattr(parent_window, 'data_source', None) is not None
+                or getattr(parent_window, 'file_path', None)
+            )
+        )
+        self._empty_text_item.setVisible(not has_initial_data)
+        self._empty_text_item.setPos(0.5, init_fc)
+        self.plot_item.sigRangeChanged.connect(self._recenter_empty_prompt)
         
         # Initialize Colormap
         self.apply_colormap(
@@ -538,6 +560,8 @@ class SpectrogramView(QWidget):
         if duration <= 0:
             return
 
+        if hasattr(self, '_empty_text_item'):
+            self._empty_text_item.setVisible(False)
         min_v, max_v = self._compute_auto_levels(spectrogram)
 
         if not auto_range:
@@ -582,6 +606,8 @@ class SpectrogramView(QWidget):
         if t_end is None:
             t_end = t_start
             t_start = 0.0
+        if hasattr(self, '_empty_text_item'):
+            self._empty_text_item.setVisible(False)
         min_v, max_v = self._compute_auto_levels(full_spectrogram)
         
         # Current levels
@@ -811,8 +837,31 @@ class SpectrogramView(QWidget):
         # Update scrollbars
         sb_style = get_scrollbar_stylesheet(p)
         self.x_scroll.setStyleSheet(sb_style)
-        sb_style = get_scrollbar_stylesheet(p)
         self.y_scroll.setStyleSheet(sb_style)
+
+        if hasattr(self, '_empty_text_item'):
+            self._empty_text_item.fill = pg.mkBrush(p.bg_widget)
+            self._empty_text_item.border = pg.mkPen(p.border, width=1)
+            self._empty_text_item.setHtml(
+                f"<div style='text-align:center; padding:10px 16px; font-family:Segoe UI, sans-serif;'>"
+                f"<div style='font-size:15px; font-weight:bold; color:{p.text_header}; margin-bottom:4px;'>"
+                f"No IQ File Loaded</div>"
+                f"<div style='font-size:11px; color:{p.text_dim};'>"
+                f"Drop an IQ, WAV, MAT, or R3F file here &mdash; or press <b style='color:{p.text_main};'>Ctrl+O</b> to open"
+                f"</div></div>"
+            )
+            self._recenter_empty_prompt()
+
+    def _recenter_empty_prompt(self, *_args):
+        if not hasattr(self, '_empty_text_item') or not self._empty_text_item.isVisible():
+            return
+        try:
+            vr = self.plot_item.viewRange()
+            cx = 0.5 * (vr[0][0] + vr[0][1])
+            cy = 0.5 * (vr[1][0] + vr[1][1])
+            self._empty_text_item.setPos(cx, cy)
+        except Exception:
+            pass
 
     def capture_raw_image(self):
         """Captures only the spectrogram image data as a QImage, scaled to preserve visual aspect ratio."""
