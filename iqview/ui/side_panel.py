@@ -234,31 +234,7 @@ class SidePanel(QFrame):
     def setup_ui(self):
         self.setMinimumWidth(205)
         self.setMaximumWidth(320)
-        # Base style handled by main stylesheet; keep sidebar-specific borders
-        self.setStyleSheet("""
-            SidePanel { 
-                border-right: 1px solid #2a2a2a;
-            }
-            SidePanel QTabBar::tab {
-                padding: 4px 10px;
-                font-size: 10px;
-            }
-            QLabel#section_header {
-                color: #00aaff;
-                font-size: 10px;
-                font-weight: bold;
-                margin-top: 7px;
-                margin-bottom: 2px;
-                border-bottom: 1px solid #2a2a2a;
-                padding-bottom: 2px;
-                text-transform: uppercase;
-            }
-            QLabel#title {
-                font-size: 14px;
-                font-weight: bold;
-                margin-bottom: 4px;
-            }
-        """)
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         
         # Root layout for the whole sidebar frame
         self.layout = QVBoxLayout(self)
@@ -293,9 +269,11 @@ class SidePanel(QFrame):
 
         # Update-available label (outside tabs)
         self.update_lbl = QLabel("")
-        self.update_lbl.setStyleSheet(
-            "color: #ffaa00; font-size: 11px; font-weight: bold; margin-bottom: 5px;"
-        )
+        self.update_lbl.setTextFormat(Qt.TextFormat.RichText)
+        self.update_lbl.setOpenExternalLinks(True)
+        self.update_lbl.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.update_lbl.setToolTip("Click to open IQView on PyPI (pip install -U iqview)")
+        self._latest_version = None
         self.update_lbl.setVisible(False)
         self.layout.addWidget(self.update_lbl)
 
@@ -329,11 +307,64 @@ class SidePanel(QFrame):
         self.layout.addLayout(footer_btns)
         self.update_button_tooltips()
 
+    def _apply_sidebar_theme(self, theme: str):
+        from .themes import get_palette
+        p = get_palette(theme)
+        is_dark = str(theme).lower() == "dark"
+        self.setStyleSheet(f"""
+            SidePanel {{
+                background-color: {p.bg_sidebar};
+                border-right: 1px solid {p.border};
+            }}
+            SidePanel QTabBar::tab {{
+                padding: 4px 10px;
+                font-size: 10px;
+            }}
+            QLabel#section_header {{
+                color: {p.accent};
+                font-size: 10px;
+                font-weight: bold;
+                margin-top: 7px;
+                margin-bottom: 2px;
+                border-bottom: 1px solid {p.border};
+                padding-bottom: 2px;
+                text-transform: uppercase;
+            }}
+            QLabel#title {{
+                color: {p.text_header};
+                font-size: 14px;
+                font-weight: bold;
+                margin-bottom: 4px;
+            }}
+        """)
+        if hasattr(self, 'update_lbl'):
+            if is_dark:
+                fg, bg, bdr = "#ffc107", "rgba(255, 193, 7, 0.14)", "rgba(255, 193, 7, 0.45)"
+            else:
+                fg, bg, bdr = "#9a3412", "#fef3c7", "#d97706"
+            self._update_link_color = fg
+            self.update_lbl.setStyleSheet(
+                f"color: {fg}; background-color: {bg}; border: 1px solid {bdr}; "
+                f"border-radius: 3px; padding: 3px 6px; font-size: 11px; "
+                f"font-weight: bold; margin-bottom: 4px;"
+            )
+            if getattr(self, '_latest_version', None):
+                self._render_update_banner(self._latest_version)
+
+    def _render_update_banner(self, latest_version: str):
+        fg = getattr(self, '_update_link_color', '#ffc107')
+        self.update_lbl.setText(
+            f'<a href="https://pypi.org/project/iqview/" '
+            f'style="color: {fg}; text-decoration: underline;">'
+            f'Update available: v{latest_version}</a>'
+        )
+
     def update_button_tooltips(self):
         from .widgets import format_tooltip_with_keybind
         from .themes import get_palette
         s = getattr(self.parent_window, 'settings_mgr', None) if self.parent_window else None
         theme = s.get("ui/theme", "Dark") if s else "Dark"
+        self._apply_sidebar_theme(theme)
         icon_col = get_palette(theme).text_main
         kb = s.get("keybinds/open_settings", "I") if s else "I"
         if hasattr(self, 'settings_btn'):
@@ -830,5 +861,6 @@ class SidePanel(QFrame):
 
     def on_version_checked(self, latest_version):
         if latest_version:
-            self.update_lbl.setText(f"Update available: v{latest_version}")
+            self._latest_version = str(latest_version)
+            self._render_update_banner(self._latest_version)
             self.update_lbl.setVisible(True)
