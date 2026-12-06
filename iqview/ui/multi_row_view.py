@@ -1,6 +1,7 @@
 """Multi-row stacked spectrogram view for periodic signal analysis."""
 import numpy as np
 import pyqtgraph as pg
+from PyQt6 import QtGui
 from PyQt6.QtCore import Qt, QRectF
 from PyQt6.QtWidgets import (QWidget, QVBoxLayout, QScrollArea, QLabel,
                               QSizePolicy)
@@ -938,6 +939,74 @@ class MultiRowSpectrogramView(QWidget):
         """Re-render multi-row view when waterfall mode changes."""
         if hasattr(self.parent_window, 'start_processing'):
             self.parent_window.start_processing()
+
+    # ------------------------------------------------------------------
+    # Image Export Helpers (Raw & With Axes)
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _stack_qimages_vertically(images):
+        """Stack a non-empty list of QImages vertically into a single composite QImage."""
+        valid = [im for im in images if im is not None and not im.isNull() and im.width() > 0 and im.height() > 0]
+        if not valid:
+            return QtGui.QImage()
+        if len(valid) == 1:
+            return valid[0]
+        max_w = max(im.width() for im in valid)
+        total_h = sum(im.height() for im in valid)
+        composite = QtGui.QImage(max_w, total_h, QtGui.QImage.Format.Format_ARGB32)
+        composite.fill(Qt.GlobalColor.transparent)
+        painter = QtGui.QPainter(composite)
+        try:
+            y = 0
+            for im in valid:
+                painter.drawImage(0, y, im)
+                y += im.height()
+        finally:
+            painter.end()
+        return composite
+
+    def capture_raw_image(self):
+        """Capture all active multi-row spectrogram images stacked vertically, matching screen orientation."""
+        images = []
+        for row in self.rows:
+            img_item = row.get('img')
+            plot_item = row.get('plot')
+            if img_item is None or plot_item is None:
+                continue
+            pix = img_item.getPixmap()
+            if pix is None or pix.isNull():
+                continue
+            raw_img = pix.toImage()
+            vb = plot_item.getViewBox()
+            flip_x = bool(vb.xInverted())
+            flip_y = not bool(vb.yInverted())
+            if flip_x or flip_y:
+                raw_img = raw_img.mirrored(flip_x, flip_y)
+            vsize = vb.size()
+            w, h = int(vsize.width()), int(vsize.height())
+            if w > 0 and h > 0:
+                raw_img = raw_img.scaled(
+                    w, h,
+                    Qt.AspectRatioMode.IgnoreAspectRatio,
+                    Qt.TransformationMode.SmoothTransformation,
+                )
+            images.append(raw_img)
+        return self._stack_qimages_vertically(images)
+
+    def capture_plot_with_axes(self):
+        """Capture all active multi-row plots including axes and markers stacked vertically."""
+        from pyqtgraph.exporters import ImageExporter
+        images = []
+        for row in self.rows:
+            plot_item = row.get('plot')
+            if plot_item is None or plot_item.scene() is None:
+                continue
+            exporter = ImageExporter(plot_item.scene())
+            im = exporter.export(toBytes=True)
+            if im is not None and not im.isNull():
+                images.append(im)
+        return self._stack_qimages_vertically(images)
 
     # ------------------------------------------------------------------
     # Key event forwarding

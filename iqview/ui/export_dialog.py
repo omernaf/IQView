@@ -442,6 +442,15 @@ class ExportDialog(QtWidgets.QDialog):
         exporter = ImageExporter(self.ui_controller.plot_widget.scene())
         return QtGui.QPixmap.fromImage(exporter.export(toBytes=True))
 
+    def _is_multi_row_active(self) -> bool:
+        """Return True when the main SpectrogramWindow is currently showing Multi-Row mode."""
+        if self.is_time_domain or self.is_freq_domain or self.is_plugin_plot:
+            return False
+        s = self.ui_controller
+        stack = getattr(s, 'spectrogram_stack', None)
+        mrv = getattr(s, 'multi_row_view', None)
+        return bool(stack is not None and stack.currentIndex() == 1 and mrv is not None and getattr(mrv, 'rows', None))
+
     def refresh_preview(self):
         """Render the currently-selected export type and show a thumbnail."""
         if not hasattr(self, 'preview_label'):
@@ -450,12 +459,18 @@ class ExportDialog(QtWidgets.QDialog):
             if self.radio_raw.isChecked():
                 if self.is_time_domain or self.is_freq_domain or self.is_plugin_plot:
                     pix = self._capture_td_raw()
+                elif self._is_multi_row_active():
+                    img = self.ui_controller.multi_row_view.capture_raw_image()
+                    pix = QtGui.QPixmap.fromImage(img)
                 else:
                     img = self.ui_controller.spectrogram_view.capture_raw_image()
                     pix = QtGui.QPixmap.fromImage(img)
             elif self.radio_axes.isChecked():
                 if self.is_time_domain or self.is_freq_domain or self.is_plugin_plot:
                     pix = self._capture_td_axes()
+                elif self._is_multi_row_active():
+                    img = self.ui_controller.multi_row_view.capture_plot_with_axes()
+                    pix = QtGui.QPixmap.fromImage(img)
                 else:
                     img = self.ui_controller.spectrogram_view.capture_plot_with_axes()
                     pix = QtGui.QPixmap.fromImage(img)
@@ -483,10 +498,14 @@ class ExportDialog(QtWidgets.QDialog):
         if self.radio_raw.isChecked():
             if self.is_time_domain or self.is_freq_domain or self.is_plugin_plot:
                 return self._capture_td_raw().toImage()
+            if self._is_multi_row_active():
+                return self.ui_controller.multi_row_view.capture_raw_image()
             return self.ui_controller.spectrogram_view.capture_raw_image()
         elif self.radio_axes.isChecked():
             if self.is_time_domain or self.is_freq_domain or self.is_plugin_plot:
                 return self._capture_td_axes().toImage()
+            if self._is_multi_row_active():
+                return self.ui_controller.multi_row_view.capture_plot_with_axes()
             return self.ui_controller.spectrogram_view.capture_plot_with_axes()
         else:
             # Entire Window — bypass cached preview snapshot when capturing live export
@@ -766,9 +785,20 @@ class ExportDialog(QtWidgets.QDialog):
         apply_filter_export = False
         
         if self.radio_visible.isChecked():
-            xr, yr = s.spectrogram_view.view_box.viewRange()
-            t_range = yr if getattr(s.spectrogram_view, 'is_waterfall', False) else xr
-            start_sec, end_sec = min(float(t_range[0]), float(t_range[1])), max(float(t_range[0]), float(t_range[1]))
+            is_wf = getattr(s.spectrogram_view, 'is_waterfall', False)
+            if self._is_multi_row_active():
+                t_mins, t_maxs = [], []
+                for row in s.multi_row_view.rows:
+                    xr, yr = row['plot'].viewRange()
+                    tr = yr if is_wf else xr
+                    t_mins.append(min(float(tr[0]), float(tr[1])))
+                    t_maxs.append(max(float(tr[0]), float(tr[1])))
+                if t_mins and t_maxs:
+                    start_sec, end_sec = min(t_mins), max(t_maxs)
+            else:
+                xr, yr = s.spectrogram_view.view_box.viewRange()
+                t_range = yr if is_wf else xr
+                start_sec, end_sec = min(float(t_range[0]), float(t_range[1])), max(float(t_range[0]), float(t_range[1]))
         elif getattr(self, 'radio_filter', None) and self.radio_filter.isChecked():
             # Export data for the whole segment but explicitly run the filter on it
             start_sec, end_sec = 0, s.time_duration
