@@ -63,6 +63,7 @@ def get_main_stylesheet(theme_name):
     chevron_down = _asset_url("chevron_down_light.svg" if is_light else "chevron_down_dark.svg")
     chevron_up = _asset_url("chevron_up_light.svg" if is_light else "chevron_up_dark.svg")
     checkmark = _asset_url("checkmark_white.svg")
+    radio_dot = _asset_url("radio_dot_white.svg")
     return f"""
         QMainWindow, QWidget#central, QDialog {{ 
             background-color: {p.bg_main}; 
@@ -263,6 +264,27 @@ def get_main_stylesheet(theme_name):
         }}
         QCheckBox::indicator:hover {{
             border-color: {p.accent};
+        }}
+
+        QRadioButton {{
+            color: {p.text_main};
+            spacing: 6px;
+            font-size: 11px;
+        }}
+        QRadioButton::indicator {{
+            width: 14px;
+            height: 14px;
+            background-color: {p.bg_input};
+            border: 1px solid {'#b0b0b0' if is_light else '#555555'};
+            border-radius: 7px;
+        }}
+        QRadioButton::indicator:hover {{
+            border-color: {p.accent};
+        }}
+        QRadioButton::indicator:checked {{
+            background-color: {p.accent};
+            border-color: {p.accent};
+            image: url("{radio_dot}");
         }}
 
         QListWidget, QTableWidget {{
