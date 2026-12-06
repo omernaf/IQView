@@ -253,16 +253,16 @@ class Overlay:
 
     @staticmethod
     def _resample_to_bw(seg, current_fs: float, target_bw: float):
-        """Resample complex baseband *seg* from *current_fs* to *target_bw* Hz."""
+        """Downsample complex baseband *seg* from *current_fs* to *target_bw* Hz (never upsamples)."""
         import numpy as np
         if target_bw <= 0 or current_fs <= 0 or len(seg) < 2:
             return seg, current_fs
-        if abs(current_fs - target_bw) / max(current_fs, target_bw) < 1e-3:
+        if target_bw >= current_fs * (1.0 - 1e-3):
             return seg, current_fs
 
         dur = len(seg) / current_fs
-        target_len = max(2, int(round(dur * target_bw)))
-        if target_len == len(seg):
+        target_len = max(2, min(len(seg), int(round(dur * target_bw))))
+        if target_len >= len(seg):
             return seg, current_fs
 
         try:
