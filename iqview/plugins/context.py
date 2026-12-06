@@ -342,10 +342,15 @@ class PluginContext:
         if total_span <= 0.0 or duration_s <= 0.0:
             return
 
-        step_s = max(1.0 / max(self.sample_rate, 1.0), duration_s - max(0.0, overlap_s))
+        duration_s = float(duration_s)
+        overlap_clamped = min(max(0.0, float(overlap_s)), duration_s * 0.9)
+        step_s = max(1.0 / max(self.sample_rate, 1.0), duration_s - overlap_clamped)
         t_curr = self.t_start
         batch_idx = 0
-        total_batches = max(1, int(np.ceil(total_span / step_s)))
+        if total_span <= duration_s + 1e-12:
+            total_batches = 1
+        else:
+            total_batches = 1 + int(np.ceil(max(0.0, total_span - duration_s - 1e-12) / step_s))
 
         while t_curr < self.t_end - 1e-12:
             if self.is_cancelled():
