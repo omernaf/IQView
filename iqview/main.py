@@ -112,7 +112,12 @@ def parse_args():
         help='Disable lazy rendering — process the entire file upfront (classic mode)'
     )
 
-    return parser.parse_args()
+    args = parser.parse_args()
+    if args.path is not None and args.stdin:
+        parser.error("Positional path cannot be used together with --stdin.")
+    if args.path is not None and args.file is not None:
+        parser.error("Positional path cannot be used together with -f/--file.")
+    return args
 
 def main():
     args = parse_args()
@@ -143,8 +148,8 @@ def main():
         
     sm = SettingsManager()
     
-    # Priority for file path: 1. Positional argument 'path', 2. Flag '-f'/'--file'
-    raw_path = args.path or args.file
+    # Priority for file path: mutually exclusive positional 'path' or '-f'/'--file' (never with --stdin)
+    raw_path = None if args.stdin else (args.path or args.file)
     file_path = os.path.normpath(os.path.abspath(raw_path)) if raw_path else None
     
     # Priority: 1. User Input, 2. Auto-detection from filename, 3. App Settings

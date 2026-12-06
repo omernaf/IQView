@@ -30,6 +30,7 @@
 - **Descending FFT Size Dropdown Ordering**: Reversed the FFT Size dropdown lists in both the main sidebar (`SidePanel`) and Settings dialog (`SettingsDialog`) to order from largest to smallest (`65536` down to `32`), so scrolling up over the dropdown increases FFT size and scrolling down decreases it.
 
 ### Fixed
+- **CLI Positional `path` Mutual Exclusion with `--stdin` and `-f/--file` (`iqview/main.py`)**: Enforced mutual exclusion between positional `path`, `-f/--file`, and `--stdin` in `parse_args()` so conflicting input sources raise a clear CLI usage error instead of silently ignoring `-f` or attaching `--stdin` data to a file path's title/sidecar.
 - **Python API `iqview.view()` Return Instead of `sys.exit()` (`iqview/__init__.py`)**: Returned `app.exec()` instead of calling `sys.exit(app.exec())` so closing the viewer no longer raises `SystemExit` and terminates caller scripts or Jupyter/IPython sessions.
 - **Python API NumPy Array Sidebar Type Display (`iqview/__init__.py`)**: Passed `type_str="complex64"` when launching `iqview.view()` with a NumPy array so the sidebar displays the actual internal `complex64` buffer format instead of falling back to the user's saved default type.
 - **Python API `iqview.view()` Explicit `dtype` Precedence (`iqview/__init__.py`)**: Changed `dtype` default to `None` so caller-supplied `dtype` always overrides `core/extension_mapping` and `AUDIO_EXTENSIONS` auto-detection instead of being silently ignored on mapped extensions like `.bin`.
