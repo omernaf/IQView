@@ -581,31 +581,78 @@ def _demodulate_lora_iq(
     if len(corr_sfd) == 0:
         return None
 
-    p_sfd = int(np.argmax(corr_sfd))
-    # If argmax selected the 2nd SFD chirp, check if 1st chirp (~N samples prior) is strong:
-    if p_sfd >= N:
-        lo_1 = max(0, p_sfd - N - 2)
-        hi_1 = min(len(corr_sfd), p_sfd - N + 3)
+    p_sfd_raw = int(np.argmax(corr_sfd))
+    # Build candidate SFD 1st-chirp positions: at large negative CFO (|CFO| > 0.32*BW),
+    # the 1st SFD correlation peak overlaps NetID2 and drops to (1 - |CFO|/BW) >= 0.50
+    # of the 2nd SFD peak. Consider both p_sfd_raw and p_sfd_raw - N (when >= 35% of peak).
+    cand_p_sfd: List[int] = [p_sfd_raw]
+    if p_sfd_raw >= N:
+        lo_1 = max(0, p_sfd_raw - N - 2)
+        hi_1 = min(len(corr_sfd), p_sfd_raw - N + 3)
         if hi_1 > lo_1:
             p_cand1 = lo_1 + int(np.argmax(corr_sfd[lo_1:hi_1]))
-            if corr_sfd[p_cand1] >= 0.68 * corr_sfd[p_sfd]:
-                p_sfd = p_cand1
+            if corr_sfd[p_cand1] >= 0.35 * corr_sfd[p_sfd_raw]:
+                cand_p_sfd.insert(0, p_cand1)
 
-    pre_slice = active_span[: max(0, p_sfd - N)]
+    max_pre_end = max(0, min(len(active_span), max(cand_p_sfd) - N + 4))
+    pre_slice = active_span[:max_pre_end]
     if len(pre_slice) < len(pre_chirp):
         return None
     corr_pre = np.abs(sp_signal.fftconvolve(pre_slice, pre_chirp[::-1].conj(), mode="valid"))
     if len(corr_pre) == 0:
         return None
 
-    # Target the last preamble chirp (nominally 3 symbols prior to SFD start: 2 NetID + 1 Preamble)
-    target_idx = p_sfd - 3 * N
-    win_start = max(0, target_idx - N // 2)
-    win_end = min(len(corr_pre), target_idx + N // 2)
-    if win_end <= win_start:
-        p_pre = int(np.argmax(corr_pre))
-    else:
-        p_pre = win_start + int(np.argmax(corr_pre[win_start:win_end]))
+    # Target the last preamble chirp (nominally 3 symbols prior to SFD start: 2 NetID + 1 Preamble).
+    # Because p_pre_true - (p_sfd - 3*N) = ∓2 * k_cfo, |CFO| up to BW/2 shifts p_pre_true
+    # across (target_idx - N, target_idx + N). Search the left, center, and right sub-windows
+    # across candidate SFD peaks and disambiguate the N-periodic preamble comb by maximizing
+    # 5-symbol boundary alignment across (Pre, NetID1, NetID2, SFD1, SFD2).
+    sfd_ref = np.conj(sfd_chirp)
+
+    def _boundary_alignment_score(s_start: int) -> float:
+        if s_start - 3 * N < 0 or s_start + int(round(2.25 * N)) > len(iq_proc):
+            return -1.0
+        p_seg = iq_proc[s_start - 3 * N : s_start - 2 * N]
+        n1_s = iq_proc[s_start - 2 * N : s_start - N]
+        n2_s = iq_proc[s_start - N : s_start]
+        s1_s = iq_proc[s_start : s_start + N]
+        s2_s = iq_proc[s_start + N : s_start + 2 * N]
+        return float(
+            np.max(np.abs(np.fft.fft(p_seg * pre_ref)))
+            + np.max(np.abs(np.fft.fft(n1_s * pre_ref)))
+            + np.max(np.abs(np.fft.fft(n2_s * pre_ref)))
+            + np.max(np.abs(np.fft.fft(s1_s * sfd_ref)))
+            + np.max(np.abs(np.fft.fft(s2_s * sfd_ref)))
+        )
+
+    best_score = -1.0
+    p_sfd = cand_p_sfd[0]
+    p_pre = int(np.argmax(corr_pre))
+    seen_sfd_cands: set = set()
+    for p_s in cand_p_sfd:
+        target_idx = p_s - 3 * N
+        # Limit preamble search to indices before the SFD peak (p_s - 2*N + 4)
+        pre_cap = min(len(corr_pre), max(0, p_s - 2 * N + 4))
+        cands_for_s: List[int] = []
+        for lo_off, hi_off in ((-N, 0), (-N // 2, N // 2), (0, N)):
+            ws = max(0, target_idx + lo_off)
+            we = min(pre_cap, target_idx + hi_off)
+            if we > ws:
+                p_c = ws + int(np.argmax(corr_pre[ws:we]))
+                if p_c not in cands_for_s:
+                    cands_for_s.append(p_c)
+        if not cands_for_s and pre_cap > 0:
+            cands_for_s = [int(np.argmax(corr_pre[:pre_cap]))]
+        for p_c in cands_for_s:
+            s_cand = s0 + int(round((p_s + (p_c + 3 * N)) / 2.0))
+            if s_cand in seen_sfd_cands:
+                continue
+            seen_sfd_cands.add(s_cand)
+            sc = _boundary_alignment_score(s_cand)
+            if sc > best_score:
+                best_score = sc
+                p_sfd = p_s
+                p_pre = p_c
 
     # Symmetric cancellation of CFO timing shift:
     # Upchirp: p_sfd = t + dt, p_pre + 3N = t - dt
@@ -618,7 +665,6 @@ def _demodulate_lora_iq(
         return None
 
     # 6. Accurate CFO Recovery & integer-sample timing refinement on aligned preamble + SFD
-    sfd_ref = np.conj(sfd_chirp)
     dir_sign = 1.0 if direction == "up" else -1.0
 
     def _extract_pre_sfd(start_idx: int):
