@@ -1046,6 +1046,29 @@ class PluginStudioDialog(QDialog):
             name = self._source_plugin_name
             self.refresh_all(select_plugin=name)
 
+    def _evict_renamed_plugin(self, old_name: Optional[str], new_name: str, saved_path: str) -> None:
+        """Remove a stale registry entry when a plugin/chain file's PLUGIN_NAME changed on save."""
+        if not old_name or old_name == new_name:
+            return
+        loaded = getattr(self.parent_window, "_loaded_plugins", None)
+        if not isinstance(loaded, dict) or old_name not in loaded:
+            return
+        old_info = loaded.get(old_name) or {}
+        old_path = old_info.get("path")
+        norm_saved = os.path.normpath(os.path.abspath(saved_path)) if saved_path else ""
+        norm_old = os.path.normpath(os.path.abspath(old_path)) if old_path else ""
+        # Evict if it pointed to the same file or was an unsaved session-only chain
+        if not norm_old or norm_old == norm_saved:
+            import sys
+            old_mod = old_info.get("module")
+            if old_mod is not None:
+                sys.modules.pop(getattr(old_mod, "__name__", ""), None)
+            del loaded[old_name]
+            if hasattr(self.parent_window, "_remove_plugin_from_history"):
+                self.parent_window._remove_plugin_from_history(old_name)
+            if hasattr(self.parent_window, "_rebuild_plugins_menu"):
+                self.parent_window._rebuild_plugins_menu()
+
     def _save_plugin_source(self) -> bool:
         """Write the source editor to disk and reload that plugin. Returns True on success."""
         path = self._source_path
@@ -1080,6 +1103,7 @@ class PluginStudioDialog(QDialog):
                 _builtin=is_builtin,
             )
         if loaded_name:
+            self._evict_renamed_plugin(name, loaded_name, path)
             self._set_source_clean()
             self._source_plugin_name = loaded_name
             return True
@@ -1944,8 +1968,10 @@ class PluginStudioDialog(QDialog):
         if hasattr(self.parent_window, "save_plugin_params"):
             self.parent_window.save_plugin_params(chain.name, active_params)
 
+        prev_chain_name = self._editing_chain_orig_name
         loaded_name = self.parent_window._load_plugin_from_path(path)
         if loaded_name:
+            self._evict_renamed_plugin(prev_chain_name, loaded_name, path)
             self._editing_chain_orig_name = loaded_name
             self._editing_chain_path = path
             self.refresh_all(select_plugin=loaded_name)
