@@ -143,9 +143,11 @@ def apply_signal_operator(
         return np.array([], dtype=np.complex64)
 
     if operator_name == "2nd Power":
-        return samples ** 2
+        arr = samples.astype(np.complex128 if np.iscomplexobj(samples) else np.float64, copy=False)
+        return arr ** 2
     elif operator_name == "4th Power":
-        return samples ** 4
+        arr = samples.astype(np.complex128 if np.iscomplexobj(samples) else np.float64, copy=False)
+        return arr ** 4
     elif operator_name == "Absolute Value":
         return np.abs(samples)
     elif operator_name in ("FM Demod", "2nd Power FM"):
@@ -154,10 +156,11 @@ def apply_signal_operator(
             return freq ** 2
         return freq
     elif operator_name == "Delay & Multiply":
-        if len(samples) > 1:
-            res = samples[1:] * np.conj(samples[:-1])
+        arr = samples.astype(np.complex128 if np.iscomplexobj(samples) else np.float64, copy=False)
+        if len(arr) > 1:
+            res = arr[1:] * np.conj(arr[:-1])
             return np.concatenate(([res[0]], res))
-        return np.array([], dtype=np.complex64)
+        return np.zeros(len(arr), dtype=arr.dtype)
     return samples
 
 
