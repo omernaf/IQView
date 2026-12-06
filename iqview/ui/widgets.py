@@ -1,5 +1,6 @@
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6 import QtWidgets, QtCore, QtGui
+import numpy as np
 import pyqtgraph as pg
 from .themes import get_palette
 
@@ -1073,3 +1074,69 @@ class CustomViewBox(pg.ViewBox):
         export_act.triggered.connect(open_export)
         
         menu.exec(ev.screenPos().toPoint())
+
+
+def _max_downsample_axis(arr: np.ndarray, factor: int, axis: int, has_nans: bool) -> np.ndarray:
+    """Peak-preserving (max-hold) block downsampling along a single array axis."""
+    if factor <= 1:
+        return arr
+    n_pts = int(arr.shape[axis] // factor)
+    if n_pts <= 0:
+        return arr
+    sl = [slice(None)] * arr.ndim
+    sl[axis] = slice(0, n_pts * factor)
+    trimmed = arr[tuple(sl)]
+    shape = list(trimmed.shape)
+    shape[axis] = n_pts
+    shape.insert(axis + 1, factor)
+    reshaped = trimmed.reshape(tuple(shape))
+    if has_nans:
+        return np.nanmax(reshaped, axis=axis + 1)
+    return reshaped.max(axis=axis + 1)
+
+
+class PeakImageItem(pg.ImageItem):
+    """pg.ImageItem subclass using peak-preserving (max-hold) auto-downsampling.
+
+    pyqtgraph's default ``autoDownsample=True`` averages adjacent pixels in dB
+    space, which washes narrowband tones and short RF pulses into the noise
+    floor when zoomed out. Max-hold downsampling preserves peak signal energy
+    across zoomed-out spectrogram overviews without altering the underlying
+    ``self.image`` array.
+    """
+
+    def render(self):
+        if self.image is None or self.image.size == 0 or not self.autoDownsample:
+            super().render()
+            return
+
+        xds, yds = self._computeDownsampleFactors()
+        if xds is None:
+            return
+        if xds <= 1 and yds <= 1:
+            super().render()
+            return
+
+        orig_image = self.image
+        orig_nans = self._imageHasNans
+        if orig_nans is None:
+            has_nans = bool(orig_image.dtype.kind == 'f' and np.isnan(orig_image.min()))
+        else:
+            has_nans = bool(orig_nans)
+
+        axes = (1, 0) if self.axisOrder == 'row-major' else (0, 1)
+        ds = _max_downsample_axis(orig_image, int(xds), axes[0], has_nans)
+        ds = _max_downsample_axis(ds, int(yds), axes[1], has_nans)
+        if ds.size == 0:
+            return
+
+        self.image = ds
+        self.autoDownsample = False
+        self._imageHasNans = has_nans
+        try:
+            super().render()
+        finally:
+            self.image = orig_image
+            self.autoDownsample = True
+            self._imageHasNans = orig_nans
+            self._lastDownsample = (xds, yds)

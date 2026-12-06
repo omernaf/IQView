@@ -8,6 +8,7 @@ from PyQt6 import QtGui
 import numpy as np
 import copy
 from .themes import get_palette, get_scrollbar_stylesheet
+from .widgets import PeakImageItem
 
 class ColorbarAxisItem(pg.AxisItem):
     """Vertical AxisItem aligned to the top and bottom of a GradientEditorItem's color bar."""
@@ -158,7 +159,7 @@ class SpectrogramView(QWidget):
         self.plot_item.setMouseEnabled(x=True, y=True)
         self.plot_item.hideButtons()
         
-        self.img = pg.ImageItem()
+        self.img = PeakImageItem()
         self.img.setZValue(-100) # Ensure image is always behind markers and grid
         self.plot_item.addItem(self.img)
         

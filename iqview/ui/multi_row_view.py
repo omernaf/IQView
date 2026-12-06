@@ -4,6 +4,7 @@ import pyqtgraph as pg
 from PyQt6.QtCore import Qt, QRectF
 from PyQt6.QtWidgets import (QWidget, QVBoxLayout, QScrollArea, QLabel,
                               QSizePolicy)
+from .widgets import PeakImageItem
 
 
 class MultiRowSpectrogramView(QWidget):
@@ -116,7 +117,7 @@ class MultiRowSpectrogramView(QWidget):
             pi.setLabel('bottom', "Time",      units='s')
             pi.setLabel('left',   "Frequency", units='Hz')
 
-            img = pg.ImageItem()
+            img = PeakImageItem()
             img.setZValue(-100)
             pw.addItem(img)
 
