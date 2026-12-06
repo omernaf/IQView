@@ -517,6 +517,8 @@ def extract_and_ddc(
     Uses an in-memory spectral slice with a 12th-order smooth anti-aliasing
     low-pass filter, executing in milliseconds even on 100+ MSPS streams.
     """
+    if iq_in is None or len(iq_in) == 0 or fs_in <= 0.0 or target_fs <= 0.0 or duration_s <= 0.0:
+        return np.array([], dtype=np.complex64), max(float(target_fs), 1.0)
     needed_in = min(len(iq_in), int(np.ceil(duration_s * fs_in)) + 1)
     if needed_in <= 0:
         return np.array([], dtype=np.complex64), target_fs
@@ -590,7 +592,13 @@ def pcps_search_channel(
     Returns satellite acquisition parameters if PNR >= pnr_threshold, else None.
     """
     samples_per_ms = len(sampled_code_1ms)
-    if samples_per_ms <= 0 or len(baseband_iq) < samples_per_ms:
+    if (
+        samples_per_ms <= 0
+        or len(baseband_iq) < samples_per_ms
+        or fs_channel <= 0.0
+        or chip_rate <= 0.0
+        or len(doppler_bins) == 0
+    ):
         return None
     exact_samples_per_ms = 1e-3 * float(fs_channel)
     block_starts = [
@@ -724,7 +732,7 @@ def run(samples: np.ndarray, info: PluginContext) -> PluginResult:
 
     # 1. Parameter extraction
     band_mode = str(info.params.get("band_mode", "Auto (Detect from Spectrum)"))
-    doppler_max = float(info.params.get("doppler_max_khz", 12.0)) * 1e3
+    doppler_max = max(0.0, float(info.params.get("doppler_max_khz", 12.0))) * 1e3
     doppler_step = max(50.0, float(info.params.get("doppler_step_hz", 400.0)))
     integration_ms = max(1, min(30, int(info.params.get("integration_ms", 10))))
     pnr_threshold = max(1.1, float(info.params.get("pnr_threshold", 1.6)))
@@ -732,7 +740,10 @@ def run(samples: np.ndarray, info: PluginContext) -> PluginResult:
     debug_plots = bool(info.params.get("debug_plots", True))
 
     target_prns = parse_prn_selection(prn_selection_str, max_prn=63)
-    doppler_bins = np.arange(-doppler_max, doppler_max + (doppler_step * 0.5), doppler_step)
+    if doppler_max <= 0.0:
+        doppler_bins = np.array([0.0], dtype=np.float64)
+    else:
+        doppler_bins = np.arange(-doppler_max, doppler_max + (doppler_step * 0.5), doppler_step)
 
     # 2. Keep every carrier that actually sits inside the recording.
     active_bands, band_notes = select_gnss_bands(band_mode, f_min, f_max)
