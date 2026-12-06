@@ -617,6 +617,11 @@ class MultiRowProcessor(QThread):
             self.step_size = req_step
             self.num_cols  = max(1, natural_cols)
 
+        # DSP window-center coordinate alignment offset (AGENTS.md Section 1.4):
+        # column 0's pixel spans [s_start + W/2 - H/2, s_start + W/2 + H/2]
+        self.time_offset_s = (self.window_size / 2.0 - self.step_size / 2.0) / max(float(self.sample_rate), 1e-12)
+        self.row_span_s    = (self.num_cols * self.step_size) / max(float(self.sample_rate), 1e-12)
+
         # Precompute frequency-domain BPF/BSF mask matching zero-phase filtfilt (|H|^2)
         self.freq_mask = _compute_zero_phase_freq_mask(
             filter_mode, sample_rate, fft_size, f_min, f_max, **kwargs

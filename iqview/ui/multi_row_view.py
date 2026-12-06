@@ -524,7 +524,8 @@ class MultiRowSpectrogramView(QWidget):
 
     def update_spectrograms(self, spectra, fc, rate,
                             read_start_samples, read_spr,
-                            vis_start_samples=None, vis_spr=None):
+                            vis_start_samples=None, vis_spr=None,
+                            window_size=None, step_size=None):
         """Render one spectrogram per row with 300% buffer for seamless dragging."""
         n = len(spectra)
         if n == 0:
@@ -582,6 +583,15 @@ class MultiRowSpectrogramView(QWidget):
                 t_read_end    = (s_read + read_spr) / sr
                 read_duration = max(t_read_end - t_read_start, 1.0 / sr)
 
+                # Apply DSP window-center coordinate alignment offset (AGENTS.md Section 1.4)
+                n_cols = spec.shape[1] if (spec is not None and spec.ndim == 2) else 0
+                if window_size is not None and step_size is not None and n_cols > 1:
+                    t_img_start  = (s_read + window_size / 2.0 - step_size / 2.0) / sr
+                    img_duration = max((n_cols * step_size) / sr, 1.0 / sr)
+                else:
+                    t_img_start  = t_read_start
+                    img_duration = read_duration
+
                 s_vis = int(vis_start_samples[i]) if i < len(vis_start_samples) else s_read
                 t_vis_start = s_vis / sr
                 t_vis_end   = (s_vis + vis_spr) / sr
@@ -613,7 +623,7 @@ class MultiRowSpectrogramView(QWidget):
                         display = np.ascontiguousarray(spec.T)
                         row['img'].setImage(display, autoLevels=False,
                                            levels=levels, autoDownsample=True)
-                        row['img'].setRect(QRectF(f_min, t_read_start, rate, read_duration))
+                        row['img'].setRect(QRectF(f_min, t_img_start, rate, img_duration))
                         row['plot'].setLabel('bottom', "Frequency", units='Hz')
                         row['plot'].setLabel('left',   "Time",      units='s')
                         row['plot'].getViewBox().invertY(True)
@@ -622,7 +632,7 @@ class MultiRowSpectrogramView(QWidget):
                     else:
                         row['img'].setImage(spec, autoLevels=False,
                                            levels=levels, autoDownsample=True)
-                        row['img'].setRect(QRectF(t_read_start, f_min, read_duration, rate))
+                        row['img'].setRect(QRectF(t_img_start, f_min, img_duration, rate))
                         row['plot'].setLabel('bottom', "Time",      units='s')
                         row['plot'].setLabel('left',   "Frequency", units='Hz')
                         row['plot'].getViewBox().invertY(False)

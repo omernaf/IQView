@@ -610,8 +610,12 @@ class DataHandlerMixin:
         read_start_samples = [read_start_sample + i * period for i in range(len(spectra_list))]
         vis_start_samples  = [vis_start_sample + i * period for i in range(len(spectra_list))]
 
+        worker = sender if sender is not None else getattr(self, '_multirow_worker', None)
         self.multi_row_view.update_spectrograms(
-            spectra_list, self.fc, self.rate, read_start_samples, read_spr, vis_start_samples, vis_spr
+            spectra_list, self.fc, self.rate, read_start_samples, read_spr,
+            vis_start_samples, vis_spr,
+            window_size=getattr(worker, 'window_size', None),
+            step_size=getattr(worker, 'step_size', None),
         )
         self.update_marker_info()
         if hasattr(self, 'sync_multi_row_overlays'):
