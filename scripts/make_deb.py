@@ -240,14 +240,21 @@ exit 0
         prerm_content = f"""#!/bin/bash
 set -e
 
-# Run uninstall-desktop before removing the files
-if [ -f /usr/bin/iqview ]; then
-    /usr/bin/iqview --uninstall-desktop || true
-    rm -f /usr/bin/iqview
-fi
+case "$1" in
+    remove|purge)
+        # Run uninstall-desktop before removing the files
+        if [ -f /usr/bin/iqview ]; then
+            /usr/bin/iqview --uninstall-desktop || true
+            rm -f /usr/bin/iqview
+        fi
 
-echo "Removing IQView files..."
-rm -rf /opt/iqview
+        echo "Removing IQView files..."
+        rm -rf /opt/iqview
+        ;;
+    upgrade|failed-upgrade|deconfigure)
+        # Preserve /opt/iqview and /usr/bin/iqview during upgrades so dpkg rollback stays intact
+        ;;
+esac
 
 exit 0
 """
