@@ -341,6 +341,25 @@ class ExportDialog(QtWidgets.QDialog):
                 return 'complex128'
         return name
 
+    @staticmethod
+    def _safe_rate(rate) -> float:
+        """Return a positive finite sample rate, or 0.0 if non-positive/non-finite."""
+        try:
+            r = float(rate)
+        except (TypeError, ValueError):
+            return 0.0
+        return r if (np.isfinite(r) and r > 0.0) else 0.0
+
+    @classmethod
+    def _safe_duration(cls, num_samples: int, rate) -> float:
+        r = cls._safe_rate(rate)
+        return float(num_samples) / r if r > 0.0 else 0.0
+
+    @classmethod
+    def _safe_xdelta(cls, rate) -> float:
+        r = cls._safe_rate(rate)
+        return 1.0 / r if r > 0.0 else 0.0
+
     def setup_metadata_tab(self):
         tab = QtWidgets.QWidget()
         layout = QtWidgets.QVBoxLayout(tab)
@@ -352,7 +371,7 @@ class ExportDialog(QtWidgets.QDialog):
         src_str = self._get_source_name()
         
         if self.is_time_domain:
-            duration = len(s.samples) / s.rate
+            duration = self._safe_duration(len(s.samples), s.rate)
             md = [
                 f"Source: {src_str}",
                 f"Sample Rate: {s.rate / 1e6:.3f} MHz",
@@ -361,7 +380,7 @@ class ExportDialog(QtWidgets.QDialog):
                 f"Samples: {len(s.samples)}",
             ]
         elif self.is_freq_domain:
-            duration = len(s.samples) / s.rate
+            duration = self._safe_duration(len(s.samples), s.rate)
             md = [
                 f"Source: {src_str}",
                 f"Center Freq: {s.center_freq / 1e6:.3f} MHz",
@@ -577,22 +596,23 @@ class ExportDialog(QtWidgets.QDialog):
         if self.is_time_domain:
             # ---- Time Domain export ----
             # 1. Determine sample range
+            safe_rate = self._safe_rate(s.rate)
             t_start_seg = s.start_time
-            t_end_seg = s.start_time + len(s.samples) / s.rate
+            t_end_seg = s.start_time + self._safe_duration(len(s.samples), safe_rate)
 
             if self.radio_visible.isChecked():
                 xr, _ = s.view_box.viewRange()
                 t_start_seg, t_end_seg = min(float(xr[0]), float(xr[1])), max(float(xr[0]), float(xr[1]))
                 t0 = s.start_time
-                i_start = max(0, int(round((t_start_seg - t0) * s.rate)))
-                i_end = min(len(s.samples), int(round((t_end_seg - t0) * s.rate)))
+                i_start = max(0, int(round((t_start_seg - t0) * safe_rate)))
+                i_end = min(len(s.samples), int(round((t_end_seg - t0) * safe_rate)))
             elif self.radio_markers.isChecked():
                 m1 = float(s.markers_time[0].value())
                 m2 = float(s.markers_time[1].value())
                 t_start_seg, t_end_seg = min(m1, m2), max(m1, m2)
                 t0 = s.start_time
-                i_start = max(0, int(round((t_start_seg - t0) * s.rate)))
-                i_end = min(len(s.samples), int(round((t_end_seg - t0) * s.rate)))
+                i_start = max(0, int(round((t_start_seg - t0) * safe_rate)))
+                i_end = min(len(s.samples), int(round((t_end_seg - t0) * safe_rate)))
             else:
                 i_start = 0
                 i_end = len(s.samples)
@@ -623,7 +643,7 @@ class ExportDialog(QtWidgets.QDialog):
                     ))
                     scipy.io.savemat(path, {
                         "Y": (data / np.sqrt(10)).astype(np.complex64),
-                        "XDelta": 1.0 / s.rate,
+                        "XDelta": self._safe_xdelta(s.rate),
                         "InputCenter": fc_val,
                         "t_start": t_start_seg,
                         "t_end": t_end_seg,
@@ -873,7 +893,7 @@ class ExportDialog(QtWidgets.QDialog):
                 source_str = self._get_source_name()
                 scipy.io.savemat(path, {
                     "Y": data / np.sqrt(10),
-                    "XDelta": 1.0 / s.rate,
+                    "XDelta": self._safe_xdelta(s.rate),
                     "InputCenter": s.fc,
                     "t_start": start_sec,
                     "t_end": end_sec,
@@ -929,7 +949,7 @@ class ExportDialog(QtWidgets.QDialog):
                 "source": src_str,
                 "sample_rate_hz": s.rate,
                 "segment_start_s": s.start_time,
-                "segment_duration_s": len(s.samples) / s.rate,
+                "segment_duration_s": self._safe_duration(len(s.samples), s.rate),
                 "num_samples": len(s.samples),
             }
             if len(s.markers_time) >= 1: meta["marker_1_s"] = s.markers_time[0].value()
@@ -939,7 +959,7 @@ class ExportDialog(QtWidgets.QDialog):
                 "source": src_str,
                 "center_freq_hz": s.center_freq,
                 "sample_rate_hz": s.rate,
-                "segment_duration_s": len(s.samples) / s.rate,
+                "segment_duration_s": self._safe_duration(len(s.samples), s.rate),
                 "num_samples": len(s.samples),
                 "plot_mode": s.y_label_text,
             }
