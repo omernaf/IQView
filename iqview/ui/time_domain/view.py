@@ -220,9 +220,20 @@ class TimeDomainView(Base1DPlotView):
         if not active_plots:
             active_plots = ["magnitude [dB]", "Real", "Imaginary", "instant frequency"]
             
+        # Display labels (keeps internal settings/available_modes keys backward-compatible)
+        self._display_labels = {
+            "Unwrapped phase": "Unwrapped Phase",
+            "instant frequency": "Instant Frequency",
+            "magnitude": "Magnitude",
+            "magnitude [dB]": "Magnitude [dB]",
+            "magnitude^2": "Magnitude²",
+            "magnitude^2 [dB]": "Magnitude² [dB]",
+        }
+
         for i, name in enumerate(active_plots):
             if name in self.available_modes:
-                btn = QPushButton(name)
+                btn = QPushButton(self._display_labels.get(name, name))
+                btn.setProperty("mode_key", name)
                 btn.setCheckable(True)
                 btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
                 self.mode_group.addButton(btn, i)
@@ -235,7 +246,7 @@ class TimeDomainView(Base1DPlotView):
 
         # Immediately re-trigger the first selected mode to update the plot view
         if len(self.plot_buttons) > 0:
-            first_plot_name = self.plot_buttons[0].text()
+            first_plot_name = self.plot_buttons[0].property("mode_key") or self.plot_buttons[0].text()
             self.available_modes[first_plot_name]()
 
     def set_interaction_mode(self, mode):
@@ -291,7 +302,8 @@ class TimeDomainView(Base1DPlotView):
             self.range_label.setText(f"Range: {self.start_time:,.6f} to {end_time:,.6f} s  |  Fs: {self.rate:g} Hz")
         self.zoom_y_dict.clear()
         checked_btn = self.mode_group.checkedButton()
-        mode_name = checked_btn.text() if checked_btn else (self.plot_buttons[0].text() if self.plot_buttons else "Real")
+        target_btn = checked_btn or (self.plot_buttons[0] if self.plot_buttons else None)
+        mode_name = (target_btn.property("mode_key") or target_btn.text()) if target_btn else "Real"
         if mode_name in self.available_modes:
             self.available_modes[mode_name]()
 

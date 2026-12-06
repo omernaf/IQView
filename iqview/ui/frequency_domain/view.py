@@ -345,6 +345,24 @@ class FrequencyDomainView(Base1DPlotView):
         if not active_plots:
             active_plots = ["power spectrum density (PSD)", "magnitude [dBFS]", "magnitude"]
             
+        display_labels = {
+            "magnitude": "Magnitude",
+            "magnitude [dBFS]": "Magnitude [dBFS]",
+            "magnitude [dB]": "Magnitude [dBFS]",
+            "magnitude^2": "Magnitude²",
+            "power spectrum density (PSD)": "PSD [dB/Hz]",
+            "PSD [dB/Hz]": "PSD [dB/Hz]",
+            "PSD [dB]": "PSD [dB/Hz]",
+            "real": "Real",
+            "real [dBFS]": "Real [dBFS]",
+            "real [dB]": "Real [dBFS]",
+            "imag": "Imaginary",
+            "imag [dBFS]": "Imaginary [dBFS]",
+            "imag [dB]": "Imaginary [dBFS]",
+            "phase": "Phase",
+            "unwrapped phase": "Unwrapped Phase",
+        }
+
         for i, name in enumerate(active_plots):
             resolved_name = name
             if name == "magnitude [dB]": resolved_name = "magnitude [dBFS]"
@@ -354,7 +372,8 @@ class FrequencyDomainView(Base1DPlotView):
             
             target_fn = self.available_modes.get(name) or self.available_modes.get(resolved_name)
             if target_fn:
-                btn = QPushButton(resolved_name)
+                btn = QPushButton(display_labels.get(resolved_name, resolved_name))
+                btn.setProperty("mode_key", resolved_name)
                 btn.setCheckable(True)
                 btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
                 self.mode_group.addButton(btn, i)
@@ -367,10 +386,12 @@ class FrequencyDomainView(Base1DPlotView):
 
         if self.plot_buttons and not any(b.isChecked() for b in self.plot_buttons):
             self.plot_buttons[0].setChecked(True)
-            self.available_modes.get(self.plot_buttons[0].text(), self.plot_magnitude)()
+            key0 = self.plot_buttons[0].property("mode_key") or self.plot_buttons[0].text()
+            self.available_modes.get(key0, self.plot_magnitude)()
         elif any(b.isChecked() for b in self.plot_buttons):
             checked_btn = next(b for b in self.plot_buttons if b.isChecked())
-            self.available_modes.get(checked_btn.text(), self.plot_magnitude)()
+            keyc = checked_btn.property("mode_key") or checked_btn.text()
+            self.available_modes.get(keyc, self.plot_magnitude)()
 
     def set_interaction_mode(self, mode):
         if mode == 'Y': mode = 'MAG'
