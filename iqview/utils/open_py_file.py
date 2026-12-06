@@ -43,9 +43,17 @@ def command_opens_in_editor(command: str) -> bool:
     if not _stem_is_interpreter(stem):
         return True
     # Interpreter plus another program or script (IDLE, python -m idlelib, …)
-    # still opens an editor. A bare interpreter command only runs the file.
-    for arg in tokens[1:]:
+    # still opens an editor. A bare interpreter command (even with interpreter
+    # flags that take an argument, such as -X utf8 or -W ignore) only runs the file.
+    _INTERPRETER_ARG_FLAGS = {"-W", "-X", "--check-hash-based-pycs"}
+    i = 1
+    while i < len(tokens):
+        arg = tokens[i]
+        if arg in _INTERPRETER_ARG_FLAGS:
+            i += 2
+            continue
         if arg.startswith("-") or arg.startswith("%"):
+            i += 1
             continue
         return True
     return False
@@ -339,9 +347,35 @@ def _strip_env(tokens: List[str]) -> List[str]:
         return tokens
     if _exe_stem(tokens[0]) != "env":
         return tokens
-    tokens = tokens[1:]
-    while tokens and "=" in tokens[0] and not tokens[0].startswith("-"):
-        tokens = tokens[1:]
+    tokens = list(tokens[1:])
+    _ENV_ARG_FLAGS = {"-u", "--unset", "-C", "--chdir", "-P", "-a", "--argv0"}
+    while tokens:
+        tok = tokens[0]
+        if tok == "--":
+            tokens = tokens[1:]
+            break
+        if tok in ("-S", "--split-string"):
+            if len(tokens) >= 2:
+                tokens = _split_command(tokens[1]) + tokens[2:]
+            else:
+                tokens = tokens[1:]
+            continue
+        if tok.startswith("--split-string="):
+            tokens = _split_command(tok.split("=", 1)[1]) + tokens[1:]
+            continue
+        if tok.startswith("-S") and len(tok) > 2:
+            tokens = _split_command(tok[2:]) + tokens[1:]
+            continue
+        if tok in _ENV_ARG_FLAGS:
+            tokens = tokens[2:]
+            continue
+        if tok.startswith("-"):
+            tokens = tokens[1:]
+            continue
+        if "=" in tok:
+            tokens = tokens[1:]
+            continue
+        break
     return tokens
 
 
