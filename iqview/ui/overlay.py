@@ -770,16 +770,14 @@ class OverlayItem(pg.GraphicsObject):
                 ('ml', QPointF(vx_min, vy_mid)),
             ]
         if o.shape == OverlayShape.ELLIPSE and o.center and o.radii:
-            ct, cf = o.center
-            rt, rf = o.radii
-            def pt(t, f):
-                x, y = self._to_view(t, f)
-                return QPointF(x, y)
+            cx, cy = self._to_view(*o.center)
+            rx, ry = self._to_view(*o.radii)
+            rx, ry = abs(rx), abs(ry)
             return [
-                ('n', pt(ct,      cf + rf)),
-                ('s', pt(ct,      cf - rf)),
-                ('e', pt(ct + rt, cf)),
-                ('w', pt(ct - rt, cf)),
+                ('n', QPointF(cx,      cy + ry)),
+                ('s', QPointF(cx,      cy - ry)),
+                ('e', QPointF(cx + rx, cy)),
+                ('w', QPointF(cx - rx, cy)),
             ]
         if o.shape == OverlayShape.POLYGON and len(o.points) >= 3:
             return [(f'p{i}', QPointF(*self._to_view(t, f))) for i, (t, f) in enumerate(o.points)]

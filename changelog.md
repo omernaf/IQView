@@ -30,6 +30,7 @@
 - **Descending FFT Size Dropdown Ordering**: Reversed the FFT Size dropdown lists in both the main sidebar (`SidePanel`) and Settings dialog (`SettingsDialog`) to order from largest to smallest (`65536` down to `32`), so scrolling up over the dropdown increases FFT size and scrolling down decreases it.
 
 ### Fixed
+- **Waterfall `ELLIPSE` Overlay Resize Handles & Hover Cursors (`iqview/ui/overlay.py`)**: Defined `ELLIPSE` handle positions (`n`/`s` along view Y, `e`/`w` along view X) in view coordinates matching `RECT`, fixing swapped drag axes and rotated resize cursors in Waterfall mode.
 - **Prevent Unbounded Upsampling OOM in `Overlay._resample_to_bw()` (`iqview/ui/overlay.py`)**: Clamped `_resample_to_bw()` to decimate-only (`target_bw < current_fs`), returning the original buffer unchanged whenever `target_bw >= current_fs` so wide overlays cannot allocate multi-GB upsampled arrays.
 - **`Y_REGION` (`FreqRegion`) IQ Extraction (`iqview/ui/overlay.py`)**: Resolved the active time scope from `info` / `samples` when `Overlay.extract_iq()` is called on a `Y_REGION` overlay instead of returning an empty array (`t_end == t_start == 0`), and skipped freezing scope-dependent `Y_REGION` slices onto `o.iq`.
 - **`Overlay.extract_iq()` DDC Flag-Aware Caching (`iqview/ui/overlay.py`)**: Tracked `(baseband, filter_bw, decimate)` cache flags on `Overlay` and prevented non-DDC (`baseband=False` / `filter_bw=False`) calls from overwriting `o.iq` or receiving mismatched cached DDC IQ when wideband samples are available.
