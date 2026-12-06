@@ -118,7 +118,12 @@ def _extract_subband(work_iq: np.ndarray, fs: float, fc: float, f_start: float, 
     scale = np.float32(num_sub / float(total_in))
 
     X_sub = X_full[idx_bins] * (H_lpf * scale)
-    sub_iq = sp_fft.ifft(X_sub, overwrite_x=True).astype(np.complex64, copy=False)
+    sub_iq = sp_fft.ifft(X_sub, overwrite_x=True)
+    f_res = f_offset - (center_bin / duration if duration > 0 else 0.0)
+    if abs(f_res) > 1e-6 and num_sub > 0:
+        t_sub = np.arange(num_sub, dtype=np.float64) / sub_fs
+        sub_iq = sub_iq * np.exp(-2j * np.pi * f_res * t_sub)
+    sub_iq = sub_iq.astype(np.complex64, copy=False)
     return sub_iq, sub_fs, sub_fc
 
 
@@ -307,12 +312,13 @@ def run(samples: np.ndarray, info) -> PluginResult:
                 "peak_snr_db": round(float(peak_snr_db), 2),
             },
         )
-        # If the burst was narrowed in frequency, shift & resample its cached IQ to match [b_flo, b_fhi]
-        if est_freq_bounds and b_bw < sub_fs * 0.90 and len(seg) >= 16:
+        # Always frequency-shift cached IQ to ov.f_center (`b_fc`), even when b_bw >= 0.90 * sub_fs
+        # or sub_bw >= 0.96 * fs bypassed subband decimation.
+        f_shift = b_fc - sub_fc
+        if abs(f_shift) > 1e-3 and len(seg) > 0:
             t_vec = np.arange(len(seg), dtype=np.float64) / sub_fs
-            f_shift = b_fc - sub_fc
-            if abs(f_shift) > 1e-3:
-                seg = (seg * np.exp(-2j * np.pi * f_shift * t_vec)).astype(np.complex64)
+            seg = (seg * np.exp(-2j * np.pi * f_shift * t_vec)).astype(np.complex64)
+        if b_bw < sub_fs * 0.90 and len(seg) >= 16:
             seg, burst_fs = ov._resample_to_bw(seg, sub_fs, b_bw)
             ov.iq = seg
             ov.fs = burst_fs
