@@ -4,7 +4,32 @@ from PyQt6.QtWidgets import (
 )
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtGui import QFont
+import math
 from ..widgets import FormattedLineEdit
+
+
+def format_stat_value(val: float, *, is_db: bool = False) -> str:
+    """Format a 1D region statistic consistently across Time, Freq, and Plugin views.
+
+    - dB / PSD values: fixed 2 decimal places (e.g. ``-42.57``).
+    - Linear / general values: 3 decimal places in normal range (avoiding a
+      dangling 4th space-grouped fractional digit), falling back to compact
+      scientific notation for very small or very large magnitudes.
+    """
+    try:
+        v = float(val)
+    except (TypeError, ValueError):
+        return str(val)
+    if not math.isfinite(v):
+        return str(v)
+    if is_db:
+        return f"{v:.2f}"
+    av = abs(v)
+    if av == 0.0:
+        return "0.000"
+    if av < 1e-3 or av >= 1e6:
+        return f"{v:.3e}"
+    return f"{v:.3f}"
 
 
 class RegionStatsWidget(QWidget):

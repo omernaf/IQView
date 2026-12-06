@@ -754,21 +754,22 @@ class FrequencyDomainView(Base1DPlotView):
         if hasattr(panel, 'st_res_lbl_diff'):
             panel.st_res_lbl_diff.setText(f"90-10 Diff ({diff_unit_str})" if diff_unit_str else "90-10 Diff")
 
-        if stats.is_psd or stats.is_db:
-            panel.stats_mean_val.setText(f"{stats.p_mean:.2f}")
-            panel.stats_total_power.setText(f"{stats.total_power:.2f}")
-        else:
-            panel.stats_mean_val.setText(f"{stats.p_mean:.4g}")
-            panel.stats_total_power.setText(f"{stats.total_power:.4g}")
+        from ..base_1d.region_stats_widget import format_stat_value
+        use_db = bool(stats.is_psd or stats.is_db)
+        panel.stats_mean_val.setText(format_stat_value(stats.p_mean, is_db=use_db))
+        panel.stats_total_power.setText(format_stat_value(stats.total_power, is_db=use_db))
+        panel.stats_max_val.setText(format_stat_value(stats.p_max, is_db=use_db))
+        panel.stats_min_val.setText(format_stat_value(stats.p_min, is_db=use_db))
+        panel.stats_median_val.setText(format_stat_value(stats.p_median, is_db=use_db))
+        panel.stats_90th_val.setText(format_stat_value(stats.p_90, is_db=use_db))
+        panel.stats_10th_val.setText(format_stat_value(stats.p_10, is_db=use_db))
+        panel.stats_diff_val.setText(format_stat_value(stats.p_diff, is_db=use_db))
 
-        panel.stats_max_val.setText(f"{stats.p_max:.4g}"); panel.stats_min_val.setText(f"{stats.p_min:.4g}")
-        panel.stats_median_val.setText(f"{stats.p_median:.4g}")
-        panel.stats_90th_val.setText(f"{stats.p_90:.4g}")
-        panel.stats_10th_val.setText(f"{stats.p_10:.4g}")
-        panel.stats_diff_val.setText(f"{stats.p_diff:.4g}")
-
-        panel.stats_max_freq.setText(f"{f_max:,.0f}"); panel.stats_min_freq.setText(f"{f_min:,.0f}")
-        panel.stats_max_idx.setText(f"{stats.idx_max:,}"); panel.stats_min_idx.setText(f"{stats.idx_min:,}")
+        # Pass clean ungrouped integers so FormattedLineEdit applies consistent 3-digit space grouping
+        panel.stats_max_freq.setText(f"{int(round(f_max))}")
+        panel.stats_min_freq.setText(f"{int(round(f_min))}")
+        panel.stats_max_idx.setText(f"{int(stats.idx_max)}")
+        panel.stats_min_idx.setText(f"{int(stats.idx_min)}")
 
         self.stats_markers.setData([
             {'pos': (f_max, stats.p_max), 'brush': pg.mkBrush(255, 50, 50), 'pen': pg.mkPen('#ff3232', width=2), 'symbol': 'o'},

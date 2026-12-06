@@ -418,13 +418,15 @@ class TimeDomainView(Base1DPlotView):
         if hasattr(panel, 'st_res_lbl_diff'):
             panel.st_res_lbl_diff.setText(f"90-10 Diff ({diff_unit_str})" if diff_unit_str else "90-10 Diff")
 
-        self.marker_panel.stats_max_val.setText(f"{stats.p_max:.6g}")
-        self.marker_panel.stats_min_val.setText(f"{stats.p_min:.6g}")
-        self.marker_panel.stats_mean_val.setText(f"{stats.p_mean:.6g}")
-        self.marker_panel.stats_median_val.setText(f"{stats.p_median:.6g}")
-        self.marker_panel.stats_90th_val.setText(f"{stats.p_90:.6g}")
-        self.marker_panel.stats_10th_val.setText(f"{stats.p_10:.6g}")
-        self.marker_panel.stats_diff_val.setText(f"{stats.p_diff:.6g}")
+        from ..base_1d.region_stats_widget import format_stat_value
+        use_db = bool(getattr(stats, 'is_db', False) or getattr(stats, 'is_psd', False))
+        self.marker_panel.stats_max_val.setText(format_stat_value(stats.p_max, is_db=use_db))
+        self.marker_panel.stats_min_val.setText(format_stat_value(stats.p_min, is_db=use_db))
+        self.marker_panel.stats_mean_val.setText(format_stat_value(stats.p_mean, is_db=use_db))
+        self.marker_panel.stats_median_val.setText(format_stat_value(stats.p_median, is_db=use_db))
+        self.marker_panel.stats_90th_val.setText(format_stat_value(stats.p_90, is_db=use_db))
+        self.marker_panel.stats_10th_val.setText(format_stat_value(stats.p_10, is_db=use_db))
+        self.marker_panel.stats_diff_val.setText(format_stat_value(stats.p_diff, is_db=use_db))
 
         self.marker_panel.stats_max_time.setText(f"{t_max:.6f}")
         self.marker_panel.stats_min_time.setText(f"{t_min:.6f}")
