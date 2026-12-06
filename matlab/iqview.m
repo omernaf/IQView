@@ -46,10 +46,10 @@ if ~isempty(data)
     end
 end
 if ~isempty(fs)
-    cmd_args = [cmd_args, {'-r'}, {num2str(fs, '%.6g')}];
+    cmd_args = [cmd_args, {sprintf('--rate=%.15g', fs)}];
 end
 if ~isempty(fc)
-    cmd_args = [cmd_args, {'-c'}, {num2str(fc, '%.6g')}];
+    cmd_args = [cmd_args, {sprintf('--fc=%.15g', fc)}];
 end
 if ~isempty(nfft)
     cmd_args = [cmd_args, {'-s'}, {num2str(nfft, '%d')}];

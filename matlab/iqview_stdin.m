@@ -39,7 +39,7 @@ byte_data = typecast(interleaved, 'uint8');
 total_bytes = numel(byte_data);
 % Build argument list and launch IQView via Java ProcessBuilder
 % (ProcessBuilder is used because MATLAB's system() can't write to a subprocess's stdin)
-cmd_args = {'iqview', '--stdin', '-r', num2str(fs, '%.6g'), '-c', num2str(fc, '%.6g'), '-t', type};
+cmd_args = {'iqview', '--stdin', sprintf('--rate=%.15g', fs), sprintf('--fc=%.15g', fc), '-t', type};
 pb = java.lang.ProcessBuilder(cmd_args);
 % Redirect child stdout/stderr to the OS null sink instead of an unread pipe
 % to prevent deadlocking MATLAB/IQView once the OS pipe buffer fills.

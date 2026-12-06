@@ -30,6 +30,7 @@
 - **Descending FFT Size Dropdown Ordering**: Reversed the FFT Size dropdown lists in both the main sidebar (`SidePanel`) and Settings dialog (`SettingsDialog`) to order from largest to smallest (`65536` down to `32`), so scrolling up over the dropdown increases FFT size and scrolling down decreases it.
 
 ### Fixed
+- **MATLAB Wrappers Full-Precision Frequency & Negative Scientific-Notation CLI Args (`matlab/iqview.m`, `matlab/iqview_stdin.m`)**: Formatted `fs` and `fc` using `sprintf('--rate=%.15g', fs)` and `sprintf('--fc=%.15g', fc)` so RF frequencies retain full 15-digit precision and negative scientific-notation `fc` values (e.g. `-1e+06`) parse cleanly in Python `argparse`.
 - **Debian `prerm` Safe Upgrade & Rollback Guard (`scripts/make_deb.py`)**: Guarded `rm -rf /opt/iqview` and desktop/launcher removal inside `case "$1" in remove|purge)` in `prerm` so `dpkg` upgrades preserve the existing installation for clean rollback if an upgrade fails.
 - **Debian Packaging Missing `dist/` Directory Guard (`scripts/make_deb.py`)**: Created `dist/` (and parent directories in `create_ar_archive()`) before writing the `.deb` archive so standalone online builds no longer crash with `FileNotFoundError` on clean checkouts.
 - **Offline Kit Rebuilt Wheel Overwrite (`prepare_offline.py`)**: Always overwrote the `iqview` wheel in each `offline_dist/` target folder (and pruned stale `iqview-*.whl` files) so rebuilding the same version no longer leaves stale wheels cached in offline kits.
