@@ -305,6 +305,14 @@ class SidePanel(QFrame):
         footer_btns.addWidget(self.logs_btn, 1)
 
         self.layout.addLayout(footer_btns)
+
+        # Prevent sidebar buttons/checkboxes/combos from stealing Space/Backspace hotkeys
+        from PyQt6.QtWidgets import QAbstractButton
+        for ctrl in self.findChildren((QAbstractButton, QComboBox)):
+            ctrl.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        if hasattr(self, 'tabs') and self.tabs.tabBar() is not None:
+            self.tabs.tabBar().setFocusPolicy(Qt.FocusPolicy.NoFocus)
+
         self.update_button_tooltips()
 
     def _apply_sidebar_theme(self, theme: str):

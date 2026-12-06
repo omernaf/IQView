@@ -123,6 +123,7 @@ class EndlessMarkerListWidget(QWidget):
             edit_sub.returnPressed.connect(self.controller.marker_edit_finished)
 
             btn_del = QPushButton("Del")
+            btn_del.setFocusPolicy(Qt.FocusPolicy.NoFocus)
             btn_del.setFixedWidth(42); btn_del.setFixedHeight(24)
             btn_del.setToolTip("Remove marker")
             btn_del.setStyleSheet("""

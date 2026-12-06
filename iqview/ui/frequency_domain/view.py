@@ -107,6 +107,7 @@ class FrequencyDomainView(Base1DPlotView):
         
         self.toolbar_layout.addWidget(QLabel("Operator:"))
         self.operator_combo = QComboBox()
+        self.operator_combo.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.operator_combo.setObjectName("fd_operator_combo")
         self.operator_combo.addItems([
             "Normal",

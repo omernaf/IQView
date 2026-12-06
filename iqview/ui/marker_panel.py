@@ -507,7 +507,9 @@ class MarkerPanel(QFrame):
             self.btn_bpf, self.btn_overlay, self.btn_plugins,
             self.btn_lock_m1, self.btn_lock_m2, self.btn_lock_delta, self.btn_lock_center,
             self.cb_bpf, self.cb_bsf,
+            self.cb_overlay_shape,
             self.btn_manual_overlay, self.btn_clear_overlays_overlay,
+            self.cb_quick_plugin, self.cb_plugin_scope,
             self.btn_quick_run, self.btn_quick_config,
             self.btn_plugin_studio,
             self.btn_load_plugin, self.btn_clear_overlays_plugins,
@@ -915,6 +917,9 @@ class MarkerPanel(QFrame):
                 QPushButton:hover { background: rgba(255,68,68,0.2); }
             """)
 
+            for b in (btn_inspect, btn_orbit, btn_vis, btn_lock, btn_edit, btn_del):
+                b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+
             rl.addWidget(lbl_id)
             rl.addWidget(lbl_shape)
             rl.addWidget(edit_tag, 1)
@@ -1222,6 +1227,7 @@ class MarkerPanel(QFrame):
             edit_pos.returnPressed.connect(self.parent_window.marker_edit_finished)
             
             btn_del = QPushButton("Del")
+            btn_del.setFocusPolicy(Qt.FocusPolicy.NoFocus)
             btn_del.setFixedHeight(24)
             btn_del.setFixedWidth(42)
             btn_del.setToolTip("Remove marker")
@@ -1527,6 +1533,9 @@ class MarkerPanel(QFrame):
                 QPushButton:disabled { color: #666666; border-color: #444444; }
             """)
 
+            for b in (btn_pin, btn_edit, btn_docs, btn_config, btn_run, btn_del):
+                b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+
             rl.addWidget(btn_pin)
             rl.addWidget(lbl_name, 1)
             rl.addWidget(btn_edit)
@@ -1698,6 +1707,7 @@ class MarkerPanel(QFrame):
 
             from .widgets import make_monochrome_svg_icon
             btn_vis = QPushButton("")
+            btn_vis.setFocusPolicy(Qt.FocusPolicy.NoFocus)
             btn_vis.setFixedSize(22, 22)
             btn_vis.setIconSize(QSize(14, 14))
             btn_vis.setIcon(make_monochrome_svg_icon(
@@ -1711,6 +1721,7 @@ class MarkerPanel(QFrame):
             pl.addWidget(btn_vis)
 
             btn_clr = QPushButton("")
+            btn_clr.setFocusPolicy(Qt.FocusPolicy.NoFocus)
             btn_clr.setFixedSize(22, 22)
             btn_clr.setIconSize(QSize(14, 14))
             btn_clr.setIcon(make_monochrome_svg_icon("trash", p.text_main, 14))

@@ -251,6 +251,7 @@ class PluginPlotView(Base1DPlotView):
         # Active Trace Selector (visible only when current sub-plot has multiple traces)
         self.trace_label = QLabel("Active Trace:")
         self.trace_combo = QComboBox()
+        self.trace_combo.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.trace_combo.setMinimumWidth(130)
         self.trace_combo.setToolTip("Select active trace for Region Statistics and marker sampling")
         self.trace_combo.currentTextChanged.connect(self._on_active_trace_changed)
