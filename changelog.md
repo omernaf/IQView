@@ -30,6 +30,7 @@
 - **Descending FFT Size Dropdown Ordering**: Reversed the FFT Size dropdown lists in both the main sidebar (`SidePanel`) and Settings dialog (`SettingsDialog`) to order from largest to smallest (`65536` down to `32`), so scrolling up over the dropdown increases FFT size and scrolling down decreases it.
 
 ### Fixed
+- **`SettingsDialog` Reset Icons, Checkboxes, `None` Guard & Nav List Polish (`iqview/ui/settings_dialog.py`)**: Replaced colorful `🔄` emojis with crisp monochrome `↺` reset buttons, converted `Show 1/T (Hz) Row` from an `Off`/`On` dropdown to a `QCheckBox`, guarded `Default Center Freq` against displaying literal `"None"`, added reset buttons to `Grid Visibility` and `Grid Opacity`, and removed the unused nav-list frame/horizontal scrollbar.
 - **`OverlayDialog` Single Unified Scrollable Form & Spelling (`iqview/ui/overlay_dialog.py`)**: Replaced the two stacked vertical `QScrollArea`s inside a splitter (which sliced `Fill Opacity` and `Advanced` at both seams) with one unified scrollable form and standardized `"Fill Color:"` / `"Border Color:"` spelling.
 - **`ExportDialog` Metadata Human-Friendly Data Type (`iqview/ui/export_dialog.py`)**: Replaced raw `str(s.data_type)` (`<class 'numpy.float32'>`) with `_format_data_type()` using `current_type_str` / `np.dtype().name` in both the Metadata preview box and exported JSON metadata.
 - **`PluginStudioDialog` Chain Builder Unescaped `&` (`iqview/ui/plugin_studio.py`)**: Escaped `&` as `&&` in `Chain Pipeline Metadata && Editing` so Qt no longer drops the ampersand and draws an underlined space.

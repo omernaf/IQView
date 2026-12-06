@@ -145,11 +145,11 @@ class SettingsDialog(QDialog):
             widget.setMinimumWidth(0)
             row_layout.addWidget(widget, 1)
         
-        reset_btn = QPushButton("🔄")
+        reset_btn = QPushButton("↺")
         reset_btn.setToolTip("Reset to default")
         reset_btn.setFixedWidth(26)
         reset_btn.setFixedHeight(26)
-        reset_btn.setStyleSheet("padding: 0px;")
+        reset_btn.setStyleSheet("padding: 0px; font-size: 13px; font-weight: bold;")
         # Use a property for specific styling if needed, but let it inherit from QPushButton global style
         reset_btn.setProperty("is_reset", True)
         reset_btn.setFlat(True) # Make it subtly integrate better into the row layout
@@ -185,6 +185,8 @@ class SettingsDialog(QDialog):
                 widget.setKeySequence(QKeySequence(str(default_val)))
             elif isinstance(widget, QCheckBox):
                 widget.setChecked(bool(default_val))
+            elif isinstance(widget, QSlider):
+                widget.setValue(int(default_val))
             elif isinstance(widget, ColorButton):
                 widget.setColor(str(default_val))
         
@@ -224,6 +226,9 @@ class SettingsDialog(QDialog):
         # Resizable horizontal splitter: Side Navigation | Settings Content
         self.main_splitter = QSplitter(Qt.Orientation.Horizontal, self)
         self.side_menu = QListWidget()
+        self.side_menu.setFrameShape(QFrame.Shape.NoFrame)
+        self.side_menu.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.side_menu.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         self.side_menu.setMinimumWidth(118)
         self.side_menu.setMaximumWidth(280)
 
@@ -298,8 +303,10 @@ class SettingsDialog(QDialog):
             setattr(self, f"{name}_content", content_widget)
 
         # --- General Tab Population ---
-        self.fs_edit = QLineEdit(str(self.mgr.get("core/fs", 1e6)))
-        self.fc_edit = QLineEdit(str(self.mgr.get("core/fc")))
+        fs_raw = self.mgr.get("core/fs", 1e6)
+        fc_raw = self.mgr.get("core/fc", 0.0)
+        self.fs_edit = QLineEdit(str(1e6 if fs_raw is None else fs_raw))
+        self.fc_edit = QLineEdit(str(0.0 if fc_raw is None else fc_raw))
         
         self.type_combo = QComboBox()
         self.type_combo.addItems(["int16", "float32", "float64", "complex64", "complex128"])
@@ -325,12 +332,10 @@ class SettingsDialog(QDialog):
         self._add_reset_row(self.general_form, "Default Window:", self.window_combo, "core/window_type")
         
         self.general_form.addRow(QLabel(" "))
-        self.show_inv_combo = QComboBox()
-        self.show_inv_combo.addItems(["Off", "On"])
-        show_inv_val = self.mgr.get("ui/show_inv_time", False)
-        self.show_inv_combo.setCurrentText("On" if show_inv_val else "Off")
-        self.show_inv_combo.setToolTip("Show the inverse-time 1/T (Hz) row in time marker tables")
-        self._add_reset_row(self.general_form, "Show 1/T (Hz) Row:", self.show_inv_combo, "ui/show_inv_time")
+        self.show_inv_cb = QCheckBox("Enabled")
+        self.show_inv_cb.setChecked(bool(self.mgr.get("ui/show_inv_time", False)))
+        self.show_inv_cb.setToolTip("Show the inverse-time 1/T (Hz) row in time marker tables")
+        self._add_reset_row(self.general_form, "Show 1/T (Hz) Row:", self.show_inv_cb, "ui/show_inv_time")
         
         self.general_form.addRow(QLabel(" "))
         self.general_form.addRow(QLabel("<b>Performance</b>"))
@@ -413,9 +418,19 @@ class SettingsDialog(QDialog):
         grid_alpha_layout.addWidget(self.grid_alpha_slider)
         grid_alpha_layout.addWidget(self.grid_alpha_label)
         
-        self.appearance_form.addRow("Grid Visibility:", self.grid_enabled_cb)
+        self._add_reset_row(self.appearance_form, "Grid Visibility:", self.grid_enabled_cb, "ui/grid_enabled")
         self._add_reset_row(self.appearance_form, "Grid Color:", self.grid_color_btn, lambda: f"ui/{self.theme_combo.currentText().lower()}/grid_color")
         self._add_reset_row(self.appearance_form, "Grid Style:", self.grid_style_combo, lambda: f"ui/{self.theme_combo.currentText().lower()}/grid_style")
+        grid_alpha_reset = QPushButton("↺")
+        grid_alpha_reset.setToolTip("Reset to default")
+        grid_alpha_reset.setFixedSize(26, 26)
+        grid_alpha_reset.setFlat(True)
+        grid_alpha_reset.setProperty("is_reset", True)
+        grid_alpha_reset.setStyleSheet("padding: 0px; font-size: 13px; font-weight: bold;")
+        grid_alpha_reset.clicked.connect(
+            lambda: self.grid_alpha_slider.setValue(int(self.mgr.get_default("ui/grid_alpha") or 30))
+        )
+        grid_alpha_layout.addWidget(grid_alpha_reset)
         self.appearance_form.addRow("Grid Opacity:", grid_alpha_layout)
 
         # ── Marker Grid Section ──────────────────────────────────────────────
@@ -834,7 +849,7 @@ class SettingsDialog(QDialog):
             # Font & Scaling
             pending.append(("ui/axis_font_size", self.axis_font_spin.value()))
             pending.append(("ui/label_precision", self.precision_spin.value()))
-            pending.append(("ui/show_inv_time", (self.show_inv_combo.currentText() == "On")))
+            pending.append(("ui/show_inv_time", self.show_inv_cb.isChecked()))
 
             for skey, edit_w in self.keybind_edits.items():
                 pending.append((skey, edit_w.text().strip()))
