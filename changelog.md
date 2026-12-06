@@ -30,6 +30,7 @@
 - **Descending FFT Size Dropdown Ordering**: Reversed the FFT Size dropdown lists in both the main sidebar (`SidePanel`) and Settings dialog (`SettingsDialog`) to order from largest to smallest (`65536` down to `32`), so scrolling up over the dropdown increases FFT size and scrolling down decreases it.
 
 ### Fixed
+- **Snap to Burst `cfo_hz` Reference Fix (`iqview/plugins/builtin/snap_to_burst.py`)**: Computed `metadata["cfo_hz"]` relative to the snapped overlay center `new_fc` (`(orig_fc + rel_cfo_hz) - new_fc`) instead of the discarded pre-snap `orig_fc`.
 - **Snap to Burst Exact Sub-Bin DDC & Wide-Band Shift (`iqview/plugins/builtin/snap_to_burst.py`)**: Applied exact time-domain NCO mixing (`target_fc - in_fc`) prior to symmetric DC FFT decimation in `_subband_ddc()`, eliminating integer FFT-bin CFO quantization (`±500 Hz` on 1 ms bursts) and preserving frequency shifts when `target_bw >= 0.96 * in_fs`.
 - **Snap to Burst Zero-Phase Envelope Smoothing (`iqview/plugins/builtin/snap_to_burst.py`)**: Replaced causal `scipy.signal.lfilter` and its O(W²) startup loop in `_find_tight_burst_time()` with zero-phase centered `scipy.ndimage.uniform_filter1d`, eliminating late burst timestamp shifts.
 - **Block FEC Golay(23,12) Corrected-Bit Count (`iqview/plugins/builtin/block_fec_decoder.py`)**: Counted corrected bit differences strictly over the 23 received codeword bits (`block != (m @ G_GOLAY24[:, :23]) % 2`) in `_decode_golay23()` so flips on the synthetic 24th extended parity bit no longer misreport every single-bit error as 2 bit errors corrected.

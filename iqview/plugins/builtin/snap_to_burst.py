@@ -493,7 +493,8 @@ def run(samples: np.ndarray, info) -> PluginResult:
         peak_snr_db = float(10.0 * np.log10(max(peak_pwr / max(noise_floor, 1e-20), 1e-12)))
         papr_db = float(10.0 * np.log10(max(peak_pwr / max(mean_pwr, 1e-20), 1.0)))
         rms_dbfs = float(10.0 * np.log10(max(mean_pwr, 1e-20)))
-        cfo_from_orig_hz = float((orig_fc + rel_cfo_hz) - orig_fc)
+        # CFO relative to the snapped overlay center `new_fc` (matching re-centered `o.iq`)
+        cfo_hz = float((orig_fc + rel_cfo_hz) - new_fc)
 
         # Reshape Rect tightly around the detected burst
         new_points = [(new_t0, new_f0), (new_t1, new_f1)]
@@ -508,7 +509,7 @@ def run(samples: np.ndarray, info) -> PluginResult:
             "bw_hz": round(float(new_bw), 2),
             "obw_hz": round(float(obw_hz), 2),
             "obw_percent": round(float(obw_percent), 1),
-            "cfo_hz": round(float(cfo_from_orig_hz), 2),
+            "cfo_hz": round(float(cfo_hz), 2),
             "t_start_s": round(float(new_t0), 6),
             "t_end_s": round(float(new_t1), 6),
             "duration_ms": round(float(new_dur_ms), 4),
