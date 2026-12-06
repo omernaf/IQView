@@ -552,6 +552,12 @@ def extract_and_ddc(
     X_sub = X[idx_bins] * (H_lpf * scale)
     baseband_iq = sp_fft.ifft(X_sub, overwrite_x=True, workers=-1).astype(np.complex64)
 
+    # Compensate sub-bin frequency rounding error from integer FFT bin shift
+    f_residual = f_offset - (center_bin / actual_duration)
+    if abs(f_residual) > 1e-6:
+        t_out = np.arange(len(baseband_iq), dtype=np.float64) / actual_target_fs
+        baseband_iq = (baseband_iq * np.exp(-2j * np.pi * f_residual * t_out)).astype(np.complex64)
+
     return baseband_iq, actual_target_fs
 
 
