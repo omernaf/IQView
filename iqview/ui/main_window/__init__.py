@@ -269,7 +269,11 @@ class SpectrogramWindow(QMainWindow, UIComponentsMixin, MarkerManagerMixin, Over
         for dv in list(self.detached_views):
             dv.close()
         if hasattr(self, '_log_viewer') and self._log_viewer is not None:
+            if hasattr(self._log_viewer, 'disconnect_live_logs'):
+                self._log_viewer.disconnect_live_logs()
             self._log_viewer.close()
+            self._log_viewer.deleteLater()
+            self._log_viewer = None
             
         if hasattr(self, 'stop_plugin_threads'):
             self.stop_plugin_threads()

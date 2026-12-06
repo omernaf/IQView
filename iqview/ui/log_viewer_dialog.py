@@ -141,10 +141,27 @@ class LogViewerDialog(QDialog):
         ensure_button_fits(self.copy_btn, alt_texts=("Copy All", "Copied!"))
         auto_fit_dialog(self, preferred_size=(720, 440), min_size=(580, 320))
         self._populate_logs()
+        self._live_connected = False
 
-        # Connect live log streaming
+    def _connect_live_logs(self) -> None:
+        if self._live_connected:
+            return
         self.log_manager.emitter.entry_added.connect(self._on_entry_added)
         self.log_manager.emitter.cleared.connect(self._on_logs_cleared)
+        self._live_connected = True
+
+    def disconnect_live_logs(self) -> None:
+        if not self._live_connected:
+            return
+        try:
+            self.log_manager.emitter.entry_added.disconnect(self._on_entry_added)
+        except (TypeError, RuntimeError):
+            pass
+        try:
+            self.log_manager.emitter.cleared.disconnect(self._on_logs_cleared)
+        except (TypeError, RuntimeError):
+            pass
+        self._live_connected = False
 
     def _build_ui(self) -> None:
         root_lyt = QVBoxLayout(self)
@@ -419,6 +436,15 @@ class LogViewerDialog(QDialog):
         super().showEvent(event)
         self.apply_theme()
         self._populate_logs()
+        self._connect_live_logs()
+
+    def hideEvent(self, event: QtGui.QHideEvent) -> None:
+        self.disconnect_live_logs()
+        super().hideEvent(event)
+
+    def closeEvent(self, event: QtGui.QCloseEvent) -> None:
+        self.disconnect_live_logs()
+        super().closeEvent(event)
 
     def keyPressEvent(self, event: QtGui.QKeyEvent) -> None:
         if event.key() == Qt.Key.Key_Escape:
