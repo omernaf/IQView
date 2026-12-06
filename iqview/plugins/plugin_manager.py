@@ -1395,20 +1395,28 @@ class PluginManagerMixin:
             self.remove_overlay(oid, _refresh_ui=False)
             n_removed += 1
 
-        # 2. Replaces — remove old, add new (inheriting original source & cached IQ if not overwritten)
+        # 2. Replaces — remove old, add new (inheriting original source, and cached IQ only if geometry is unchanged)
         for old_id, new_overlay in result._replaces:
             original = self._get_overlay_by_id(old_id)
-            original_source = original.source if original is not None else plugin_source
-            if original is not None:
-                if getattr(new_overlay, "iq", None) is None and getattr(original, "iq", None) is not None:
-                    new_overlay.iq = original.iq
-                    new_overlay.fs = getattr(original, "fs", None)
-                self.remove_overlay(old_id, _refresh_ui=False)
+            if original is None:
+                print(f"[IQView Plugin] replace: overlay {old_id!r} not found, skipping.")
+                continue
+            original_source = original.source
+            same_geom = (
+                getattr(new_overlay, "shape", None) == getattr(original, "shape", None)
+                and getattr(new_overlay, "points", None) == getattr(original, "points", None)
+                and getattr(new_overlay, "center", None) == getattr(original, "center", None)
+                and getattr(new_overlay, "radii", None) == getattr(original, "radii", None)
+            )
+            if same_geom and getattr(new_overlay, "iq", None) is None and getattr(original, "iq", None) is not None:
+                new_overlay.iq = original.iq
+                new_overlay.fs = getattr(original, "fs", None)
+            self.remove_overlay(old_id, _refresh_ui=False)
             new_overlay.id     = str(uuid.uuid4())
             new_overlay.source = original_source
             if isinstance(new_overlay.metadata, dict) and "bits" in new_overlay.metadata and not new_overlay.hover_str:
                 new_overlay.hover_str = format_hover_bits(
-                    getattr(original, "hover_str", "") if original is not None else "",
+                    getattr(original, "hover_str", ""),
                     new_overlay.metadata["bits"],
                     hex_str=new_overlay.metadata.get("hex"),
                 )
