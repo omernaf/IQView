@@ -81,21 +81,23 @@ def _freq_overlap_ratio(f0_a: float, f1_a: float, f0_b: float, f1_b: float) -> f
     return inter / min_bw
 
 
-def _concat_cached_iq(o_a, t0_a: float, t1_a: float, o_b, t0_b: float, t1_b: float):
-    """If both overlays have cached IQ at matching sample rate and frequency center, stitch them."""
-    iq_a = getattr(o_a, "iq", None)
-    iq_b = getattr(o_b, "iq", None)
-    fs_a = getattr(o_a, "fs", None)
-    fs_b = getattr(o_b, "fs", None)
+def _concat_cached_iq(rec_a: dict, rec_b: dict):
+    """If both working overlay records have cached IQ at matching sample rate and frequency center, stitch them."""
+    iq_a = rec_a.get("iq")
+    iq_b = rec_b.get("iq")
+    fs_a = rec_a.get("fs")
+    fs_b = rec_b.get("fs")
     if iq_a is None or iq_b is None or fs_a is None or fs_b is None:
         return None, None
     if fs_a <= 0 or abs(fs_a - fs_b) / max(fs_a, fs_b) > 1e-2:
         return None, None
-    fc_a = 0.5 * (o_a.f_start + o_a.f_end)
-    fc_b = 0.5 * (o_b.f_start + o_b.f_end)
+    fc_a = 0.5 * (rec_a["f0"] + rec_a["f1"])
+    fc_b = 0.5 * (rec_b["f0"] + rec_b["f1"])
     if abs(fc_a - fc_b) > 0.05 * fs_a:
         return None, None
 
+    t0_a, t1_a = float(rec_a["t0"]), float(rec_a["t1"])
+    t0_b, t1_b = float(rec_b["t0"]), float(rec_b["t1"])
     if t0_b >= t1_a:
         gap_s = t0_b - t1_a
         gap_n = max(0, int(round(gap_s * fs_a)))
@@ -177,10 +179,7 @@ def run(samples: np.ndarray, info) -> PluginResult:
                     target["f0"], target["f1"], item["f0"], item["f1"]
                 )
                 if ov_ratio >= min_freq_overlap and (item["t0"] - target["t1"]) <= merge_gap_s:
-                    stitched_iq, stitched_fs = _concat_cached_iq(
-                        target["o"], target["t0"], target["t1"],
-                        item["o"], item["t0"], item["t1"],
-                    )
+                    stitched_iq, stitched_fs = _concat_cached_iq(target, item)
                     target["t0"] = min(target["t0"], item["t0"])
                     target["t1"] = max(target["t1"], item["t1"])
                     target["f0"] = min(target["f0"], item["f0"])
