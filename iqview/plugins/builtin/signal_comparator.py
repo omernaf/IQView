@@ -28,6 +28,7 @@ from iqview.dsp.domain_transforms import (
 from iqview.utils.helpers import (
     load_mat_file,
     load_audio_file,
+    detect_params_from_filename,
     detect_type_from_ext,
     AUDIO_EXTENSIONS,
 )
@@ -138,6 +139,12 @@ def _load_signal2(path: str, default_fs: float, default_fc: float, max_samples: 
     ext = os.path.splitext(norm_path)[1].lower()
     fs = float(default_fs)
     fc = float(default_fc)
+    # Honor filename-encoded fs/fc if present (overridden below by structured headers)
+    fn_params = detect_params_from_filename(os.path.basename(norm_path)) or {}
+    if fn_params.get("fs") is not None and float(fn_params["fs"]) > 0:
+        fs = float(fn_params["fs"])
+    if fn_params.get("fc") is not None:
+        fc = float(fn_params["fc"])
 
     # 1. Keysight / MATLAB .mat
     if ext == ".mat":
@@ -291,6 +298,31 @@ def run(samples: np.ndarray, info: PluginContext) -> PluginResult:
         result.error("Signal 2 contains too few samples (< 16).")
         return result
 
+    # Keep original Signal 2 for accurate native-rate PSD/OBW before resampling
+    s2_orig = s2
+    s2_orig_fs = float(s2_fs) if (s2_fs and s2_fs > 0) else fs
+
+    # Resample Signal 2 onto Signal 1's sample rate when rates differ
+    if abs(s2_orig_fs - fs) / max(s2_orig_fs, fs) > 1e-3:
+        target_cap = max_samples if max_samples else 10_000_000
+        target_len = max(16, min(target_cap, int(round(len(s2) * (fs / s2_orig_fs)))))
+        s2 = np.asarray(signal.resample(s2, target_len), dtype=np.complex64)
+        result.log(
+            f"[Signal Comparator] Resampled Signal 2 from {s2_orig_fs:g} Hz to {fs:g} Hz "
+            f"({len(s2_orig):,} -> {len(s2):,} samples)."
+        )
+
+    # Align carrier offset when Signal 2 has a distinct in-band center frequency
+    fc_diff = float(s2_fc) - fc
+    if abs(fc_diff) > 1e-3:
+        result.log(
+            f"[Signal Comparator] Center frequency difference: Signal 1 Fc={fc:g} Hz, "
+            f"Signal 2 Fc={s2_fc:g} Hz (ΔFc={fc_diff:+g} Hz)."
+        )
+        if abs(fc_diff) < 0.45 * fs:
+            t_s2 = np.arange(len(s2), dtype=np.float64) / fs
+            s2 = (s2 * np.exp(2j * np.pi * fc_diff * t_s2)).astype(np.complex64)
+
     # Truncate s1 if needed
     s1 = samples[:max_samples] if max_samples and len(samples) > max_samples else samples
     n1 = len(s1)
@@ -425,13 +457,13 @@ def run(samples: np.ndarray, info: PluginContext) -> PluginResult:
     # --- Step 6: Spectral Comparison (OBW & Centroid) ---
     info.progress(85.0, "Measuring bandwidth and spectral centroids...")
     freqs_psd1, psd1 = _compute_welch_psd(s1, fs)
-    freqs_psd2, psd2 = _compute_welch_psd(s2, fs)
+    freqs_psd2, psd2 = _compute_welch_psd(s2_orig, s2_orig_fs)
 
     obw1_hz, cfo1_hz, f1_lo, f1_hi = _measure_obw_and_centroid(freqs_psd1, psd1, obw_percent)
     obw2_hz, cfo2_hz, f2_lo, f2_hi = _measure_obw_and_centroid(freqs_psd2, psd2, obw_percent)
 
     delta_obw_hz = obw1_hz - obw2_hz
-    delta_fc_hz = cfo1_hz - cfo2_hz
+    delta_fc_hz = (fc + cfo1_hz) - (float(s2_fc) + cfo2_hz)
 
     psd1_db = 10.0 * np.log10(np.maximum(psd1, 1e-24))
     psd2_db = 10.0 * np.log10(np.maximum(psd2, 1e-24))
