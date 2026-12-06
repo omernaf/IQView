@@ -590,7 +590,7 @@ class PluginManagerMixin:
             return
         loaded_names = []
         for path in paths:
-            name = self._load_plugin_from_path(path, _persist=False, _silent=True)
+            name = self._load_plugin_from_path(path, _persist=False, _silent=False)
             if name:
                 loaded_names.append(name)
         if loaded_names:
