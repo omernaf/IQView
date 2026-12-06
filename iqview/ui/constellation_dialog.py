@@ -909,42 +909,6 @@ class ConstellationView(QWidget):
             QLabel {{
                 color: {p.text_main};
             }}
-            QSpinBox, QDoubleSpinBox {{
-                background-color: {p.bg_input};
-                color: {p.text_main};
-                border: 1px solid {p.border};
-                border-radius: 3px;
-                padding: 2px 18px 2px 4px;
-            }}
-            QSpinBox::up-button, QDoubleSpinBox::up-button {{
-                subcontrol-origin: border;
-                subcontrol-position: top right;
-                width: 16px;
-                border-left: 1px solid {p.border};
-                border-bottom: 1px solid {p.border};
-                background-color: {p.bg_widget};
-            }}
-            QSpinBox::up-button:hover, QDoubleSpinBox::up-button:hover {{
-                background-color: {p.accent_dim};
-            }}
-            QSpinBox::down-button, QDoubleSpinBox::down-button {{
-                subcontrol-origin: border;
-                subcontrol-position: bottom right;
-                width: 16px;
-                border-left: 1px solid {p.border};
-                background-color: {p.bg_widget};
-            }}
-            QSpinBox::down-button:hover, QDoubleSpinBox::down-button:hover {{
-                background-color: {p.accent_dim};
-            }}
-            QSpinBox::up-arrow, QDoubleSpinBox::up-arrow {{
-                width: 7px;
-                height: 7px;
-            }}
-            QSpinBox::down-arrow, QDoubleSpinBox::down-arrow {{
-                width: 7px;
-                height: 7px;
-            }}
             QPushButton {{
                 background-color: {p.bg_widget};
                 color: {p.text_main};

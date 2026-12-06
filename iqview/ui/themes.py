@@ -61,6 +61,7 @@ def get_main_stylesheet(theme_name):
     p = get_palette(theme_name)
     is_light = (theme_name == "Light")
     chevron_down = _asset_url("chevron_down_light.svg" if is_light else "chevron_down_dark.svg")
+    chevron_up = _asset_url("chevron_up_light.svg" if is_light else "chevron_up_dark.svg")
     checkmark = _asset_url("checkmark_white.svg")
     return f"""
         QMainWindow, QWidget#central, QDialog {{ 
@@ -129,11 +130,48 @@ def get_main_stylesheet(theme_name):
             padding: 2px;
             font-size: 12px;
         }}
-        QLineEdit, QSpinBox, QDoubleSpinBox {{ 
+        QLineEdit {{ 
             background-color: {p.bg_input}; 
             color: {p.text_main}; 
             border: 1px solid {p.border}; 
             border-radius: 4px; padding: 2px 6px; font-size: 11px; 
+        }}
+        QSpinBox, QDoubleSpinBox {{ 
+            background-color: {p.bg_input}; 
+            color: {p.text_main}; 
+            border: 1px solid {p.border}; 
+            border-radius: 4px; padding: 2px 20px 2px 6px; font-size: 11px; 
+        }}
+        QSpinBox::up-button, QDoubleSpinBox::up-button {{
+            subcontrol-origin: border;
+            subcontrol-position: top right;
+            width: 18px;
+            border-left: 1px solid {p.border};
+            border-bottom: 1px solid {p.border};
+            border-top-right-radius: 3px;
+            background-color: {p.bg_widget};
+        }}
+        QSpinBox::down-button, QDoubleSpinBox::down-button {{
+            subcontrol-origin: border;
+            subcontrol-position: bottom right;
+            width: 18px;
+            border-left: 1px solid {p.border};
+            border-bottom-right-radius: 3px;
+            background-color: {p.bg_widget};
+        }}
+        QSpinBox::up-button:hover, QDoubleSpinBox::up-button:hover,
+        QSpinBox::down-button:hover, QDoubleSpinBox::down-button:hover {{
+            background-color: {p.accent_dim};
+        }}
+        QSpinBox::up-arrow, QDoubleSpinBox::up-arrow {{
+            image: url("{chevron_up}");
+            width: 9px;
+            height: 9px;
+        }}
+        QSpinBox::down-arrow, QDoubleSpinBox::down-arrow {{
+            image: url("{chevron_down}");
+            width: 9px;
+            height: 9px;
         }}
         QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus {{ border-color: {p.accent}; }}
         QLineEdit[readOnly="true"] {{ color: {p.text_dim}; background-color: {p.bg_widget}; }}
@@ -297,9 +335,13 @@ def get_compact_dialog_stylesheet():
             font-size: 11px;
             padding: 3px 8px;
         }
-        QDialog QLineEdit, QDialog QSpinBox, QDialog QDoubleSpinBox {
+        QDialog QLineEdit {
             font-size: 11px;
             padding: 2px 6px;
+        }
+        QDialog QSpinBox, QDialog QDoubleSpinBox {
+            font-size: 11px;
+            padding: 2px 20px 2px 6px;
         }
         QDialog QComboBox {
             font-size: 11px;
