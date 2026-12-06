@@ -155,9 +155,9 @@ def _load_signal2(path: str, default_fs: float, default_fc: float, max_samples: 
         if mat_fc is not None:
             fc = float(mat_fc)
 
-    # 2. Audio files
+    # 2. Audio files (standard real mono audio, matching IQView's default audio loader)
     elif ext in AUDIO_EXTENSIONS:
-        data_bytes, type_str, aud_fs, _aud_fc, is_c = load_audio_file(norm_path, complex_iq=True)
+        data_bytes, type_str, aud_fs, _aud_fc, is_c = load_audio_file(norm_path, complex_iq=False)
         if data_bytes is None:
             raise ValueError(f"Failed to load audio file: {type_str}")
         samples = np.frombuffer(data_bytes, dtype=np.complex64 if is_c else np.float32)
