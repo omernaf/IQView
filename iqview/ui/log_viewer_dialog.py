@@ -46,6 +46,8 @@ from .themes import get_main_stylesheet, get_palette
 class LogHighlighter(QSyntaxHighlighter):
     """Fast syntax highlighter for log levels and timestamps."""
 
+    _HEADER_RX = QRegularExpression(r"^(\[\d{2}:\d{2}:\d{2}\])\s+(\[(ERROR|WARNING|WARN|DEBUG|INFO\s*)\])")
+
     def __init__(self, document: QtGui.QTextDocument, theme_name: str = "Dark"):
         super().__init__(document)
         self.theme_name = theme_name
@@ -86,23 +88,28 @@ class LogHighlighter(QSyntaxHighlighter):
         if not text:
             return
 
-        # Highlight timestamp [HH:MM:SS]
-        if text.startswith("[") and len(text) >= 10 and text[9] == "]":
-            self.setFormat(0, 10, self.time_fmt)
+        m = self._HEADER_RX.match(text)
+        if not m.hasMatch():
+            # Fallback: still highlight leading timestamp if present
+            if text.startswith("[") and len(text) >= 10 and text[9] == "]":
+                self.setFormat(0, 10, self.time_fmt)
+            return
 
-        # Highlight log level [LEVEL]
-        if "[ERROR" in text:
-            idx = text.find("[ERROR")
-            self.setFormat(idx, 7, self.error_fmt)
-        elif "[WARN" in text:
-            idx = text.find("[WARN")
-            self.setFormat(idx, 6, self.warn_fmt)
-        elif "[DEBUG" in text:
-            idx = text.find("[DEBUG")
-            self.setFormat(idx, 7, self.debug_fmt)
-        elif "[INFO " in text:
-            idx = text.find("[INFO ")
-            self.setFormat(idx, 6, self.info_fmt)
+        # Highlight timestamp [HH:MM:SS]
+        self.setFormat(m.capturedStart(1), m.capturedLength(1), self.time_fmt)
+
+        # Highlight anchored log level badge [LEVEL] using exact matched length
+        lvl_start = m.capturedStart(2)
+        lvl_len = m.capturedLength(2)
+        lvl_name = m.captured(3).strip()
+        if lvl_name == "ERROR":
+            self.setFormat(lvl_start, lvl_len, self.error_fmt)
+        elif lvl_name in ("WARNING", "WARN"):
+            self.setFormat(lvl_start, lvl_len, self.warn_fmt)
+        elif lvl_name == "DEBUG":
+            self.setFormat(lvl_start, lvl_len, self.debug_fmt)
+        elif lvl_name == "INFO":
+            self.setFormat(lvl_start, lvl_len, self.info_fmt)
 
 
 class LogViewerDialog(QDialog):
