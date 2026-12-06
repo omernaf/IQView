@@ -508,6 +508,8 @@ def _demodulate_lora_iq(
         return None
 
     # 5. SFD & Preamble Synchronization via FFT correlation
+    if len(active_span) < len(sfd_chirp):
+        return None
     corr_sfd = np.abs(sp_signal.fftconvolve(active_span, sfd_chirp[::-1].conj(), mode="valid"))
     if len(corr_sfd) == 0:
         return None
@@ -522,7 +524,10 @@ def _demodulate_lora_iq(
             if corr_sfd[p_cand1] >= 0.68 * corr_sfd[p_sfd]:
                 p_sfd = p_cand1
 
-    corr_pre = np.abs(sp_signal.fftconvolve(active_span[: max(0, p_sfd - N)], pre_chirp[::-1].conj(), mode="valid"))
+    pre_slice = active_span[: max(0, p_sfd - N)]
+    if len(pre_slice) < len(pre_chirp):
+        return None
+    corr_pre = np.abs(sp_signal.fftconvolve(pre_slice, pre_chirp[::-1].conj(), mode="valid"))
     if len(corr_pre) == 0:
         return None
 
