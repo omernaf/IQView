@@ -186,25 +186,26 @@ class SpectrogramWindow(QMainWindow, UIComponentsMixin, MarkerManagerMixin, Over
         if hasattr(self, 'marker_panel'):
             self.marker_panel.update_headers(getattr(self, 'interaction_mode', 'TIME'))
         
-        # Refresh plot modes for Time Domain tabs
+        # Refresh plot modes, marker headers, and active grids for all docked tabs and detached views
+        all_views = []
         if hasattr(self, 'tabs'):
-            for i in range(1, self.tabs.count()):
-                widget = self.tabs.widget(i)
-                if hasattr(widget, 'rebuild_plot_buttons'):
-                    widget.rebuild_plot_buttons()
-                if hasattr(widget, 'marker_panel'):
-                    widget.marker_panel.update_headers(getattr(widget, 'interaction_mode', 'TIME'), getattr(widget, 'y_label_text', 'Magnitude'))
+            all_views += [self.tabs.widget(i) for i in range(1, self.tabs.count()) if self.tabs.widget(i) is not None]
+        if hasattr(self, 'detached_views'):
+            all_views += [dv.view for dv in self.detached_views if getattr(dv, 'view', None) is not None]
+
+        for view in all_views:
+            if hasattr(view, 'rebuild_plot_buttons'):
+                view.rebuild_plot_buttons()
+            if hasattr(view, 'marker_panel') and hasattr(view.marker_panel, 'update_headers'):
+                view.marker_panel.update_headers(
+                    getattr(view, 'interaction_mode', 'TIME'),
+                    getattr(view, 'y_label_text', 'Magnitude'),
+                )
 
         # Force-redraw all active marker grids so style/color/width changes apply immediately
         self.update_grid('TIME', force=True)
         self.update_grid('FREQ', force=True)
 
-        # Also refresh grids in any open Time/Freq Domain tabs and detached views
-        all_views = []
-        if hasattr(self, 'tabs'):
-            all_views += [self.tabs.widget(i) for i in range(1, self.tabs.count())]
-        if hasattr(self, 'detached_views'):
-            all_views += [dv.view for dv in self.detached_views if hasattr(dv, 'view')]
         for view in all_views:
             if hasattr(view, 'update_grid'):
                 for axis in ('TIME', 'MAG', 'FREQ'):
