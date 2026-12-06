@@ -839,7 +839,7 @@ class MarkerPanel(QFrame):
         if not hasattr(self, '_overlay_header_widget'):
             hw = QWidget()
             hl = QHBoxLayout(hw)
-            hl.setContentsMargins(5, 2, 5, 2)
+            hl.setContentsMargins(5, 2, 15, 2)
             hl.setSpacing(8)
             l_id   = QLabel("#");          l_id.setFixedWidth(22);  l_id.setObjectName("header_label")
             l_sh   = QLabel("Shape");      l_sh.setObjectName("header_label"); l_sh.setFixedWidth(68)
@@ -848,7 +848,8 @@ class MarkerPanel(QFrame):
             hl.addWidget(l_sh)
             hl.addWidget(l_tag, 1)
             self._overlay_header_widget = hw
-            self.overlay_scroll_layout.insertWidget(0, hw)
+            # Pin header above the scroll area so column titles stay sticky while scrolling
+            self.overlay_layout.insertWidget(1, hw)
 
         # Sync row count
         while len(self._overlay_rows) > len(overlays):
@@ -1154,7 +1155,7 @@ class MarkerPanel(QFrame):
         if not hasattr(self, '_header_widget'):
             self._header_widget = QWidget()
             h_layout = QHBoxLayout(self._header_widget)
-            h_layout.setContentsMargins(5, 2, 5, 2)
+            h_layout.setContentsMargins(5, 2, 15, 2)
             h_layout.setSpacing(10)
             
             l_id = QLabel("ID"); l_id.setFixedWidth(30); l_id.setObjectName("header_label")
@@ -1171,7 +1172,8 @@ class MarkerPanel(QFrame):
             h_layout.addWidget(l_sub, 1)
             h_layout.addWidget(l_main, 1)
             h_layout.addWidget(l_del)
-            self.scroll_layout.insertWidget(0, self._header_widget)
+            # Pin header above the scroll area so column titles stay sticky while scrolling
+            self.endless_layout.insertWidget(0, self._header_widget)
 
         # 2. Update header labels
         for lbl in self._header_widget.findChildren(QLabel, "header_label"):

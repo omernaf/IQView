@@ -76,7 +76,8 @@ class EndlessMarkerListWidget(QWidget):
             h_layout.addWidget(l_sub, 1)
             h_layout.addWidget(l_main, 1)
             h_layout.addWidget(l_del)
-            self.scroll_layout.insertWidget(0, self._header_widget)
+            # Pin header above the scroll area so column titles stay sticky while scrolling
+            self.endless_layout.insertWidget(0, self._header_widget)
             if on_header_created is not None:
                 on_header_created()
 
