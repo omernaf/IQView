@@ -1161,18 +1161,23 @@ class MarkerPanel(QFrame):
             
             l_id = QLabel("ID"); l_id.setFixedWidth(30); l_id.setObjectName("header_label")
             l_sub = QLabel(unit_sub)
+            l_sub.setMinimumWidth(140)
+            l_sub.setMaximumWidth(220)
             l_sub.setObjectName("header_label")
             l_sub.setProperty("role", "sub_header")
             l_main = QLabel(f"Pos ({unit_main})")
+            l_main.setMinimumWidth(140)
+            l_main.setMaximumWidth(220)
             l_main.setObjectName("header_label")
             l_main.setProperty("role", "pos_header")
             l_del = QLabel("")
-            l_del.setFixedWidth(28)
+            l_del.setFixedWidth(42)
             
             h_layout.addWidget(l_id)
             h_layout.addWidget(l_sub, 1)
             h_layout.addWidget(l_main, 1)
             h_layout.addWidget(l_del)
+            h_layout.addStretch(1)
             # Pin header above the scroll area so column titles stay sticky while scrolling
             self.endless_layout.insertWidget(0, self._header_widget)
 
@@ -1205,17 +1210,23 @@ class MarkerPanel(QFrame):
             
             edit_sub = FormattedLineEdit()
             edit_sub.setFixedHeight(24)
+            edit_sub.setMinimumWidth(140)
+            edit_sub.setMaximumWidth(220)
             edit_sub.returnPressed.connect(self.parent_window.marker_edit_finished)
 
             edit_pos = FormattedLineEdit()
             edit_pos.setFixedHeight(24)
+            edit_pos.setMinimumWidth(140)
+            edit_pos.setMaximumWidth(220)
             edit_pos.returnPressed.connect(self.parent_window.marker_edit_finished)
             
             btn_del = QPushButton("Del")
-            btn_del.setFixedHeight(28)
+            btn_del.setFixedHeight(24)
+            btn_del.setFixedWidth(42)
             btn_del.setToolTip("Remove marker")
             btn_del.setStyleSheet("""
-                QPushButton { background: none; color: #ff4444; font-weight: bold; font-size: 13px; border-radius: 4px; border: 1px solid #ff4444; }
+                QPushButton { background: none; color: #ff4444; font-weight: bold;
+                              font-size: 11px; border-radius: 4px; border: 1px solid #ff4444; padding: 1px 6px; }
                 QPushButton:hover { background: rgba(255, 68, 68, 0.2); }
             """)
             
@@ -1223,6 +1234,7 @@ class MarkerPanel(QFrame):
             row_layout.addWidget(edit_sub, 1)
             row_layout.addWidget(edit_pos, 1)
             row_layout.addWidget(btn_del)
+            row_layout.addStretch(1)
             
             # Insert into layout (before the stretch)
             # Find index of header row or offset
