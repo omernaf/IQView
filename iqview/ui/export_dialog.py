@@ -557,16 +557,21 @@ class ExportDialog(QtWidgets.QDialog):
 
             if self.radio_visible.isChecked():
                 xr, _ = s.view_box.viewRange()
-                t_start_seg, t_end_seg = xr[0], xr[1]
+                t_start_seg, t_end_seg = min(float(xr[0]), float(xr[1])), max(float(xr[0]), float(xr[1]))
+                t0 = s.start_time
+                i_start = max(0, int(round((t_start_seg - t0) * s.rate)))
+                i_end = min(len(s.samples), int(round((t_end_seg - t0) * s.rate)))
             elif self.radio_markers.isChecked():
-                m1 = s.markers_time[0].value()
-                m2 = s.markers_time[1].value()
+                m1 = float(s.markers_time[0].value())
+                m2 = float(s.markers_time[1].value())
                 t_start_seg, t_end_seg = min(m1, m2), max(m1, m2)
+                t0 = s.start_time
+                i_start = max(0, int(round((t_start_seg - t0) * s.rate)))
+                i_end = min(len(s.samples), int(round((t_end_seg - t0) * s.rate)))
+            else:
+                i_start = 0
+                i_end = len(s.samples)
 
-            # Clamp and slice
-            t0 = s.start_time
-            i_start = max(0, int((t_start_seg - t0) * s.rate))
-            i_end = min(len(s.samples), int((t_end_seg - t0) * s.rate))
             data = s.samples[i_start:i_end]
             if len(data) == 0:
                 QtWidgets.QMessageBox.warning(self, "Export Failed", "No samples in selected range.")
