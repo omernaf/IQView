@@ -386,8 +386,11 @@ class OverlayDialog(QDialog):
 
     def _default_view_range(self):
         try:
-            xr, yr = self.parent_window.spectrogram_view.plot_item.viewRange()
-            return xr[0], xr[1], yr[0], yr[1]
+            sv = self.parent_window.spectrogram_view
+            xr, yr = sv.plot_item.viewRange()
+            if getattr(sv, "is_waterfall", False):
+                return min(yr[0], yr[1]), max(yr[0], yr[1]), min(xr[0], xr[1]), max(xr[0], xr[1])
+            return min(xr[0], xr[1]), max(xr[0], xr[1]), min(yr[0], yr[1]), max(yr[0], yr[1])
         except Exception:
             return 0.0, 1.0, -5e6, 5e6
 

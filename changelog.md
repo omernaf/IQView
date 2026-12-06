@@ -30,6 +30,7 @@
 - **Descending FFT Size Dropdown Ordering**: Reversed the FFT Size dropdown lists in both the main sidebar (`SidePanel`) and Settings dialog (`SettingsDialog`) to order from largest to smallest (`65536` down to `32`), so scrolling up over the dropdown increases FFT size and scrolling down decreases it.
 
 ### Fixed
+- **`OverlayDialog` Waterfall Mode Default View Range (`iqview/ui/overlay_dialog.py`)**: Swapped and ordered `(t_min, t_max, f_lo, f_hi)` from `plot_item.viewRange()` when `spectrogram_view.is_waterfall` is active so Add Overlay defaults no longer swap Time and Frequency in Waterfall mode.
 - **`OverlayDialog` Non-Mutating Edit Copy & Cached IQ Invalidation (`iqview/ui/overlay_dialog.py`)**: Cloned the edited `Overlay` on dialog creation instead of mutating the live overlay in-place inside `get_overlay()`, preserving `update_overlay()` geometry-change detection and clearing `o.iq`/`o.fs` whenever coordinates or shape change.
 - **Waterfall `ELLIPSE` Overlay Resize Handles & Hover Cursors (`iqview/ui/overlay.py`)**: Defined `ELLIPSE` handle positions (`n`/`s` along view Y, `e`/`w` along view X) in view coordinates matching `RECT`, fixing swapped drag axes and rotated resize cursors in Waterfall mode.
 - **Prevent Unbounded Upsampling OOM in `Overlay._resample_to_bw()` (`iqview/ui/overlay.py`)**: Clamped `_resample_to_bw()` to decimate-only (`target_bw < current_fs`), returning the original buffer unchanged whenever `target_bw >= current_fs` so wide overlays cannot allocate multi-GB upsampled arrays.
