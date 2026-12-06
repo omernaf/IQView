@@ -206,7 +206,12 @@ def _estimate_baud_rate(f_demod: np.ndarray, fs: float) -> float:
     return float(np.clip(baud_fft, max(1.0, fs / 4096.0), fs / 2.0))
 
 
-def _estimate_cfo_and_fdev(core: np.ndarray, fs: float) -> tuple[float, float]:
+def _estimate_cfo_and_fdev(
+    core: np.ndarray,
+    fs: float,
+    *,
+    return_bimodal: bool = False,
+):
     """
     Estimate CFO and frequency deviation using outlier-trimmed 1D 2-means clustering
     with Ashman's D unimodality guard so >85% unbalanced and constant-tone bursts
@@ -223,14 +228,16 @@ def _estimate_cfo_and_fdev(core: np.ndarray, fs: float) -> tuple[float, float]:
 
     # Noiseless / ultra-high-SNR constant tone (e.g. all-1s or all-0s)
     if span < max(1.0, 1e-4 * fs):
-        return 0.0, max(1.0, abs(float(np.median(clipped))))
+        res = (0.0, max(1.0, abs(float(np.median(clipped)))))
+        return (*res, False) if return_bimodal else res
 
     for _ in range(8):
         mid = 0.5 * (c_lo + c_hi)
         lo_vals = clipped[clipped <= mid]
         hi_vals = clipped[clipped > mid]
         if len(lo_vals) == 0 or len(hi_vals) == 0:
-            return 0.0, max(1.0, abs(float(np.median(clipped))))
+            res = (0.0, max(1.0, abs(float(np.median(clipped)))))
+            return (*res, False) if return_bimodal else res
         new_lo = float(np.median(lo_vals))
         new_hi = float(np.median(hi_vals))
         if abs(new_lo - c_lo) < 1e-6 and abs(new_hi - c_hi) < 1e-6:
@@ -245,11 +252,14 @@ def _estimate_cfo_and_fdev(core: np.ndarray, fs: float) -> tuple[float, float]:
     std_hi = float(np.std(hi_vals)) if len(hi_vals) > 1 else 0.0
     denom = float(np.hypot(std_lo, std_hi))
     ashman_d = (np.sqrt(2.0) * (c_hi - c_lo) / denom) if denom > 1e-9 else float("inf")
-    if ashman_d < 2.85 and abs(mid) > 0.5 * (c_hi - c_lo):
+    is_bimodal = bool(ashman_d >= 2.85)
+    if not is_bimodal and abs(mid) > 0.5 * (c_hi - c_lo):
         # Unimodal shifted tone (all-1s or all-0s in noise): preserve 0 Hz discriminator center
-        return 0.0, max(1.0, abs(float(np.median(clipped))))
+        res = (0.0, max(1.0, abs(float(np.median(clipped)))))
+        return (*res, False) if return_bimodal else res
 
-    return 0.5 * (c_lo + c_hi), max(1.0, 0.5 * (c_hi - c_lo))
+    res = (0.5 * (c_lo + c_hi), max(1.0, 0.5 * (c_hi - c_lo)))
+    return (*res, is_bimodal) if return_bimodal else res
 
 
 def _demodulate_fsk_burst(
@@ -283,18 +293,38 @@ def _demodulate_fsk_burst(
     if len(work_iq) < 6 or fs <= 0:
         return None
 
-    # Instantaneous frequency via phase difference: angle(x[n] * conj(x[n-1])) * fs / (2*pi)
-    prod = work_iq[1:] * np.conj(work_iq[:-1])
-    dphi = np.angle(prod).astype(np.float64)
-    f_inst = dphi * (fs / (2.0 * np.pi))
+    # Instantaneous frequency via complex conjugate product: x[n] * conj(x[n-1]).
+    # Pre-center the complex phase difference by its circular mean BEFORE np.angle()
+    # so |CFO| + f_dev > fs/2 never wraps across ±pi (which would invert mark/space).
+    prod = (work_iq[1:].astype(np.complex128) * np.conj(work_iq[:-1].astype(np.complex128)))
+    core_lo = max(1, len(prod) // 10)
+    core_hi = max(2, len(prod) - len(prod) // 10)
+    prod_core = prod[core_lo:core_hi] if (core_hi - core_lo) >= 4 else prod
 
-    # Robust CFO and frequency deviation estimation supporting unbalanced bitstreams
-    core = f_inst[max(1, len(f_inst) // 10) : max(2, len(f_inst) - len(f_inst) // 10)]
-    if len(core) < 4:
-        core = f_inst
-    cfo_hz, f_dev_hz = _estimate_cfo_and_fdev(core, fs)
+    mean_vec = complex(np.mean(prod_core))
+    theta_coarse = float(np.angle(mean_vec)) if abs(mean_vec) > 1e-30 else 0.0
+    cfo_coarse = theta_coarse * (fs / (2.0 * np.pi))
 
-    f_demod = f_inst - cfo_hz
+    prod_rot_core = prod_core * np.exp(-1j * theta_coarse)
+    f_rot_core = np.angle(prod_rot_core).astype(np.float64) * (fs / (2.0 * np.pi))
+    cfo_resid, f_dev_rot, is_bimodal = _estimate_cfo_and_fdev(
+        f_rot_core, fs, return_bimodal=True
+    )
+
+    if is_bimodal:
+        # Combine coarse circular CFO + fine 2-means residual wrapped into (-fs/2, +fs/2],
+        # then derotate `prod` directly to 0 Hz BEFORE np.angle() for full ±fs/2 headroom.
+        cfo_hz = ((cfo_coarse + cfo_resid + 0.5 * fs) % fs) - 0.5 * fs
+        f_dev_hz = f_dev_rot
+        theta_cfo = 2.0 * np.pi * (cfo_hz / fs)
+        f_demod = np.angle(prod * np.exp(-1j * theta_cfo)).astype(np.float64) * (fs / (2.0 * np.pi))
+    else:
+        # Unimodal constant tone (e.g. all-1s or all-0s): keep 0 Hz discriminator center
+        f_inst = np.angle(prod).astype(np.float64) * (fs / (2.0 * np.pi))
+        core = f_inst[core_lo:core_hi] if (core_hi - core_lo) >= 4 else f_inst
+        cfo_hz, f_dev_hz = _estimate_cfo_and_fdev(core, fs)
+        f_demod = f_inst - cfo_hz
+
     if invert_bits:
         f_demod = -f_demod
 
