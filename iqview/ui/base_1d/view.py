@@ -132,26 +132,50 @@ class Base1DPlotView(QWidget):
             QPushButton:checked {{ background-color: {p.accent_dim}; color: {p.accent}; border: 1px solid {p.accent}; }}
         """)
 
+    MAX_OVERSAMPLE_SAMPLES = 10_000_000
+    MAX_OVERSAMPLE_FACTOR = 64.0
+
+    def _max_oversample_factor_for_length(self, n_samples: int) -> float:
+        """Compute the maximum safe oversampling factor bounded by RAM/UI limits."""
+        if n_samples <= 0:
+            return self.MAX_OVERSAMPLE_FACTOR
+        max_by_mem = self.MAX_OVERSAMPLE_SAMPLES / float(n_samples)
+        return max(1.0, min(self.MAX_OVERSAMPLE_FACTOR, max_by_mem))
+
+    def _update_oversample_spin_bounds(self, n_samples: int) -> float:
+        max_factor = self._max_oversample_factor_for_length(n_samples)
+        if hasattr(self, "oversample_spin"):
+            self.oversample_spin.blockSignals(True)
+            self.oversample_spin.setRange(0.1, max_factor)
+            if self.oversample_spin.value() > max_factor:
+                self.oversample_spin.setValue(max_factor)
+            self.oversample_spin.blockSignals(False)
+            self.oversample_spin.setToolTip(
+                f"Oversampling factor relative to base sample rate ({self._base_rate:g} Hz).\n"
+                f"For example, 5.20 × resamples the signal to {self._base_rate * 5.2:g} Hz.\n"
+                f"Max {max_factor:.2f} × (capped at {self.MAX_OVERSAMPLE_SAMPLES:,} samples)."
+            )
+        return max_factor
+
     def setup_oversample_controls(self, toolbar_layout):
         """Create the shared 'Oversample:' label and spinbox in any 1D plot toolbar."""
         from PyQt6.QtWidgets import QLabel, QDoubleSpinBox
 
         self._base_samples = getattr(self, "samples", None)
         self._base_rate = float(getattr(self, "rate", 1.0) or 1.0)
+        n_base = len(self._base_samples) if self._base_samples is not None else 0
 
         self.oversample_label = QLabel("Oversample:")
         self.oversample_spin = QDoubleSpinBox()
-        self.oversample_spin.setRange(0.1, 1000.0)
         self.oversample_spin.setDecimals(2)
         self.oversample_spin.setSingleStep(0.5)
         self.oversample_spin.setSuffix(" ×")
-        self.oversample_spin.setValue(1.0)
         self.oversample_spin.setKeyboardTracking(False)
         self.oversample_spin.setFixedWidth(92)
-        self.oversample_spin.setToolTip(
-            f"Oversampling factor relative to base sample rate ({self._base_rate:g} Hz).\n"
-            f"For example, 5.20 × resamples the signal to {self._base_rate * 5.2:g} Hz."
-        )
+        self._update_oversample_spin_bounds(n_base)
+        self.oversample_spin.blockSignals(True)
+        self.oversample_spin.setValue(1.0)
+        self.oversample_spin.blockSignals(False)
 
         toolbar_layout.addWidget(self.oversample_label)
         toolbar_layout.addWidget(self.oversample_spin)
@@ -166,11 +190,21 @@ class Base1DPlotView(QWidget):
         if base_samples is None or len(base_samples) == 0 or not hasattr(self, "set_samples"):
             return
 
+        n_base = len(base_samples)
+        max_factor = self._update_oversample_spin_bounds(n_base)
+        if factor > max_factor:
+            factor = max_factor
+            if hasattr(self, "oversample_spin"):
+                self.oversample_spin.blockSignals(True)
+                self.oversample_spin.setValue(factor)
+                self.oversample_spin.blockSignals(False)
+
         if abs(factor - 1.0) < 1e-6:
             self.set_samples(base_samples, base_rate)
         else:
             from scipy import signal as sp_signal
-            num_out = max(2, int(round(len(base_samples) * factor)))
+            max_samples = max(n_base, self.MAX_OVERSAMPLE_SAMPLES)
+            num_out = max(2, min(max_samples, int(round(n_base * factor))))
             is_real = (
                 not np.iscomplexobj(base_samples)
                 or not np.any(base_samples.imag)
@@ -179,7 +213,7 @@ class Base1DPlotView(QWidget):
                 resampled = sp_signal.resample(base_samples.real, num_out).astype(base_samples.dtype, copy=False)
             else:
                 resampled = sp_signal.resample(base_samples, num_out).astype(base_samples.dtype, copy=False)
-            self.set_samples(resampled, base_rate * (num_out / len(base_samples)))
+            self.set_samples(resampled, base_rate * (num_out / n_base))
 
     # ------------------------------------------------------------------
     # Keybinds & Tooltips

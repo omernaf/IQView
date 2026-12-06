@@ -582,21 +582,24 @@ class PluginPlotView(Base1DPlotView):
             return
         base = self._base_plots[idx]
         target = self.plots[idx]
-        factor = max(0.01, float(factor))
-        if abs(factor - 1.0) < 1e-6:
+        base_x = base["x"]
+        n_base = len(base_x)
+        max_factor = self._update_oversample_spin_bounds(n_base)
+        factor = max(0.01, min(float(factor), max_factor))
+        if abs(factor - 1.0) < 1e-6 or n_base == 0:
             target["traces"] = {k: v.copy() for k, v in base["traces"].items()}
-            target["x"] = base["x"].copy()
+            target["x"] = base_x.copy()
             target["fs"] = base["fs"]
         else:
             from scipy import signal as sp_signal
-            base_x = base["x"]
-            num_out = max(2, int(round(len(base_x) * factor)))
+            max_samples = max(n_base, self.MAX_OVERSAMPLE_SAMPLES)
+            num_out = max(2, min(max_samples, int(round(n_base * factor))))
             new_traces = {}
             for k, arr in base["traces"].items():
                 new_traces[k] = np.asarray(sp_signal.resample(arr, num_out), dtype=np.float64)
             target["traces"] = new_traces
             target["x"] = np.linspace(float(base_x[0]), float(base_x[-1]), num_out)
-            target["fs"] = base["fs"] * factor
+            target["fs"] = base["fs"] * (num_out / n_base)
 
     def _on_oversample_factor_changed(self, val: float) -> None:
         if not self.plots:
