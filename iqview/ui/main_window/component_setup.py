@@ -456,14 +456,46 @@ class UIComponentsMixin:
         return os.path.normpath(os.path.abspath(path))
 
     def _get_recent_files(self):
+        import json
         raw = self.settings_mgr.get("ui/recent_files", "")
-        if not raw: return []
+        if not raw:
+            return []
+
+        # New JSON format: safely preserves paths containing ';;', '|', or spaces
+        if isinstance(raw, str) and raw.lstrip().startswith("["):
+            try:
+                parsed = json.loads(raw)
+                if isinstance(parsed, list):
+                    items = []
+                    for entry in parsed:
+                        if not isinstance(entry, (list, tuple)) or not entry:
+                            continue
+                        raw_path = entry[0]
+                        if not isinstance(raw_path, str) or not raw_path:
+                            continue
+                        abs_path = self._normalize_recent_path(raw_path)
+                        t_str = str(entry[1]) if len(entry) > 1 and entry[1] not in (None, "") else None
+                        try:
+                            fs = float(entry[2]) if len(entry) > 2 and entry[2] not in (None, "") else None
+                        except (TypeError, ValueError):
+                            fs = None
+                        try:
+                            fc = float(entry[3]) if len(entry) > 3 and entry[3] not in (None, "") else None
+                        except (TypeError, ValueError):
+                            fc = None
+                        items.append((abs_path, t_str, fs, fc))
+                    return items
+            except (ValueError, TypeError):
+                pass
+
+        # Backward-compatible fallback for legacy ';;' / '|' serialized strings
         items = []
-        for p in raw.split(";;"):
-            if not p.strip(): continue
+        for p in str(raw).split(";;"):
+            if not p:
+                continue
             parts = p.split("|")
-            path = parts[0].strip()
-            if not path:
+            path = parts[0]
+            if not path or not path.strip():
                 continue
             abs_path = self._normalize_recent_path(path)
             t_str = parts[1] if len(parts) > 1 and parts[1] else None
@@ -479,7 +511,8 @@ class UIComponentsMixin:
         return items
 
     def _serialize_recent_items(self, items):
-        serialized = []
+        import json
+        records = []
         seen = set()
         for item in items:
             if not item or not item[0]:
@@ -490,18 +523,13 @@ class UIComponentsMixin:
                 continue
             seen.add(norm_key)
 
-            t_str = item[1] or ""
-            fs = str(item[2]) if len(item) > 2 and item[2] is not None else ""
-            fc = str(item[3]) if len(item) > 3 and item[3] is not None else ""
-            
-            # Trim trailing empty fields
-            parts = [path, t_str, fs, fc]
-            while len(parts) > 1 and not parts[-1]:
-                parts.pop()
-            serialized.append("|".join(parts))
-            if len(serialized) >= 10:
+            t_str = item[1] if len(item) > 1 and item[1] else None
+            fs = float(item[2]) if len(item) > 2 and item[2] is not None else None
+            fc = float(item[3]) if len(item) > 3 and item[3] is not None else None
+            records.append([path, t_str, fs, fc])
+            if len(records) >= 10:
                 break
-        return ";;".join(serialized)
+        return json.dumps(records, ensure_ascii=False)
 
     def _add_recent_file(self, path, type_str=None, fs=None, fc=None):
         if not path or not isinstance(path, str):
