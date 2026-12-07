@@ -1,7 +1,8 @@
+from PyQt6.QtCore import Qt, QSize
 from PyQt6.QtWidgets import (
     QFrame, QWidget, QVBoxLayout, QHBoxLayout, QScrollArea, QLabel, QPushButton
 )
-from ..widgets import FormattedLineEdit
+from ..widgets import FormattedLineEdit, make_monochrome_svg_icon
 
 
 class EndlessMarkerListWidget(QWidget):
@@ -72,7 +73,7 @@ class EndlessMarkerListWidget(QWidget):
             l_main = QLabel(f"Pos ({unit_main})"); l_main.setObjectName("header_label")
             l_main.setMinimumWidth(140); l_main.setMaximumWidth(220)
             l_main.setProperty("role", "pos_header")
-            l_del = QLabel(""); l_del.setFixedWidth(42)
+            l_del = QLabel(""); l_del.setFixedWidth(26)
 
             h_layout.addWidget(l_id)
             h_layout.addWidget(l_sub, 1)
@@ -122,13 +123,14 @@ class EndlessMarkerListWidget(QWidget):
             edit_sub.setMaximumWidth(220)
             edit_sub.returnPressed.connect(self.controller.marker_edit_finished)
 
-            btn_del = QPushButton("Del")
+            btn_del = QPushButton("")
             btn_del.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-            btn_del.setFixedWidth(42); btn_del.setFixedHeight(24)
+            btn_del.setFixedSize(26, 24)
+            btn_del.setIconSize(QSize(14, 14))
+            btn_del.setIcon(make_monochrome_svg_icon("trash", "#ff4444", 14))
             btn_del.setToolTip("Remove marker")
             btn_del.setStyleSheet("""
-                QPushButton { background: none; color: #ff4444; font-weight: bold;
-                              font-size: 11px; border-radius: 4px; border: 1px solid #ff4444; padding: 1px 6px; }
+                QPushButton { background: none; border-radius: 4px; border: 1px solid #ff4444; padding: 0px; }
                 QPushButton:hover { background: rgba(255, 68, 68, 0.2); }
             """)
 
