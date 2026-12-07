@@ -1368,24 +1368,38 @@ class MarkerPanel(QFrame):
         waterfall = self.parent_window.spectrogram_view.is_waterfall if (hasattr(self, 'parent_window') and hasattr(self.parent_window, 'spectrogram_view')) else False
         self._apply_marker_button_icons(waterfall)
         
+        is_light = (theme == "Light")
+        mode_bg = "#f7f7f7" if is_light else "#2f2f2f"
+        mode_border = "#bdbdbd" if is_light else "#464646"
+        mode_hover_bg = "#ffffff" if is_light else "#3b3b3b"
+        mode_hover_border = "#8e8e8e" if is_light else "#666666"
+
         self.setStyleSheet(f"""
             MarkerPanel {{ 
                 background-color: {p.bg_widget}; 
                 border: none;
             }}
             QPushButton#mode_btn {{
-                background-color: transparent; 
-                border: 2px solid transparent;
-                border-radius: 4px;
-                min-width: 28px;
-                min-height: 28px;
+                background-color: {mode_bg};
+                border: 1px solid {mode_border};
+                border-radius: 5px;
+                min-width: 30px;
+                min-height: 30px;
                 font-size: 14px;
-                padding: 0;
+                padding: 3px;
             }}
-            QPushButton#mode_btn:hover {{ background-color: {p.border_light}; }}
+            QPushButton#mode_btn:hover {{
+                background-color: {mode_hover_bg};
+                border-color: {mode_hover_border};
+            }}
+            QPushButton#mode_btn:pressed {{
+                background-color: {p.bg_input};
+                border-color: {p.accent};
+            }}
             QPushButton#mode_btn:checked {{ 
                 background-color: {p.accent_dim}; 
-                border-color: {p.accent};
+                border: 2px solid {p.accent};
+                padding: 2px;
                 color: {p.accent};
             }}
             QLineEdit {{
