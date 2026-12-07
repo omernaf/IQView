@@ -32,7 +32,7 @@ sequenceDiagram
     end
     Plugin->>Worker: Return PluginResult (result)
     Worker->>Overlays: add_overlays(result.overlays)
-    Overlays->>Spec: Draw Rect, Polygon, Ellipse items
+    Overlays->>Spec: Draw Rect, Region, Line, and Point items
     Spec->>User: Overlays appear on canvas (locked by default)
 ```
 

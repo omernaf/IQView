@@ -82,14 +82,11 @@ Users can place overlay shapes directly on the spectrogram:
 - **X-Region (Time Band)**: Spans the entire frequency axis between two time points.
 - **Y-Region (Frequency Band)**: Spans the entire time axis between two frequency points.
 - **Rectangle**: Spans specific time and frequency bounds.
-- **Ellipse**: Circular or elliptical shapes centered at specific coordinate values.
-- **Polygon**: A custom shape defined by multiple coordinate points.
 
 ### 2. UI Actions & Manual Creation
 - **Shape Selector**: Choose the active shape from the dropdown menu in the Marker Panel.
 - **Add / Drag Placement**: A single click places a default-sized region. Clicking and dragging draws custom sizes.
 - **Manual Add Button (`+ Manual Add`)**: Allows manual coordinate input for placing precise shapes.
-- **Vertex Manipulation**: Polygon overlays render independent resize handles at each vertex, allowing users to stretch and modify complex polygons interactively.
 - **Locked Delta / Center**: When adjusting boundaries, users can lock the delta (retaining width) or lock the center (expanding/shrinking symmetrically).
 
 ---
@@ -128,5 +125,5 @@ IQView features a **Multi-Row Stacked Spectrogram** mode designed for analyzing 
 ### 3. Integrated Marker, Filter & Overlay System
 - **Markers & Grid Lines**: Time and frequency markers, as well as shadow grid lines, are rendered across all stacked rows. Double-clicking a marker button clears markers of that type in both 1-row and multi-row modes.
 - **BPF / BSF Passband Region**: Placement of 1st and 2nd filter bound markers renders an orange preview line and a highlighted semi-transparent bandpass/bandstop region across all stacked rows. Active filter DSP settings are preserved bi-directionally when toggling between 1-row and multi-row modes.
-- **Shape Overlays**: All overlay shapes (`RECT`, `POLYGON`, `ELLIPSE`, `LINE`, `HLINE`, `X_REGION`, `Y_REGION`) and their display tags are rendered on rows covering their time/frequency span.
+- **Shape Overlays**: All overlay shapes (`RECT`, `LINE`, `HLINE`, `X_REGION`, `Y_REGION`) and their display tags are rendered on rows covering their time/frequency span.
 - **Colormap & Level Controls**: Real-time intensity level clipping and colormap preset adjustments from the side panel instantly update all stacked row images.

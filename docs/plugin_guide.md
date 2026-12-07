@@ -34,7 +34,7 @@ Plugins run safely on an isolated background worker thread (`QThread`), ensuring
 +------------------------------------------------------------------------+
 |                          IQView Main UI Thread                         |
 |  - Spectrogram Display (Waterfall / Multi-Row)                         |
-|  - Overlays Layer (Rect, Polygon, Ellipse, Lines)                      |
+|  - Overlays Layer (Rect, Regions, Lines, Points)                       |
 |  - Plugin Studio & Toolbar (Manage, Chain Builder, Scaffolding)        |
 +------------------------------------------------------------------------+
                                |                  ^
@@ -158,7 +158,7 @@ def run(samples: np.ndarray, info: PluginContext) -> PluginResult:
 * **In-Process Architecture**: Plugins execute in the same Python process as IQView. Top-level exports are available for direct import without modifying `sys.path`:
   ```python
   from iqview import PluginResult, PluginContext, PluginParams, PluginChain
-  from iqview.overlays import Rect, Polygon, Ellipse, VerticalLine, OverlayShape
+  from iqview.overlays import Rect, VerticalLine, TimeRegion, OverlayShape
   ```
 * **Safe Libraries**: Any standard mathematical, scientific, or DSP library installed in the environment is safe to import inside `run()`:
   * `numpy`, `scipy` (`scipy.signal`, `scipy.fft`, `scipy.ndimage`, `scipy.optimize`), `math`, `re`, `json`, `collections`.
@@ -263,14 +263,12 @@ IQView provides strictly typed overlay classes under `iqview.overlays`. Overlays
 ```python
 from iqview.overlays import (
     Rect,           # Rect(t_start, f_start, t_end, f_end)
-    Polygon,        # Polygon(vertices=[(t, f), ...])
-    Ellipse,        # Ellipse(t_center, f_center, t_radius, f_radius)
     VerticalLine,   # VerticalLine(t) or TimeLine(t)
     HorizontalLine, # HorizontalLine(f) or FreqLine(f)
     TimeRegion,     # TimeRegion(t_start, t_end) - spans full frequency axis
     FreqRegion,     # FreqRegion(f_start, f_end) - spans full time axis
     Point,          # Point(t, f) or Dot(t, f)
-    OverlayShape,   # Enum: RECT, POLYGON, ELLIPSE, LINE, HLINE, X_REGION, Y_REGION, DOT
+    OverlayShape,   # Enum: RECT, LINE, HLINE, X_REGION, Y_REGION, DOT
 )
 ```
 
@@ -282,7 +280,7 @@ from iqview.overlays import OverlayShape
 if o.shape == OverlayShape.RECT:
     # Process rectangular burst...
 ```
-*(The convenience helper `o._shape_name()` returning `"RECT"`, `"POLYGON"`, etc. is also fully supported).*
+*(The convenience helper `o._shape_name()` returning `"RECT"`, `"X_REGION"`, etc. is also fully supported).*
 
 ### Creating Overlays
 

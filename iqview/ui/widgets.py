@@ -672,15 +672,6 @@ class CustomViewBox(pg.ViewBox):
                         path = pg.QtGui.QPainterPath()
                         if shape_val == 'RECT':
                             path.addRect(pg.QtCore.QRectF(p1, p2))
-                        elif shape_val == 'ELLIPSE':
-                            path.addEllipse(pg.QtCore.QRectF(p1, p2))
-                        elif shape_val == 'POLYGON':
-                            t_min, t_max = min(t0, t1), max(t0, t1)
-                            f_min, f_max = min(f0, f1), max(f0, f1)
-                            path.moveTo((t_min + t_max) / 2, f_max)
-                            path.lineTo(t_max, f_min)
-                            path.lineTo(t_min, f_min)
-                            path.closeSubpath()
                         elif shape_val == 'X_REGION':
                             # X_REGION = time band
                             # Standard: drag left-right (x carries time) → vertical stripe

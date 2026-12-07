@@ -8,7 +8,7 @@ pyqtgraph graphics items on the spectrogram PlotItem.
 
 LINE / HLINE overlays use pg.InfiniteLine so they integrate correctly with
 the endless-marker system that already relies on those objects.
-All other shapes (RECT, POLYGON, ELLIPSE) use OverlayItem.
+All other shapes (RECT, DOT) use OverlayItem.
 """
 
 from __future__ import annotations
@@ -161,7 +161,6 @@ class OverlayManagerMixin:
         
         points = []
         center = None
-        radii = None
         alpha = 0.20
         
         if shape == OverlayShape.LINE:
@@ -176,17 +175,11 @@ class OverlayManagerMixin:
             points = [(0.0, f - f_span/2), (0.0, f + f_span/2)]
         elif shape == OverlayShape.RECT:
             points = [(t - t_span/2, f - f_span/2), (t + t_span/2, f + f_span/2)]
-        elif shape == OverlayShape.ELLIPSE:
-            center = (t, f)
-            radii = (t_span/2, f_span/2)
-        elif shape == OverlayShape.POLYGON:
-            points = [(t, f + f_span/2), (t + t_span/2, f - f_span/2), (t - t_span/2, f - f_span/2)]
 
         overlay = Overlay(
             shape=shape,
             points=points,
             center=center,
-            radii=radii,
             color='#008800',
             alpha=alpha,
             border_width=2,
@@ -227,7 +220,6 @@ class OverlayManagerMixin:
             
         points = []
         center = None
-        radii = None
         alpha = 0.20
         
         if shape == OverlayShape.LINE:
@@ -242,19 +234,11 @@ class OverlayManagerMixin:
             points = [(0.0, min(f0, f1)), (0.0, max(f0, f1))]
         elif shape == OverlayShape.RECT:
             points = [(min(t0, t1), min(f0, f1)), (max(t0, t1), max(f0, f1))]
-        elif shape == OverlayShape.ELLIPSE:
-            center = ((t0 + t1) / 2, (f0 + f1) / 2)
-            radii = (abs(t1 - t0) / 2, abs(f1 - f0) / 2)
-        elif shape == OverlayShape.POLYGON:
-            t_min, t_max = min(t0, t1), max(t0, t1)
-            f_min, f_max = min(f0, f1), max(f0, f1)
-            points = [((t_min + t_max) / 2, f_max), (t_max, f_min), (t_min, f_min)]
 
         overlay = Overlay(
             shape=shape,
             points=points,
             center=center,
-            radii=radii,
             color='#008800',
             alpha=alpha,
             border_width=2,
@@ -293,7 +277,7 @@ class OverlayManagerMixin:
 
         geom_changed = any(
             k in kwargs and getattr(overlay, k, None) != kwargs[k]
-            for k in ("points", "center", "radii", "shape")
+            for k in ("points", "center", "shape")
         )
 
         for key, value in kwargs.items():
@@ -791,9 +775,6 @@ class OverlayManagerMixin:
         Return all visible overlays containing *view_pos* (in ViewBox coordinates),
         sorted from most specific (highest z_order / smallest area) to least.
         """
-        from PyQt6.QtCore import QPointF
-        from PyQt6.QtGui import QPainterPath
-
         waterfall = getattr(getattr(self, 'spectrogram_view', None), 'is_waterfall', False)
         if waterfall:
             t = float(view_pos.y())
@@ -818,7 +799,6 @@ class OverlayManagerMixin:
                 pass
 
         hits: List[ tuple[int, float, Overlay] ] = []
-        logical_pt = QPointF(t, f)
 
         for o in self.overlays:
             if not getattr(o, 'visible', True):
@@ -828,21 +808,6 @@ class OverlayManagerMixin:
 
             if o.shape == OverlayShape.RECT:
                 if o.t_start <= t <= o.t_end and o.f_start <= f <= o.f_end:
-                    matched = True
-                    area = max(1e-18, o.duration * o.bandwidth)
-            elif o.shape == OverlayShape.ELLIPSE and o.center and o.radii:
-                cx, cy = o.center
-                rx, ry = o.radii
-                if rx > 0 and ry > 0 and (((t - cx) / rx) ** 2 + ((f - cy) / ry) ** 2 <= 1.0):
-                    matched = True
-                    area = 3.14159 * rx * ry
-            elif o.shape == OverlayShape.POLYGON and len(o.points) >= 3:
-                path = QPainterPath()
-                path.moveTo(*o.points[0])
-                for pt in o.points[1:]:
-                    path.lineTo(*pt)
-                path.closeSubpath()
-                if path.contains(logical_pt):
                     matched = True
                     area = max(1e-18, o.duration * o.bandwidth)
             elif o.shape == OverlayShape.X_REGION:

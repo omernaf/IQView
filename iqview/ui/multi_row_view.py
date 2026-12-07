@@ -494,9 +494,8 @@ class MultiRowSpectrogramView(QWidget):
                     if o.points:
                         t_coords = [p[0] for p in o.points]
                         t_min_o, t_max_o = min(t_coords), max(t_coords)
-                    elif o.center and o.radii:
-                        t_min_o = o.center[0] - o.radii[0]
-                        t_max_o = o.center[0] + o.radii[0]
+                    elif o.center:
+                        t_min_o = t_max_o = o.center[0]
 
                     is_last_row = (row is self.rows[-1])
                     if t_max_o > t_min_o:

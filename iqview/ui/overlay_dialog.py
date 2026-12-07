@@ -27,7 +27,6 @@ from PyQt6.QtWidgets import (
     QFrame,
     QGroupBox,
     QHBoxLayout,
-    QHeaderView,
     QLabel,
     QLineEdit,
     QPlainTextEdit,
@@ -36,15 +35,12 @@ from PyQt6.QtWidgets import (
     QSizePolicy,
     QSlider,
     QSpinBox,
-    QSplitter,
     QStackedWidget,
-    QTableWidget,
-    QTableWidgetItem,
     QVBoxLayout,
     QWidget,
 )
 
-from .dialog_utils import auto_fit_dialog, configure_splitter, enable_resizable_dialog
+from .dialog_utils import auto_fit_dialog, enable_resizable_dialog
 from .overlay import Overlay, OverlayShape, SHAPE_LABELS, TAG_POSITIONS
 from .themes import get_main_stylesheet
 
@@ -82,7 +78,6 @@ class OverlayDialog(QDialog):
                 overlay.shape,
                 list(overlay.points) if overlay.points else [],
                 overlay.center,
-                overlay.radii,
             )
         else:
             self._overlay = Overlay()
@@ -144,8 +139,6 @@ class OverlayDialog(QDialog):
         # One pane per shape (order must match SHAPE_LABELS insertion order)
         self._panes: dict[str, QWidget] = {}
         self._panes["rect"]    = self._make_rect_pane()
-        self._panes["polygon"] = self._make_polygon_pane()
-        self._panes["ellipse"] = self._make_ellipse_pane()
         self._panes["line"]    = self._make_line_pane()
         self._panes["hline"]   = self._make_hline_pane()
         self._panes["xregion"] = self._make_xregion_pane()
@@ -283,45 +276,6 @@ class OverlayDialog(QDialog):
         f.addRow("Freq End:",   self.rect_f_max)
         return w
 
-    def _make_polygon_pane(self) -> QWidget:
-        w = QWidget()
-        lay = QVBoxLayout(w)
-
-        self.poly_table = QTableWidget(0, 2)
-        self.poly_table.setHorizontalHeaderLabels(["Time (s)", "Freq (Hz)"])
-        self.poly_table.horizontalHeader().setSectionResizeMode(
-            QHeaderView.ResizeMode.Stretch)
-        self.poly_table.setMinimumHeight(88)
-        lay.addWidget(self.poly_table, 1)
-
-        btn_row = QHBoxLayout()
-        btn_add = QPushButton("+ Add point")
-        btn_add.clicked.connect(self._poly_add_row)
-        btn_del = QPushButton("– Remove")
-        btn_del.clicked.connect(self._poly_del_row)
-        btn_row.addWidget(btn_add)
-        btn_row.addWidget(btn_del)
-        lay.addLayout(btn_row)
-        return w
-
-    def _make_ellipse_pane(self) -> QWidget:
-        w = QWidget()
-        f = QFormLayout(w)
-        t_c, f_c = self._default_center()
-        t_min, t_max, f_lo, f_hi = self._default_view_range()
-        rt = abs(t_max - t_min) / 8
-        rf = abs(f_hi - f_lo) / 8
-
-        self.ell_ct = self._dspin(t_c, -_BIG, _BIG, "s")
-        self.ell_cf = self._dspin(f_c, -_BIG, _BIG, "Hz")
-        self.ell_rt = self._dspin(rt,  0, _BIG, "s")
-        self.ell_rf = self._dspin(rf,  0, _BIG, "Hz")
-        f.addRow("Center Time:",   self.ell_ct)
-        f.addRow("Center Freq:",   self.ell_cf)
-        f.addRow("Time Radius:",   self.ell_rt)
-        f.addRow("Freq Radius:",   self.ell_rf)
-        return w
-
     def _make_line_pane(self) -> QWidget:
         w = QWidget()
         f = QFormLayout(w)
@@ -430,18 +384,6 @@ class OverlayDialog(QDialog):
     def _on_shape_changed(self, index: int) -> None:
         self._geo_stack.setCurrentIndex(index)
 
-    def _poly_add_row(self) -> None:
-        r = self.poly_table.rowCount()
-        self.poly_table.setRowCount(r + 1)
-        t_c, f_c = self._default_center()
-        self.poly_table.setItem(r, 0, QTableWidgetItem(str(t_c)))
-        self.poly_table.setItem(r, 1, QTableWidgetItem(str(f_c)))
-
-    def _poly_del_row(self) -> None:
-        rows = sorted({i.row() for i in self.poly_table.selectedItems()}, reverse=True)
-        for r in rows:
-            self.poly_table.removeRow(r)
-
     # ------------------------------------------------------------------
     # Populate from existing overlay (edit mode)
     # ------------------------------------------------------------------
@@ -461,18 +403,6 @@ class OverlayDialog(QDialog):
             self.rect_f_min.setValue(overlay.points[0][1])
             self.rect_t_max.setValue(overlay.points[1][0])
             self.rect_f_max.setValue(overlay.points[1][1])
-
-        elif shape == OverlayShape.POLYGON:
-            self.poly_table.setRowCount(len(overlay.points))
-            for r, (tx, fy) in enumerate(overlay.points):
-                self.poly_table.setItem(r, 0, QTableWidgetItem(str(tx)))
-                self.poly_table.setItem(r, 1, QTableWidgetItem(str(fy)))
-
-        elif shape == OverlayShape.ELLIPSE and overlay.center and overlay.radii:
-            self.ell_ct.setValue(overlay.center[0])
-            self.ell_cf.setValue(overlay.center[1])
-            self.ell_rt.setValue(overlay.radii[0])
-            self.ell_rf.setValue(overlay.radii[1])
 
         elif shape == OverlayShape.LINE and overlay.points:
             self.line_t.setValue(overlay.points[0][0])
@@ -536,42 +466,25 @@ class OverlayDialog(QDialog):
                 (self.rect_t_min.value(), self.rect_f_min.value()),
                 (self.rect_t_max.value(), self.rect_f_max.value()),
             ]
-            o.center = o.radii = None
-
-        elif o.shape == OverlayShape.POLYGON:
-            pts = []
-            for r in range(self.poly_table.rowCount()):
-                try:
-                    tx = float(self.poly_table.item(r, 0).text())
-                    fy = float(self.poly_table.item(r, 1).text())
-                    pts.append((tx, fy))
-                except (AttributeError, ValueError):
-                    pass
-            o.points = pts
-            o.center = o.radii = None
-
-        elif o.shape == OverlayShape.ELLIPSE:
-            o.center = (self.ell_ct.value(), self.ell_cf.value())
-            o.radii  = (self.ell_rt.value(), self.ell_rf.value())
-            o.points = []
+            o.center = None
 
         elif o.shape == OverlayShape.LINE:
             o.points = [(self.line_t.value(), 0.0)]
-            o.center = o.radii = None
+            o.center = None
 
         elif o.shape == OverlayShape.HLINE:
             o.points = [(0.0, self.hline_f.value())]
-            o.center = o.radii = None
+            o.center = None
 
         elif o.shape == OverlayShape.X_REGION:
             t0, t1 = self.xreg_t0.value(), self.xreg_t1.value()
             o.points = [(min(t0, t1), 0.0), (max(t0, t1), 0.0)]
-            o.center = o.radii = None
+            o.center = None
 
         elif o.shape == OverlayShape.Y_REGION:
             f0, f1 = self.yreg_f0.value(), self.yreg_f1.value()
             o.points = [(0.0, min(f0, f1)), (0.0, max(f0, f1))]
-            o.center = o.radii = None
+            o.center = None
 
         # Style
         o.color        = self._fill_color
@@ -591,7 +504,7 @@ class OverlayDialog(QDialog):
 
         # Invalidate cached IQ on the returned copy if geometry changed
         if self._initial_geom is not None:
-            new_geom = (o.shape, list(o.points) if o.points else [], o.center, o.radii)
+            new_geom = (o.shape, list(o.points) if o.points else [], o.center)
             if new_geom != self._initial_geom:
                 o.iq = None
                 o.fs = None

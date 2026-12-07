@@ -88,7 +88,7 @@ PLUGIN_PARAMS = {
 ## 6. Overlays API & Baseband IQ Caching
 
 ```python
-from iqview.overlays import Rect, Polygon, Ellipse, Line, XRegion, YRegion
+from iqview.overlays import Rect, VerticalLine, HorizontalLine, TimeRegion, FreqRegion, Point
 
 rect = Rect(t_start, t_end, f_min, f_max, label="Burst", color="#00ff00", locked=True)
 

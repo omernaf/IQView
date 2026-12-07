@@ -25,13 +25,6 @@ classDiagram
         +t_start, t_end
         +f_min, f_max
     }
-    class Polygon {
-        +points: list[(t, f)]
-    }
-    class Ellipse {
-        +t_center, f_center
-        +r_t, r_f
-    }
     class XRegion {
         +t_start, t_end
     }
@@ -43,8 +36,6 @@ classDiagram
     }
 
     BaseOverlay <|-- Rect
-    BaseOverlay <|-- Polygon
-    BaseOverlay <|-- Ellipse
     BaseOverlay <|-- XRegion
     BaseOverlay <|-- YRegion
     BaseOverlay <|-- Line

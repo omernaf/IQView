@@ -202,7 +202,7 @@ Outside the box: set `Period` to `19900` samples (1.99 ms). The pulse column sla
 
 ## 12. Overlays + plugins
 
-1. Press `O` (Overlay mode) and draw one of each shape: `RECT`, `POLYGON`, `ELLIPSE`, `X_REGION`, `Y_REGION`, `LINE`, `HLINE`.
+1. Press `O` (Overlay mode) and draw one of each shape: `RECT`, `X_REGION`, `Y_REGION`, `LINE`, `HLINE`.
 2. Hover: hover string shows. Drag handles. Lock one item in the table; it stops moving.
 3. Export JSON. Metadata field present if you set one.
 4. Clear all (`Backspace` in Overlay mode). Import the JSON. Geometry matches.

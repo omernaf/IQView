@@ -1168,7 +1168,6 @@ class MarkerPanel(QFrame):
                 shape=updated.shape,
                 points=updated.points,
                 center=updated.center,
-                radii=updated.radii,
                 color=updated.color,
                 alpha=updated.alpha,
                 border_width=updated.border_width,
