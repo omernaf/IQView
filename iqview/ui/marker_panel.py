@@ -1371,6 +1371,22 @@ class MarkerPanel(QFrame):
             from .widgets import make_monochrome_svg_icon
             self.btn_quick_config.setIcon(make_monochrome_svg_icon("gear", p.text_main, 14))
 
+        # Re-theme plugin favorite star icons on live theme switch
+        if hasattr(self, '_plugin_rows') and self._plugin_rows:
+            from .widgets import make_monochrome_svg_icon
+            star_gold = "#d49000" if theme == "Light" else "#f5b800"
+            icon_on = make_monochrome_svg_icon("star", star_gold, 14)
+            icon_off = make_monochrome_svg_icon("star_outline", p.text_dim, 14)
+            for rd in self._plugin_rows:
+                rd['btn_pin'].setIcon(icon_on if rd.get('is_pin') else icon_off)
+        if hasattr(self, 'cb_quick_plugin') and self.cb_quick_plugin.count() > 0:
+            from .widgets import make_monochrome_svg_icon
+            star_gold = "#d49000" if theme == "Light" else "#f5b800"
+            icon_cb = make_monochrome_svg_icon("star", star_gold, 13)
+            for idx in range(self.cb_quick_plugin.count()):
+                if not self.cb_quick_plugin.itemIcon(idx).isNull():
+                    self.cb_quick_plugin.setItemIcon(idx, icon_cb)
+
         # Re-theme active plugin overlay pills and overlay index contrast on live theme switch
         overlays = getattr(self.parent_window, 'overlays', None)
         if overlays:
@@ -1419,12 +1435,23 @@ class MarkerPanel(QFrame):
 
             quick_plugin_names = valid_history + remaining_favorites
 
+            from .widgets import make_monochrome_svg_icon
+            qr_theme = (
+                self.parent_window.settings_mgr.get("ui/theme", "Dark")
+                if hasattr(self.parent_window, 'settings_mgr') else "Dark"
+            )
+            qr_gold = "#d49000" if qr_theme == "Light" else "#f5b800"
+            qr_star_icon = make_monochrome_svg_icon("star", qr_gold, 13)
+
             self.cb_quick_plugin.blockSignals(True)
             self.cb_quick_plugin.clear()
+            self.cb_quick_plugin.setIconSize(QSize(13, 13))
             for name in quick_plugin_names:
                 is_fav = name in pinned_set
-                display_name = f"★ {name}" if is_fav else name
-                self.cb_quick_plugin.addItem(display_name, userData=name)
+                if is_fav:
+                    self.cb_quick_plugin.addItem(qr_star_icon, name, userData=name)
+                else:
+                    self.cb_quick_plugin.addItem(name, userData=name)
                 idx = self.cb_quick_plugin.count() - 1
                 if name in valid_history and is_fav:
                     tip = f"{name} (Favorite • Recently used)"
@@ -1486,10 +1513,11 @@ class MarkerPanel(QFrame):
             rl.setContentsMargins(5, 0, 5, 0)
             rl.setSpacing(8)
 
-            btn_pin = QPushButton("★")
+            btn_pin = QPushButton("")
             btn_pin.setFixedSize(28, 28)
+            btn_pin.setIconSize(QSize(14, 14))
             btn_pin.setToolTip("Remove from favorite plugins")
-            btn_pin.setStyleSheet("QPushButton { padding: 2px; font-size: 13px; }")
+            btn_pin.setStyleSheet("QPushButton { padding: 0px; }")
 
             lbl_name = QLabel()
             lbl_name.setStyleSheet("font-weight: bold; color: #00aaff;")
@@ -1552,15 +1580,27 @@ class MarkerPanel(QFrame):
             })
 
         # Update data
+        from .widgets import make_monochrome_svg_icon
+        theme = (
+            self.parent_window.settings_mgr.get("ui/theme", "Dark")
+            if hasattr(self.parent_window, 'settings_mgr') else "Dark"
+        )
+        p = get_palette(theme)
+        star_gold = "#d49000" if theme == "Light" else "#f5b800"
+        icon_star_on = make_monochrome_svg_icon("star", star_gold, 14)
+        icon_star_off = make_monochrome_svg_icon("star_outline", p.text_dim, 14)
+
         for i, (name, info) in enumerate(plugins_data):
             rd = self._plugin_rows[i]
             rd['widget'].setVisible(True)
             is_pin = name in pinned_set
+            rd['is_pin'] = is_pin
             is_chain = info.get("chain") is not None
             is_builtin = bool(info.get("builtin", False))
             badge = " [Chain]" if is_chain else (" [Built-In]" if is_builtin else " [Custom]")
 
-            rd['btn_pin'].setText("★" if is_pin else "☆")
+            rd['btn_pin'].setIcon(icon_star_on if is_pin else icon_star_off)
+            rd['btn_pin'].setToolTip("Remove from favorite plugins" if is_pin else "Add to favorite plugins")
             rd['lbl_name'].setText(f"{name}{badge}")
             
             desc = info.get("description", "")

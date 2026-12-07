@@ -101,8 +101,8 @@ def test_quick_run_dropdown_ordering():
     assert mp.cb_quick_plugin.count() == 2
     items = [mp.cb_quick_plugin.itemData(i) for i in range(mp.cb_quick_plugin.count())]
     assert items == ["BurstDetector", "CustomFilter"]
-    assert mp.cb_quick_plugin.itemText(0) == "★ BurstDetector"
-    assert mp.cb_quick_plugin.itemText(1) == "★ CustomFilter"
+    assert mp.cb_quick_plugin.itemText(0) == "BurstDetector" and not mp.cb_quick_plugin.itemIcon(0).isNull()
+    assert mp.cb_quick_plugin.itemText(1) == "CustomFilter" and not mp.cb_quick_plugin.itemIcon(1).isNull()
     assert mp.cb_quick_plugin.currentIndex() == 0  # First favorite selected
 
     # Now simulate running FSKDemod (not a favorite)
@@ -116,9 +116,9 @@ def test_quick_run_dropdown_ordering():
     assert mp.cb_quick_plugin.count() == 3
     items = [mp.cb_quick_plugin.itemData(i) for i in range(mp.cb_quick_plugin.count())]
     assert items == ["FSKDemod", "BurstDetector", "CustomFilter"]
-    assert mp.cb_quick_plugin.itemText(0) == "FSKDemod"
-    assert mp.cb_quick_plugin.itemText(1) == "★ BurstDetector"
-    assert mp.cb_quick_plugin.itemText(2) == "★ CustomFilter"
+    assert mp.cb_quick_plugin.itemText(0) == "FSKDemod" and mp.cb_quick_plugin.itemIcon(0).isNull()
+    assert mp.cb_quick_plugin.itemText(1) == "BurstDetector" and not mp.cb_quick_plugin.itemIcon(1).isNull()
+    assert mp.cb_quick_plugin.itemText(2) == "CustomFilter" and not mp.cb_quick_plugin.itemIcon(2).isNull()
     assert mp.cb_quick_plugin.currentIndex() == 0
     assert mp.cb_quick_plugin.currentData() == "FSKDemod"
 
@@ -132,9 +132,9 @@ def test_quick_run_dropdown_ordering():
     assert mp.cb_quick_plugin.count() == 3
     items = [mp.cb_quick_plugin.itemData(i) for i in range(mp.cb_quick_plugin.count())]
     assert items == ["CustomFilter", "FSKDemod", "BurstDetector"]
-    assert mp.cb_quick_plugin.itemText(0) == "★ CustomFilter"
-    assert mp.cb_quick_plugin.itemText(1) == "FSKDemod"
-    assert mp.cb_quick_plugin.itemText(2) == "★ BurstDetector"
+    assert mp.cb_quick_plugin.itemText(0) == "CustomFilter" and not mp.cb_quick_plugin.itemIcon(0).isNull()
+    assert mp.cb_quick_plugin.itemText(1) == "FSKDemod" and mp.cb_quick_plugin.itemIcon(1).isNull()
+    assert mp.cb_quick_plugin.itemText(2) == "BurstDetector" and not mp.cb_quick_plugin.itemIcon(2).isNull()
     assert mp.cb_quick_plugin.currentIndex() == 0
     assert mp.cb_quick_plugin.currentData() == "CustomFilter"
 
@@ -148,9 +148,9 @@ def test_quick_run_dropdown_ordering():
     assert mp.cb_quick_plugin.count() == 3
     items = [mp.cb_quick_plugin.itemData(i) for i in range(mp.cb_quick_plugin.count())]
     assert items == ["BurstDetector", "CustomFilter", "FSKDemod"]
-    assert mp.cb_quick_plugin.itemText(0) == "★ BurstDetector"
-    assert mp.cb_quick_plugin.itemText(1) == "★ CustomFilter"
-    assert mp.cb_quick_plugin.itemText(2) == "FSKDemod"
+    assert mp.cb_quick_plugin.itemText(0) == "BurstDetector" and not mp.cb_quick_plugin.itemIcon(0).isNull()
+    assert mp.cb_quick_plugin.itemText(1) == "CustomFilter" and not mp.cb_quick_plugin.itemIcon(1).isNull()
+    assert mp.cb_quick_plugin.itemText(2) == "FSKDemod" and mp.cb_quick_plugin.itemIcon(2).isNull()
     assert mp.cb_quick_plugin.currentIndex() == 0
     assert mp.cb_quick_plugin.currentData() == "BurstDetector"
 
@@ -166,10 +166,10 @@ def test_quick_run_dropdown_ordering():
     assert mp.cb_quick_plugin.count() == 4
     items = [mp.cb_quick_plugin.itemData(i) for i in range(mp.cb_quick_plugin.count())]
     assert items == ["RFMetrics", "BurstDetector", "CustomFilter", "FSKDemod"]
-    assert mp.cb_quick_plugin.itemText(0) == "RFMetrics"
-    assert mp.cb_quick_plugin.itemText(1) == "★ BurstDetector"
-    assert mp.cb_quick_plugin.itemText(2) == "★ CustomFilter"
-    assert mp.cb_quick_plugin.itemText(3) == "FSKDemod"
+    assert mp.cb_quick_plugin.itemText(0) == "RFMetrics" and mp.cb_quick_plugin.itemIcon(0).isNull()
+    assert mp.cb_quick_plugin.itemText(1) == "BurstDetector" and not mp.cb_quick_plugin.itemIcon(1).isNull()
+    assert mp.cb_quick_plugin.itemText(2) == "CustomFilter" and not mp.cb_quick_plugin.itemIcon(2).isNull()
+    assert mp.cb_quick_plugin.itemText(3) == "FSKDemod" and mp.cb_quick_plugin.itemIcon(3).isNull()
     assert mp.cb_quick_plugin.currentIndex() == 0
     assert mp.cb_quick_plugin.currentData() == "RFMetrics"
 
@@ -193,16 +193,16 @@ def test_quick_run_pin_and_unload():
     # Dropdown: B (used last), ★ A (favorite)
     items = [mp.cb_quick_plugin.itemData(i) for i in range(mp.cb_quick_plugin.count())]
     assert items == ["B", "A"]
-    assert mp.cb_quick_plugin.itemText(0) == "B"
-    assert mp.cb_quick_plugin.itemText(1) == "★ A"
+    assert mp.cb_quick_plugin.itemText(0) == "B" and mp.cb_quick_plugin.itemIcon(0).isNull()
+    assert mp.cb_quick_plugin.itemText(1) == "A" and not mp.cb_quick_plugin.itemIcon(1).isNull()
 
     # Pin B
     win.toggle_pinned_plugin("B")
-    # Now B is pinned, still at index 0 because it was used last, but now with star
+    # Now B is pinned, still at index 0 because it was used last, but now with star icon
     items = [mp.cb_quick_plugin.itemData(i) for i in range(mp.cb_quick_plugin.count())]
     assert items == ["B", "A"]
-    assert mp.cb_quick_plugin.itemText(0) == "★ B"
-    assert mp.cb_quick_plugin.itemText(1) == "★ A"
+    assert mp.cb_quick_plugin.itemText(0) == "B" and not mp.cb_quick_plugin.itemIcon(0).isNull()
+    assert mp.cb_quick_plugin.itemText(1) == "A" and not mp.cb_quick_plugin.itemIcon(1).isNull()
 
     # Unpin A (A was not in history)
     win.toggle_pinned_plugin("A")

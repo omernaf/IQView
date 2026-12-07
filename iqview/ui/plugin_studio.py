@@ -89,6 +89,7 @@ class PluginStudioDialog(QDialog):
         theme = "Dark"
         if hasattr(self.parent_window, "settings_mgr"):
             theme = self.parent_window.settings_mgr.get("ui/theme", "Dark")
+        self._theme = theme
         self.palette_obj = get_palette(theme)
 
         self._selected_manage_plugin: Optional[str] = None
@@ -211,12 +212,15 @@ class PluginStudioDialog(QDialog):
         self.ed_search.setPlaceholderText("Search plugins…")
         self.ed_search.textChanged.connect(lambda _: self._populate_manage_list())
 
+        from .widgets import make_monochrome_svg_icon
+        star_gold = "#d49000" if self._theme == "Light" else "#f5b800"
         self.cb_filter_type = QComboBox()
+        self.cb_filter_type.setIconSize(QSize(13, 13))
         self.cb_filter_type.addItem("All Types", userData="all")
         self.cb_filter_type.addItem("Built-In", userData="builtin")
         self.cb_filter_type.addItem("Chains", userData="chain")
         self.cb_filter_type.addItem("Custom (.py)", userData="custom")
-        self.cb_filter_type.addItem("Favorites (★)", userData="pinned")
+        self.cb_filter_type.addItem(make_monochrome_svg_icon("star", star_gold, 13), "Favorites", userData="pinned")
         self.cb_filter_type.currentIndexChanged.connect(lambda _: self._populate_manage_list())
 
         filter_row.addWidget(self.ed_search, 1)
@@ -270,8 +274,11 @@ class PluginStudioDialog(QDialog):
         self.lbl_manage_title.setStyleSheet(f"font-size: 15px; font-weight: bold; color: {p.text_header}; border: none;")
         title_row.addWidget(self.lbl_manage_title, 1)
 
-        self.btn_pin_plugin = QPushButton("☆ Favorite")
-        ensure_button_fits(self.btn_pin_plugin, alt_texts=("☆ Favorite", "★ Favorited"))
+        from .widgets import make_monochrome_svg_icon
+        self.btn_pin_plugin = QPushButton("Favorite")
+        self.btn_pin_plugin.setIconSize(QSize(14, 14))
+        self.btn_pin_plugin.setIcon(make_monochrome_svg_icon("star_outline", p.text_dim, 14))
+        ensure_button_fits(self.btn_pin_plugin, alt_texts=("Favorite", "Favorited"), extra_horizontal_px=24)
         self.btn_pin_plugin.setToolTip("Mark/unmark this plugin as a Favorite on the main Plugins tab")
         self.btn_pin_plugin.clicked.connect(self._on_toggle_pin_selected)
         title_row.addWidget(self.btn_pin_plugin)
@@ -825,12 +832,16 @@ class PluginStudioDialog(QDialog):
             ):
                 continue
 
+            from .widgets import make_monochrome_svg_icon
             badge = "Chain" if is_chain else ("Built-In" if is_builtin else "Custom")
-            pin_prefix = "★ " if is_pin else ""
             cnt = ov_counts.get(name, 0)
             cnt_suffix = f"  ({cnt} overlays)" if cnt > 0 else ""
 
-            item = QListWidgetItem(f"{pin_prefix}{name}  [{badge}]{cnt_suffix}")
+            item = QListWidgetItem(f"{name}  [{badge}]{cnt_suffix}")
+            if is_pin:
+                star_gold = "#d49000" if self._theme == "Light" else "#f5b800"
+                self.list_manage_plugins.setIconSize(QSize(13, 13))
+                item.setIcon(make_monochrome_svg_icon("star", star_gold, 13))
             item.setData(Qt.ItemDataRole.UserRole, name)
             tip_parts = [part for part in (desc, str(info.get("path") or "")) if part]
             if tip_parts:
@@ -882,8 +893,15 @@ class PluginStudioDialog(QDialog):
         cat = str(info.get("category", "General"))
         desc = str(info.get("description", ""))
 
+        from .widgets import make_monochrome_svg_icon
         pinned = name in self._get_pinned_set()
-        self.btn_pin_plugin.setText("★ Favorite" if pinned else "☆ Favorite")
+        star_gold = "#d49000" if self._theme == "Light" else "#f5b800"
+        self.btn_pin_plugin.setText("Favorite")
+        self.btn_pin_plugin.setIcon(make_monochrome_svg_icon(
+            "star" if pinned else "star_outline",
+            star_gold if pinned else self.palette_obj.text_dim,
+            14,
+        ))
 
         self.lbl_manage_title.setText(name)
         t_label = "PluginChain" if is_chain else ("Built-In Plugin" if is_builtin else "Custom .py Plugin")
@@ -1590,9 +1608,13 @@ class PluginStudioDialog(QDialog):
                     selected_idx = c_idx
                 c_idx += 1
                 continue
+            from .widgets import make_monochrome_svg_icon
             cat = info.get("category", "General")
-            pin_prefix = "★ " if name in pinned else ""
-            item = QListWidgetItem(f"{pin_prefix}{name}  [{cat}]")
+            item = QListWidgetItem(f"{name}  [{cat}]")
+            if name in pinned:
+                star_gold = "#d49000" if self._theme == "Light" else "#f5b800"
+                self.list_available_for_chain.setIconSize(QSize(13, 13))
+                item.setIcon(make_monochrome_svg_icon("star", star_gold, 13))
             item.setData(Qt.ItemDataRole.UserRole, name)
             if info.get("description"):
                 item.setToolTip(str(info["description"]))

@@ -99,6 +99,7 @@ class SettingsDialog(QDialog):
         self._themed_viewports = []
         self._themed_widgets = []
         self._themed_plot_widgets = []
+        self._reset_buttons = []
         
         self.setup_ui()
         current_theme = self.mgr.get("ui/theme", "Dark")
@@ -133,6 +134,17 @@ class SettingsDialog(QDialog):
         painter.end()
         return QIcon(pixmap)
 
+    def _make_reset_button(self) -> QPushButton:
+        reset_btn = QPushButton("")
+        reset_btn.setToolTip("Reset to default")
+        reset_btn.setFixedSize(26, 26)
+        reset_btn.setIconSize(QSize(14, 14))
+        reset_btn.setStyleSheet("padding: 0px;")
+        reset_btn.setProperty("is_reset", True)
+        reset_btn.setFlat(True)  # Make it subtly integrate better into the row layout
+        self._reset_buttons.append(reset_btn)
+        return reset_btn
+
     def _add_reset_row(self, form, label, widget, key_or_func):
         """Helper to add a row with a reset button. key_or_func can be a string or a callable."""
         row_layout = QHBoxLayout()
@@ -145,14 +157,7 @@ class SettingsDialog(QDialog):
             widget.setMinimumWidth(0)
             row_layout.addWidget(widget, 1)
         
-        reset_btn = QPushButton("↺")
-        reset_btn.setToolTip("Reset to default")
-        reset_btn.setFixedWidth(26)
-        reset_btn.setFixedHeight(26)
-        reset_btn.setStyleSheet("padding: 0px; font-size: 13px; font-weight: bold;")
-        # Use a property for specific styling if needed, but let it inherit from QPushButton global style
-        reset_btn.setProperty("is_reset", True)
-        reset_btn.setFlat(True) # Make it subtly integrate better into the row layout
+        reset_btn = self._make_reset_button()
         
         def reset_clicked():
             key = key_or_func() if callable(key_or_func) else key_or_func
@@ -421,12 +426,7 @@ class SettingsDialog(QDialog):
         self._add_reset_row(self.appearance_form, "Grid Visibility:", self.grid_enabled_cb, "ui/grid_enabled")
         self._add_reset_row(self.appearance_form, "Grid Color:", self.grid_color_btn, lambda: f"ui/{self.theme_combo.currentText().lower()}/grid_color")
         self._add_reset_row(self.appearance_form, "Grid Style:", self.grid_style_combo, lambda: f"ui/{self.theme_combo.currentText().lower()}/grid_style")
-        grid_alpha_reset = QPushButton("↺")
-        grid_alpha_reset.setToolTip("Reset to default")
-        grid_alpha_reset.setFixedSize(26, 26)
-        grid_alpha_reset.setFlat(True)
-        grid_alpha_reset.setProperty("is_reset", True)
-        grid_alpha_reset.setStyleSheet("padding: 0px; font-size: 13px; font-weight: bold;")
+        grid_alpha_reset = self._make_reset_button()
         grid_alpha_reset.clicked.connect(
             lambda: self.grid_alpha_slider.setValue(int(self.mgr.get_default("ui/grid_alpha") or 30))
         )
@@ -1002,6 +1002,12 @@ class SettingsDialog(QDialog):
             except RuntimeError:
                 pass
         self._themed_plot_widgets = alive_plot_widgets
+
+        # Update Reset-to-Default monochrome SVG icons to match active theme
+        from .widgets import make_monochrome_svg_icon
+        reset_icon = make_monochrome_svg_icon("reset", p.text_main, 14)
+        for btn in self._reset_buttons:
+            btn.setIcon(reset_icon)
 
     def _update_sidebar_style(self, theme_text):
         theme = theme_text.lower()

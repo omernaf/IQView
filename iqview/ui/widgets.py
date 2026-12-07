@@ -1166,10 +1166,16 @@ class PeakImageItem(pg.ImageItem):
 
 _MONOCHROME_SVG_PATHS = {
     "gear": (
-        '<circle cx="8" cy="8" r="2.4" fill="none" stroke="{c}" stroke-width="1.5"/>'
-        '<path d="M8 1.6v1.6M8 12.8v1.6M1.6 8h1.6M12.8 8h1.6'
-        'M3.5 3.5l1.1 1.1M11.4 11.4l1.1 1.1M12.5 3.5l-1.1 1.1M4.6 11.4l-1.1 1.1" '
-        'stroke="{c}" stroke-width="1.5" stroke-linecap="round"/>'
+        '<path d="M6.81 3.04L6.92 1.18L9.08 1.18L9.19 3.04A5.1 5.1 0 0 1 10.66 3.65'
+        'L12.06 2.42L13.58 3.94L12.35 5.34A5.1 5.1 0 0 1 12.96 6.81'
+        'L14.82 6.92L14.82 9.08L12.96 9.19A5.1 5.1 0 0 1 12.35 10.66'
+        'L13.58 12.06L12.06 13.58L10.66 12.35A5.1 5.1 0 0 1 9.19 12.96'
+        'L9.08 14.82L6.92 14.82L6.81 12.96A5.1 5.1 0 0 1 5.34 12.35'
+        'L3.94 13.58L2.42 12.06L3.65 10.66A5.1 5.1 0 0 1 3.04 9.19'
+        'L1.18 9.08L1.18 6.92L3.04 6.81A5.1 5.1 0 0 1 3.65 5.34'
+        'L2.42 3.94L3.94 2.42L5.34 3.65A5.1 5.1 0 0 1 6.81 3.04Z'
+        'M8 5.4A2.6 2.6 0 1 0 8 10.6A2.6 2.6 0 1 0 8 5.4Z" '
+        'fill="{c}" fill-rule="evenodd"/>'
     ),
     "logs": (
         '<rect x="2.5" y="2" width="11" height="12" rx="1.5" fill="none" stroke="{c}" stroke-width="1.4"/>'
@@ -1193,6 +1199,22 @@ _MONOCHROME_SVG_PATHS = {
     "swap": (
         '<path d="M3 5.5h10M10.5 3L13 5.5L10.5 8M13 10.5H3M5.5 8L3 10.5L5.5 13" '
         'fill="none" stroke="{c}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>'
+    ),
+    "reset": (
+        '<path d="M4.45 5.05A4.9 4.9 0 1 1 3.96 10.65" fill="none" stroke="{c}" '
+        'stroke-width="1.65" stroke-linecap="round"/>'
+        '<path d="M3.1 6.3L6.8 5.4L3.6 2.6Z" fill="{c}" stroke="{c}" '
+        'stroke-width="0.4" stroke-linejoin="round"/>'
+    ),
+    "star": (
+        '<path d="M8.0 1.9L9.62 6.08L14.09 6.32L10.62 9.15L11.76 13.48'
+        'L8.0 11.05L4.24 13.48L5.38 9.15L1.91 6.32L6.38 6.08Z" '
+        'fill="{c}" stroke="{c}" stroke-width="0.6" stroke-linejoin="round"/>'
+    ),
+    "star_outline": (
+        '<path d="M8.0 1.9L9.62 6.08L14.09 6.32L10.62 9.15L11.76 13.48'
+        'L8.0 11.05L4.24 13.48L5.38 9.15L1.91 6.32L6.38 6.08Z" '
+        'fill="none" stroke="{c}" stroke-width="1.35" stroke-linejoin="round"/>'
     ),
 }
 
