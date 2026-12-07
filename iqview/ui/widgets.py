@@ -272,8 +272,82 @@ def format_tooltip_with_keybind(base_text: str, key_str: str, is_hold: bool = Fa
     return f"{base_text} {suffix}"
 
 
-def get_theme_icon(name: str, theme: str = "Light") -> QtGui.QIcon:
-    """Load a theme-aware icon from iqview/resources/assets."""
+_MODE_SVG_PATHS = {
+    "vertical_markers": (
+        '<rect x="6.5" y="3.5" width="11" height="17" fill="{acc_v}" fill-opacity="0.18"/>'
+        '<path d="M6.5 3.5v17M17.5 3.5v17" stroke="{acc_v}" stroke-width="1.9" stroke-linecap="round"/>'
+        '<circle cx="6.5" cy="12" r="2.2" fill="{fg}" stroke="{acc_v}" stroke-width="1.3"/>'
+        '<circle cx="17.5" cy="12" r="2.2" fill="{fg}" stroke="{acc_v}" stroke-width="1.3"/>'
+    ),
+    "horizontal_markers": (
+        '<rect x="3.5" y="6.5" width="17" height="11" fill="{acc_h}" fill-opacity="0.18"/>'
+        '<path d="M3.5 6.5h17M3.5 17.5h17" stroke="{acc_h}" stroke-width="1.9" stroke-linecap="round"/>'
+        '<circle cx="12" cy="6.5" r="2.2" fill="{fg}" stroke="{acc_h}" stroke-width="1.3"/>'
+        '<circle cx="12" cy="17.5" r="2.2" fill="{fg}" stroke="{acc_h}" stroke-width="1.3"/>'
+    ),
+    "endless_vertical_markers": (
+        '<path d="M5 3.5v17M11 3.5v17M17 3.5v8.5" stroke="{acc_v}" stroke-width="1.8" stroke-linecap="round"/>'
+        '<path d="M17 14v6M14 17h6" stroke="{fg}" stroke-width="2.0" stroke-linecap="round"/>'
+    ),
+    "endless_horizontal_markers": (
+        '<path d="M3.5 5h17M3.5 11h17M3.5 17h8.5" stroke="{acc_h}" stroke-width="1.8" stroke-linecap="round"/>'
+        '<path d="M17 14v6M14 17h6" stroke="{fg}" stroke-width="2.0" stroke-linecap="round"/>'
+    ),
+    "zoom_mode": (
+        '<circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="{fg}" stroke-width="1.9"/>'
+        '<path d="M15.4 15.4L20.5 20.5" stroke="{fg}" stroke-width="2.3" stroke-linecap="round"/>'
+        '<path d="M10.5 7.7v5.6M7.7 10.5h5.6" stroke="{acc}" stroke-width="1.8" stroke-linecap="round"/>'
+    ),
+    "reset_zoom": (
+        '<path d="M12 3.6L3.2 10.8a.8.8 0 0 0 .5 1.4H5.8V19a1.2 1.2 0 0 0 1.2 1.2h3.2v-4.8h3.6v4.8'
+        'H17a1.2 1.2 0 0 0 1.2-1.2v-6.8h2.1a.8.8 0 0 0 .5-1.4L12 3.6Z" fill="{fg}"/>'
+    ),
+    "free_move_mode": (
+        '<path d="M12 3.5v17M3.5 12h17" stroke="{fg}" stroke-width="1.8" stroke-linecap="round"/>'
+        '<path d="M9.2 6.3L12 3.5l2.8 2.8M9.2 17.7L12 20.5l2.8-2.8'
+        'M6.3 9.2L3.5 12l2.8 2.8M17.7 9.2L20.5 12l-2.8 2.8" '
+        'fill="none" stroke="{fg}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>'
+    ),
+    "bpf_selection_mode": (
+        '<path d="M3 18.5h18" stroke="{fg}" stroke-width="1.4" stroke-opacity="0.45" stroke-linecap="round"/>'
+        '<path d="M4.5 18.5L7.8 7.5h8.4l3.3 11Z" fill="{acc}" fill-opacity="0.22"/>'
+        '<path d="M3.5 18.5h1.5L7.8 7.5h8.4L19 18.5h1.5" '
+        'fill="none" stroke="{acc}" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round"/>'
+    ),
+    "region_statistics": (
+        '<path d="M4 19.5h16" stroke="{fg}" stroke-width="1.6" stroke-linecap="round"/>'
+        '<rect x="5.2" y="12" width="3.4" height="7.5" rx="0.8" fill="{fg}"/>'
+        '<rect x="10.3" y="5.5" width="3.4" height="14" rx="0.8" fill="{acc}"/>'
+        '<rect x="15.4" y="9" width="3.4" height="10.5" rx="0.8" fill="{fg}"/>'
+    ),
+    "overlays": (
+        '<rect x="4" y="4" width="10.5" height="10.5" rx="2" fill="none" stroke="{fg}" stroke-width="1.8"/>'
+        '<rect x="9.5" y="9.5" width="10.5" height="10.5" rx="2" fill="{acc}" fill-opacity="0.28" stroke="{acc}" stroke-width="1.8"/>'
+    ),
+    "plugins": (
+        '<path d="M9.5 4.2a2.1 2.1 0 1 1 4.2 0V6h2.8a1.5 1.5 0 0 1 1.5 1.5v2.8h1.5'
+        'a2.1 2.1 0 1 1 0 4.2H18v3a1.5 1.5 0 0 1-1.5 1.5h-3v-1.6a2 2 0 1 0-4 0V19'
+        'H6.5A1.5 1.5 0 0 1 5 17.5v-3.2h1.6a2 2 0 1 0 0-4H5V7.5A1.5 1.5 0 0 1 6.5 6h3V4.2Z" fill="{fg}"/>'
+    ),
+}
+
+
+def get_theme_icon(name: str, theme: str = "Light", size: int = 52) -> QtGui.QIcon:
+    """Render a theme-aware SVG mode icon (falling back to PNG assets if needed)."""
+    body = _MODE_SVG_PATHS.get(name)
+    if body:
+        if theme == "Light":
+            colors = dict(fg="#222222", acc="#0077cc", acc_v="#008800", acc_h="#cc6600")
+        else:
+            colors = dict(fg="#e0e0e0", acc="#00aaff", acc_v="#00e676", acc_h="#ffaa00")
+        svg = (
+            f'<svg xmlns="http://www.w3.org/2000/svg" width="{size}" height="{size}" '
+            f'viewBox="0 0 24 24">{body.format(**colors)}</svg>'
+        ).encode("utf-8")
+        pixmap = QtGui.QPixmap()
+        if pixmap.loadFromData(svg, "SVG"):
+            return QtGui.QIcon(pixmap)
+
     import os
     suffix = "_dark" if theme == "Dark" else ""
     icon_name = f"{name}{suffix}"
