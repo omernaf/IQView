@@ -52,6 +52,7 @@ class ExportDialog(QtWidgets.QDialog):
         self.is_spectrogram = (class_name == "SpectrogramWindow")
         self.is_time_domain = (class_name == "TimeDomainView")
         self.is_freq_domain = (class_name == "FrequencyDomainView")
+        self.is_plugin_plot = (class_name == "PluginPlotView")
         self.setWindowTitle("Export Data & Image")
         enable_resizable_dialog(self)
         
@@ -77,9 +78,16 @@ class ExportDialog(QtWidgets.QDialog):
         
         self.refresh_theme()
         auto_fit_dialog(self, preferred_size=(460, 540), min_size=(380, 420))
-        # Cache the window snapshot once so the preview doesn't capture the dialog
+        # Cache the window snapshot once using a parented timer so closing early cancels it safely
         self._window_snapshot = None
-        QtCore.QTimer.singleShot(50, self._cache_window_snapshot)
+        self._snapshot_timer = QtCore.QTimer(self)
+        self._snapshot_timer.setSingleShot(True)
+        self._snapshot_timer.timeout.connect(self._cache_window_snapshot)
+        self._snapshot_timer.start(50)
+
+        self._copy_reset_timer = QtCore.QTimer(self)
+        self._copy_reset_timer.setSingleShot(True)
+        self._copy_reset_timer.timeout.connect(self._reset_copy_btn_text)
 
     def setup_image_tab(self):
         tab = QtWidgets.QWidget()
@@ -212,12 +220,45 @@ class ExportDialog(QtWidgets.QDialog):
             range_layout.addWidget(self.radio_visible)
             range_layout.addWidget(self.radio_markers)
             layout.addWidget(range_group)
+        elif self.is_plugin_plot:
+            # ---- Plugin 1D Plot export ----
+            fmt_group = QtWidgets.QGroupBox("Data Format")
+            fmt_layout = QtWidgets.QVBoxLayout(fmt_group)
+            self.radio_mat = QtWidgets.QRadioButton("MATLAB (.mat)")
+            self.radio_npy = QtWidgets.QRadioButton("NumPy (.npy)  —  [X, Y] array")
+            self.radio_csv = QtWidgets.QRadioButton("CSV (.csv)  —  X, Y")
+            self.radio_csv.setChecked(True)
+            fmt_layout.addWidget(self.radio_mat)
+            fmt_layout.addWidget(self.radio_npy)
+            fmt_layout.addWidget(self.radio_csv)
+            layout.addWidget(fmt_group)
+
+            range_group = QtWidgets.QGroupBox("Data Range")
+            range_layout = QtWidgets.QVBoxLayout(range_group)
+            self.radio_full = QtWidgets.QRadioButton("Full Plot Trace")
+            self.radio_visible = QtWidgets.QRadioButton("Visible Range")
+            self.radio_markers = QtWidgets.QRadioButton("Between Markers (M1/M2)")
+            self.radio_full.setChecked(True)
+            has_two_markers = len(getattr(self.ui_controller, 'markers_time', [])) == 2
+            self.radio_markers.setEnabled(has_two_markers)
+            if not has_two_markers:
+                self.radio_markers.setToolTip("Place two X-axis markers to enable this option.")
+            range_layout.addWidget(self.radio_full)
+            range_layout.addWidget(self.radio_visible)
+            range_layout.addWidget(self.radio_markers)
+            layout.addWidget(range_group)
         else:
             # ---- Spectrogram / IQ data export ----
             fmt_group = QtWidgets.QGroupBox("Data Format")
             fmt_layout = QtWidgets.QVBoxLayout(fmt_group)
             self.radio_mat = QtWidgets.QRadioButton("MATLAB (.mat)")
-            self.radio_npy = QtWidgets.QRadioButton("NumPy (.npy)  —  complex64 array")
+            _is_cplx = bool(getattr(self.ui_controller, 'is_complex', True))
+            _dt = getattr(self.ui_controller, 'data_type', np.float32)
+            if not _is_cplx:
+                _npy_label = "float64" if _dt == np.float64 else "float32"
+            else:
+                _npy_label = "complex128" if _dt == np.float64 else "complex64"
+            self.radio_npy = QtWidgets.QRadioButton(f"NumPy (.npy)  —  {_npy_label} array")
             s = self.ui_controller
             if not s.is_complex:
                 bin_ext = ".32f" if s.data_type == np.float32 else ".64f"
@@ -274,10 +315,50 @@ class ExportDialog(QtWidgets.QDialog):
 
     def _get_source_name(self):
         s = self.ui_controller
-        src = getattr(s.parent_window if (self.is_time_domain or self.is_freq_domain) else s, 'data_source', 'N/A')
+        parent_obj = getattr(s, 'parent_window', None) if (self.is_time_domain or self.is_freq_domain or self.is_plugin_plot) else s
+        src = getattr(parent_obj, 'data_source', 'N/A') if parent_obj is not None else 'N/A'
         if isinstance(src, (bytes, bytearray)):
             return "<stdin>"
         return str(src)
+
+    @staticmethod
+    def _format_data_type(s) -> str:
+        """Return a clean human-friendly dtype name (never raw `<class 'numpy...'>`)."""
+        type_str = getattr(s, 'current_type_str', None)
+        if type_str:
+            return str(type_str)
+        dt = getattr(s, 'data_type', None)
+        if dt is None:
+            return "unknown"
+        try:
+            name = np.dtype(dt).name
+        except Exception:
+            name = getattr(dt, '__name__', str(dt))
+        if getattr(s, 'is_complex', False):
+            if name == 'float32':
+                return 'complex64'
+            if name == 'float64':
+                return 'complex128'
+        return name
+
+    @staticmethod
+    def _safe_rate(rate) -> float:
+        """Return a positive finite sample rate, or 0.0 if non-positive/non-finite."""
+        try:
+            r = float(rate)
+        except (TypeError, ValueError):
+            return 0.0
+        return r if (np.isfinite(r) and r > 0.0) else 0.0
+
+    @classmethod
+    def _safe_duration(cls, num_samples: int, rate) -> float:
+        r = cls._safe_rate(rate)
+        return float(num_samples) / r if r > 0.0 else 0.0
+
+    @classmethod
+    def _safe_xdelta(cls, rate) -> float:
+        r = cls._safe_rate(rate)
+        return 1.0 / r if r > 0.0 else 0.0
 
     def setup_metadata_tab(self):
         tab = QtWidgets.QWidget()
@@ -290,7 +371,7 @@ class ExportDialog(QtWidgets.QDialog):
         src_str = self._get_source_name()
         
         if self.is_time_domain:
-            duration = len(s.samples) / s.rate
+            duration = self._safe_duration(len(s.samples), s.rate)
             md = [
                 f"Source: {src_str}",
                 f"Sample Rate: {s.rate / 1e6:.3f} MHz",
@@ -299,7 +380,7 @@ class ExportDialog(QtWidgets.QDialog):
                 f"Samples: {len(s.samples)}",
             ]
         elif self.is_freq_domain:
-            duration = len(s.samples) / s.rate
+            duration = self._safe_duration(len(s.samples), s.rate)
             md = [
                 f"Source: {src_str}",
                 f"Center Freq: {s.center_freq / 1e6:.3f} MHz",
@@ -307,6 +388,19 @@ class ExportDialog(QtWidgets.QDialog):
                 f"Segment Duration: {duration:.6f} s",
                 f"Samples: {len(s.samples)}",
                 f"Plot Mode: {s.y_label_text}",
+            ]
+        elif self.is_plugin_plot:
+            n_pts = len(getattr(s, 'current_plot_data', []))
+            x_lbl = getattr(s, 'x_label_text', 'X')
+            x_units = getattr(s, 'x_units_text', '')
+            y_lbl = getattr(s, 'y_label_text', 'Y')
+            md = [
+                f"Plugin: {getattr(s, '_plugin_name', 'Plugin')}",
+                f"Plot Tab: {getattr(s, '_custom_tab_title', 'Plots')}",
+                f"Source: {src_str}",
+                f"X-Axis: {x_lbl}" + (f" ({x_units})" if x_units else ""),
+                f"Y-Axis: {y_lbl}",
+                f"Points: {n_pts}",
             ]
         else:
             md = [
@@ -316,7 +410,7 @@ class ExportDialog(QtWidgets.QDialog):
                 f"FFT Size: {s.fft_size}",
                 f"Overlap: {'MAX' if getattr(s, 'overlap_percent', 0) >= 100.0 else f'{s.overlap_percent}%'}",
                 f"Duration: {s.time_duration:.3f} s",
-                f"Data Type: {s.data_type}"
+                f"Data Type: {self._format_data_type(s)}"
             ]
         info.setText("\n".join(md))
         layout.addWidget(QtWidgets.QLabel("Signal Metadata Overview:"))
@@ -330,15 +424,9 @@ class ExportDialog(QtWidgets.QDialog):
 
     # ------------------------------------------------------------------ preview
     def _cache_window_snapshot(self):
-        """Grab a screenshot of the main window once at dialog open time.
-        We do this on a timer so the export dialog itself is visible but
-        not overlapping the main window grab."""
-        screen = QtWidgets.QApplication.primaryScreen()
-        if screen:
-            pix = screen.grabWindow(self.ui_controller.winId())
-            self._window_snapshot = pix
-        else:
-            self._window_snapshot = self.ui_controller.grab()
+        """Grab a clean snapshot of the target widget for the preview pane
+        without capturing this export dialog on top of it."""
+        self._window_snapshot = self.ui_controller.grab()
         self.refresh_preview()
 
     def _on_scope_changed(self, checked):
@@ -379,20 +467,35 @@ class ExportDialog(QtWidgets.QDialog):
         exporter = ImageExporter(self.ui_controller.plot_widget.scene())
         return QtGui.QPixmap.fromImage(exporter.export(toBytes=True))
 
+    def _is_multi_row_active(self) -> bool:
+        """Return True when the main SpectrogramWindow is currently showing Multi-Row mode."""
+        if self.is_time_domain or self.is_freq_domain or self.is_plugin_plot:
+            return False
+        s = self.ui_controller
+        stack = getattr(s, 'spectrogram_stack', None)
+        mrv = getattr(s, 'multi_row_view', None)
+        return bool(stack is not None and stack.currentIndex() == 1 and mrv is not None and getattr(mrv, 'rows', None))
+
     def refresh_preview(self):
         """Render the currently-selected export type and show a thumbnail."""
         if not hasattr(self, 'preview_label'):
             return
         try:
             if self.radio_raw.isChecked():
-                if self.is_time_domain or self.is_freq_domain:
+                if self.is_time_domain or self.is_freq_domain or self.is_plugin_plot:
                     pix = self._capture_td_raw()
+                elif self._is_multi_row_active():
+                    img = self.ui_controller.multi_row_view.capture_raw_image()
+                    pix = QtGui.QPixmap.fromImage(img)
                 else:
                     img = self.ui_controller.spectrogram_view.capture_raw_image()
                     pix = QtGui.QPixmap.fromImage(img)
             elif self.radio_axes.isChecked():
-                if self.is_time_domain or self.is_freq_domain:
+                if self.is_time_domain or self.is_freq_domain or self.is_plugin_plot:
                     pix = self._capture_td_axes()
+                elif self._is_multi_row_active():
+                    img = self.ui_controller.multi_row_view.capture_plot_with_axes()
+                    pix = QtGui.QPixmap.fromImage(img)
                 else:
                     img = self.ui_controller.spectrogram_view.capture_plot_with_axes()
                     pix = QtGui.QPixmap.fromImage(img)
@@ -416,43 +519,55 @@ class ExportDialog(QtWidgets.QDialog):
             self.preview_label.setText(f"Preview error: {e}")
             self.preview_size_label.setText("")
 
-    def get_selected_image(self):
+    def get_selected_image(self, fresh_window: bool = False):
         if self.radio_raw.isChecked():
-            if self.is_time_domain or self.is_freq_domain:
+            if self.is_time_domain or self.is_freq_domain or self.is_plugin_plot:
                 return self._capture_td_raw().toImage()
+            if self._is_multi_row_active():
+                return self.ui_controller.multi_row_view.capture_raw_image()
             return self.ui_controller.spectrogram_view.capture_raw_image()
         elif self.radio_axes.isChecked():
-            if self.is_time_domain or self.is_freq_domain:
+            if self.is_time_domain or self.is_freq_domain or self.is_plugin_plot:
                 return self._capture_td_axes().toImage()
+            if self._is_multi_row_active():
+                return self.ui_controller.multi_row_view.capture_plot_with_axes()
             return self.ui_controller.spectrogram_view.capture_plot_with_axes()
         else:
-            # Entire Window — use cached snapshot if available (avoids dialog covering the window)
-            if self._window_snapshot is not None:
+            # Entire Window — bypass cached preview snapshot when capturing live export
+            if not fresh_window and self._window_snapshot is not None:
                 return self._window_snapshot.toImage()
             screen = QtWidgets.QApplication.primaryScreen()
-            if screen:
+            if screen and hasattr(self.ui_controller, 'winId'):
                 pixmap = screen.grabWindow(self.ui_controller.winId())
-                return pixmap.toImage()
-            return self.ui_controller.grab().toImage()
+                if not pixmap.isNull():
+                    self._window_snapshot = pixmap
+                    return pixmap.toImage()
+            pixmap = self.ui_controller.grab()
+            self._window_snapshot = pixmap
+            return pixmap.toImage()
 
-    def export_image_file(self):
+    def _capture_with_hidden_dialog(self):
+        """Capture the selected image, safely hiding/restoring the dialog for full-window captures."""
         is_window_capture = self.radio_window.isChecked()
-        if is_window_capture:
-            # Ensure the window is on top and updated
-            self.ui_controller.raise_()
-            self.ui_controller.activateWindow()
-            self.hide()
+        if not is_window_capture:
+            return self.get_selected_image(fresh_window=False)
+
+        self.ui_controller.raise_()
+        self.ui_controller.activateWindow()
+        self.hide()
+        try:
             # Give WM/DWM time to hide and redraw the composite buffer
             for _ in range(3):
                 QtWidgets.QApplication.processEvents()
             QtCore.QThread.msleep(300)
-            
-        img = self.get_selected_image()
-        
-        if is_window_capture:
+            return self.get_selected_image(fresh_window=True)
+        finally:
             self.show()
             self.raise_()
             self.activateWindow()
+
+    def export_image_file(self):
+        img = self._capture_with_hidden_dialog()
         fmt = self.combo_img_fmt.currentText().lower()
         
         path, _ = QtWidgets.QFileDialog.getSaveFileName(
@@ -462,30 +577,18 @@ class ExportDialog(QtWidgets.QDialog):
             if not path.lower().endswith(f".{fmt}"):
                 path += f".{fmt}"
             img.save(path)
-            # QtWidgets.QMessageBox.information(self, "Export Successful", f"Image saved to {path}")
+
+    def _reset_copy_btn_text(self):
+        try:
+            self.btn_copy_img.setText("Copy to Clipboard")
+        except RuntimeError:
+            pass
 
     def export_image_clipboard(self):
-        is_window_capture = self.radio_window.isChecked()
-        if is_window_capture:
-            # Ensure the window is on top and updated
-            self.ui_controller.raise_()
-            self.ui_controller.activateWindow()
-            self.hide()
-            # Give WM/DWM time to hide and redraw the composite buffer
-            for _ in range(3):
-                QtWidgets.QApplication.processEvents()
-            QtCore.QThread.msleep(300)
-
-        img = self.get_selected_image()
-        
-        if is_window_capture:
-            self.show()
-            self.raise_()
-            self.activateWindow()
+        img = self._capture_with_hidden_dialog()
         QtWidgets.QApplication.clipboard().setImage(img)
-        # Maybe a small temporary tooltip or status bar message?
         self.btn_copy_img.setText("Copied!")
-        QtCore.QTimer.singleShot(2000, lambda: self.btn_copy_img.setText("Copy to Clipboard"))
+        self._copy_reset_timer.start(2000)
 
     def export_data(self):
         s = self.ui_controller
@@ -493,21 +596,27 @@ class ExportDialog(QtWidgets.QDialog):
         if self.is_time_domain:
             # ---- Time Domain export ----
             # 1. Determine sample range
+            safe_rate = self._safe_rate(s.rate)
             t_start_seg = s.start_time
-            t_end_seg = s.start_time + len(s.samples) / s.rate
+            t_end_seg = s.start_time + self._safe_duration(len(s.samples), safe_rate)
 
             if self.radio_visible.isChecked():
                 xr, _ = s.view_box.viewRange()
-                t_start_seg, t_end_seg = xr[0], xr[1]
+                t_start_seg, t_end_seg = min(float(xr[0]), float(xr[1])), max(float(xr[0]), float(xr[1]))
+                t0 = s.start_time
+                i_start = max(0, int(round((t_start_seg - t0) * safe_rate)))
+                i_end = min(len(s.samples), int(round((t_end_seg - t0) * safe_rate)))
             elif self.radio_markers.isChecked():
-                m1 = s.markers_time[0].value()
-                m2 = s.markers_time[1].value()
+                m1 = float(s.markers_time[0].value())
+                m2 = float(s.markers_time[1].value())
                 t_start_seg, t_end_seg = min(m1, m2), max(m1, m2)
+                t0 = s.start_time
+                i_start = max(0, int(round((t_start_seg - t0) * safe_rate)))
+                i_end = min(len(s.samples), int(round((t_end_seg - t0) * safe_rate)))
+            else:
+                i_start = 0
+                i_end = len(s.samples)
 
-            # Clamp and slice
-            t0 = s.start_time
-            i_start = max(0, int((t_start_seg - t0) * s.rate))
-            i_end = min(len(s.samples), int((t_end_seg - t0) * s.rate))
             data = s.samples[i_start:i_end]
             if len(data) == 0:
                 QtWidgets.QMessageBox.warning(self, "Export Failed", "No samples in selected range.")
@@ -528,11 +637,17 @@ class ExportDialog(QtWidgets.QDialog):
 
             try:
                 if is_mat:
+                    fc_val = float(getattr(
+                        s, 'center_freq',
+                        getattr(getattr(s, 'parent_window', None), 'fc', 0.0),
+                    ))
                     scipy.io.savemat(path, {
-                        "Y": data.astype(np.complex64),
-                        "XDelta": 1.0 / s.rate,
+                        "Y": (data / np.sqrt(10)).astype(np.complex64),
+                        "XDelta": self._safe_xdelta(s.rate),
+                        "InputCenter": fc_val,
                         "t_start": t_start_seg,
                         "t_end": t_end_seg,
+                        "source": self._get_source_name(),
                     })
                 elif is_npy:
                     np.save(path, data.astype(np.complex64))
@@ -550,19 +665,24 @@ class ExportDialog(QtWidgets.QDialog):
 
         elif self.is_freq_domain:
             # ---- Frequency Domain export ----
-            f_start = s.freq_axis[0]
-            f_end = s.freq_axis[-1]
+            if getattr(s, 'freq_axis', None) is None or len(s.freq_axis) == 0:
+                QtWidgets.QMessageBox.warning(self, "Export Failed", "No spectrum data available to export.")
+                return
+
+            f_start = float(s.freq_axis[0])
+            f_end = float(s.freq_axis[-1])
 
             if self.radio_visible.isChecked():
                 xr, _ = s.view_box.viewRange()
-                f_start, f_end = xr[0], xr[1]
+                f_start, f_end = float(xr[0]), float(xr[1])
             elif self.radio_markers.isChecked():
-                m1 = s.markers_freq[0].value()
-                m2 = s.markers_freq[1].value()
-                f_start, f_end = min(m1, m2), max(m1, m2)
+                m1 = float(s.markers_freq[0].value())
+                m2 = float(s.markers_freq[1].value())
+                f_start, f_end = m1, m2
 
-            i_start = np.searchsorted(s.freq_axis, f_start)
-            i_end = np.searchsorted(s.freq_axis, f_end)
+            f_start, f_end = min(f_start, f_end), max(f_start, f_end)
+            i_start = int(np.searchsorted(s.freq_axis, f_start, side='left'))
+            i_end = int(np.searchsorted(s.freq_axis, f_end, side='right'))
             i_start, i_end = max(0, i_start), min(len(s.freq_axis), i_end)
 
             export_freqs = s.freq_axis[i_start:i_end]
@@ -615,13 +735,96 @@ class ExportDialog(QtWidgets.QDialog):
                 QtWidgets.QMessageBox.critical(self, "Export Error", f"Failed to export data: {str(e)}")
             return
 
+        elif self.is_plugin_plot:
+            # ---- Plugin 1D Plot export ----
+            x_axis = np.asarray(getattr(s, 'time_axis', []), dtype=np.float64)
+            y_vals = np.asarray(getattr(s, 'current_plot_data', []), dtype=np.float64)
+            n = min(len(x_axis), len(y_vals))
+            if n == 0:
+                QtWidgets.QMessageBox.warning(self, "Export Failed", "No plot data available to export.")
+                return
+            x_axis = x_axis[:n]
+            y_vals = y_vals[:n]
+
+            x_lo, x_hi = float(np.min(x_axis)), float(np.max(x_axis))
+            if self.radio_visible.isChecked():
+                xr, _ = s.view_box.viewRange()
+                x_lo, x_hi = min(float(xr[0]), float(xr[1])), max(float(xr[0]), float(xr[1]))
+            elif self.radio_markers.isChecked() and len(getattr(s, 'markers_time', [])) >= 2:
+                m1 = float(s.markers_time[0].value())
+                m2 = float(s.markers_time[1].value())
+                x_lo, x_hi = min(m1, m2), max(m1, m2)
+
+            mask = (x_axis >= x_lo) & (x_axis <= x_hi)
+            x_slice = x_axis[mask]
+            y_slice = y_vals[mask]
+            if len(y_slice) == 0:
+                QtWidgets.QMessageBox.warning(self, "Export Failed", "No points in selected range.")
+                return
+
+            is_mat = self.radio_mat.isChecked()
+            is_npy = self.radio_npy.isChecked()
+            if is_mat:
+                ext, filter_str = "mat", "MATLAB Files (*.mat)"
+            elif is_npy:
+                ext, filter_str = "npy", "NumPy Files (*.npy)"
+            else:
+                ext, filter_str = "csv", "CSV Files (*.csv)"
+
+            path, _ = QtWidgets.QFileDialog.getSaveFileName(self, "Export Plot Data", "", filter_str)
+            if not path:
+                return
+            if not path.lower().endswith(f".{ext}"):
+                path += f".{ext}"
+
+            try:
+                x_hdr = str(getattr(s, 'x_label_text', 'X')).replace(' ', '_')
+                y_hdr = str(getattr(s, 'y_label_text', 'Y')).replace(' ', '_')
+                if is_mat:
+                    scipy.io.savemat(path, {
+                        "X": x_slice,
+                        "Y": y_slice,
+                        "x_label": getattr(s, 'x_label_text', 'X'),
+                        "x_units": getattr(s, 'x_units_text', ''),
+                        "y_label": getattr(s, 'y_label_text', 'Y'),
+                    })
+                elif is_npy:
+                    np.save(path, np.column_stack((x_slice, y_slice)))
+                else:
+                    np.savetxt(
+                        path,
+                        np.column_stack((x_slice, y_slice)),
+                        delimiter=",",
+                        header=f"{x_hdr},{y_hdr}",
+                        comments="",
+                    )
+                if self.chk_auto_metadata.isChecked():
+                    json_path = os.path.splitext(path)[0] + '.json'
+                    self.export_metadata_json(auto_path=json_path)
+                QtWidgets.QMessageBox.information(self, "Export Successful", f"Data exported to {os.path.basename(path)}")
+            except Exception as e:
+                QtWidgets.QMessageBox.critical(self, "Export Error", f"Failed to export data: {str(e)}")
+            return
+
         # ---- Spectrogram / IQ export ----
         start_sec, end_sec = 0, s.time_duration
         apply_filter_export = False
         
         if self.radio_visible.isChecked():
-            xr, _ = s.spectrogram_view.view_box.viewRange()
-            start_sec, end_sec = xr[0], xr[1]
+            is_wf = getattr(s.spectrogram_view, 'is_waterfall', False)
+            if self._is_multi_row_active():
+                t_mins, t_maxs = [], []
+                for row in s.multi_row_view.rows:
+                    xr, yr = row['plot'].viewRange()
+                    tr = yr if is_wf else xr
+                    t_mins.append(min(float(tr[0]), float(tr[1])))
+                    t_maxs.append(max(float(tr[0]), float(tr[1])))
+                if t_mins and t_maxs:
+                    start_sec, end_sec = min(t_mins), max(t_maxs)
+            else:
+                xr, yr = s.spectrogram_view.view_box.viewRange()
+                t_range = yr if is_wf else xr
+                start_sec, end_sec = min(float(t_range[0]), float(t_range[1])), max(float(t_range[0]), float(t_range[1]))
         elif getattr(self, 'radio_filter', None) and self.radio_filter.isChecked():
             # Export data for the whole segment but explicitly run the filter on it
             start_sec, end_sec = 0, s.time_duration
@@ -631,25 +834,36 @@ class ExportDialog(QtWidgets.QDialog):
             m2 = s.markers_time[1].value()
             start_sec, end_sec = min(m1, m2), max(m1, m2)
 
-        data = s.extract_iq_segment(start_sec, end_sec)
+        if apply_filter_export:
+            data = s.extract_iq_segment(start_sec, end_sec, _apply_filter=False)
+        else:
+            data = s.extract_iq_segment(start_sec, end_sec)
         if data is None:
             QtWidgets.QMessageBox.warning(self, "Export Failed", "Could not extract data for the selected range.")
             return
 
         if apply_filter_export:
-            from iqview.dsp.dsp import apply_bpf
-            f_low, f_high = s.filter_bounds[0], s.filter_bounds[1]
+            from iqview.dsp import apply_filter
+            bounds = getattr(s, 'filter_bounds', [])
+            if len(bounds) < 2:
+                QtWidgets.QMessageBox.warning(self, "Export Failed", "Two filter bounds are required for filtered export.")
+                return
+            f_low, f_high = min(float(bounds[0]), float(bounds[1])), max(float(bounds[0]), float(bounds[1]))
             try:
-                filter_type = s.settings_mgr.get('dsp/filter_type', 'Elliptic')
-                filter_order = int(s.settings_mgr.get('dsp/filter_order', 8))
-                filter_ripple = float(s.settings_mgr.get('dsp/filter_ripple', 0.1))
-                filter_stopband = float(s.settings_mgr.get('dsp/filter_stopband', 60.0))
-                bessel_norm = s.settings_mgr.get('dsp/filter_bessel_norm', 'phase')
-                
-                data = apply_bpf(
-                    data, s.rate, f_low - s.fc, f_high - s.fc, 
-                    filter_type=filter_type, order=filter_order, 
-                    rp=filter_ripple, rs=filter_stopband, bessel_norm=bessel_norm
+                filter_type = str(s.settings_mgr.get('core/filter_type', 'Elliptic'))
+                filter_order = int(s.settings_mgr.get('core/filter_order', 8))
+                filter_ripple = float(s.settings_mgr.get('core/filter_ripple', 0.1))
+                filter_stopband = float(s.settings_mgr.get('core/filter_stopband', 60.0))
+                filter_taps = int(s.settings_mgr.get('core/filter_taps', 101))
+                fir_window = str(s.settings_mgr.get('core/fir_window', 'Hamming'))
+                bessel_norm = str(s.settings_mgr.get('core/filter_bessel_norm', 'phase'))
+
+                data = apply_filter(
+                    data, s.rate, f_low - s.fc, f_high - s.fc,
+                    filter_type=filter_type, order=filter_order,
+                    rp=filter_ripple, rs=filter_stopband,
+                    filter_taps=filter_taps, fir_window=fir_window,
+                    mode='bpf', bessel_norm=bessel_norm
                 )
             except Exception as e:
                 QtWidgets.QMessageBox.critical(self, "Export Error", f"Filter failed: {str(e)}")
@@ -679,22 +893,30 @@ class ExportDialog(QtWidgets.QDialog):
                 source_str = self._get_source_name()
                 scipy.io.savemat(path, {
                     "Y": data / np.sqrt(10),
-                    "XDelta": 1.0 / s.rate,
+                    "XDelta": self._safe_xdelta(s.rate),
                     "InputCenter": s.fc,
                     "t_start": start_sec,
                     "t_end": end_sec,
                     "source": source_str
                 })
             elif is_npy:
-                np.save(path, data.astype(np.complex64))
+                if not s.is_complex:
+                    out_dtype = np.float64 if s.data_type == np.float64 else np.float32
+                    np.save(path, data.real.astype(out_dtype, copy=False))
+                else:
+                    out_dtype = np.complex128 if s.data_type == np.float64 else np.complex64
+                    np.save(path, data.astype(out_dtype, copy=False))
             else:
                 if not s.is_complex:
-                    data.real.astype(s.data_type).tofile(path)
+                    if s.data_type == np.int16:
+                        np.clip(np.round(data.real * 32768.0), -32768, 32767).astype(np.int16).tofile(path)
+                    else:
+                        data.real.astype(s.data_type).tofile(path)
                 else:
                     if s.data_type == np.int16:
                         interleaved = np.empty(len(data) * 2, dtype=np.int16)
-                        interleaved[0::2] = np.round(data.real).astype(np.int16)
-                        interleaved[1::2] = np.round(data.imag).astype(np.int16)
+                        interleaved[0::2] = np.clip(np.round(data.real * 32768.0), -32768, 32767).astype(np.int16)
+                        interleaved[1::2] = np.clip(np.round(data.imag * 32768.0), -32768, 32767).astype(np.int16)
                         interleaved.tofile(path)
                     else:
                         out_dtype = np.complex128 if s.data_type == np.float64 else np.complex64
@@ -727,7 +949,7 @@ class ExportDialog(QtWidgets.QDialog):
                 "source": src_str,
                 "sample_rate_hz": s.rate,
                 "segment_start_s": s.start_time,
-                "segment_duration_s": len(s.samples) / s.rate,
+                "segment_duration_s": self._safe_duration(len(s.samples), s.rate),
                 "num_samples": len(s.samples),
             }
             if len(s.markers_time) >= 1: meta["marker_1_s"] = s.markers_time[0].value()
@@ -737,12 +959,24 @@ class ExportDialog(QtWidgets.QDialog):
                 "source": src_str,
                 "center_freq_hz": s.center_freq,
                 "sample_rate_hz": s.rate,
-                "segment_duration_s": len(s.samples) / s.rate,
+                "segment_duration_s": self._safe_duration(len(s.samples), s.rate),
                 "num_samples": len(s.samples),
                 "plot_mode": s.y_label_text,
             }
             if len(s.markers_freq) >= 1: meta["freq_marker_1_hz"] = s.markers_freq[0].value()
             if len(s.markers_freq) >= 2: meta["freq_marker_2_hz"] = s.markers_freq[1].value()
+        elif self.is_plugin_plot:
+            meta = {
+                "plugin": getattr(s, '_plugin_name', 'Plugin'),
+                "plot_tab": getattr(s, '_custom_tab_title', 'Plots'),
+                "source": src_str,
+                "x_label": getattr(s, 'x_label_text', 'X'),
+                "x_units": getattr(s, 'x_units_text', ''),
+                "y_label": getattr(s, 'y_label_text', 'Y'),
+                "num_points": len(getattr(s, 'current_plot_data', [])),
+            }
+            if len(getattr(s, 'markers_time', [])) >= 1: meta["marker_1"] = s.markers_time[0].value()
+            if len(getattr(s, 'markers_time', [])) >= 2: meta["marker_2"] = s.markers_time[1].value()
         else:
             meta = {
                 "source": src_str,
@@ -751,7 +985,7 @@ class ExportDialog(QtWidgets.QDialog):
                 "fft_size": s.fft_size,
                 "overlap_percent": s.overlap_percent,
                 "duration_s": s.time_duration,
-                "data_type": str(s.data_type)
+                "data_type": self._format_data_type(s)
             }
             if len(s.markers_time) >= 1: meta["time_marker_1_s"] = s.markers_time[0].value()
             if len(s.markers_time) >= 2: meta["time_marker_2_s"] = s.markers_time[1].value()
@@ -776,7 +1010,8 @@ class ExportDialog(QtWidgets.QDialog):
             get_scrollbar_stylesheet,
             get_splitter_stylesheet,
         )
-        theme = self.ui_controller.settings_mgr.get("ui/theme", "Dark")
+        sm = getattr(self.ui_controller, 'settings_mgr', None)
+        theme = sm.get("ui/theme", "Dark") if sm is not None else "Dark"
         p = get_palette(theme)
         
         self.setStyleSheet(f"""

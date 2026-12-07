@@ -114,8 +114,19 @@ def _eye_segments(x: np.ndarray, nsps: float, offset: float = 0.0):
     x2 = x2.copy()
 
     invalid = t1 > t2
-    invalid[-1] = False          # force last entry valid (matches MATLAB)
-    t1[invalid] -= nsps          # shift wrap-around segments back one period
+    if np.any(invalid):
+        # Emit BOTH the left-edge crossing (t1 - nsps -> t2) and the right-edge
+        # crossing (t1 -> t2 + nsps) so [0.5 - 1/nsps, 0.5] is never blank.
+        t1_r = t1[invalid]
+        t2_r = t2[invalid] + nsps
+        x1_r = x1[invalid]
+        x2_r = x2[invalid]
+
+        t1[invalid] -= nsps
+        t1 = np.concatenate((t1, t1_r))
+        t2 = np.concatenate((t2, t2_r))
+        x1 = np.concatenate((x1, x1_r))
+        x2 = np.concatenate((x2, x2_r))
 
     # Normalise time axis to [-0.5, 0.5]
     t1 = (t1 / nsps - 0.5).astype(np.float32)
@@ -210,7 +221,8 @@ class EyeDiagramView(QWidget):
         self._eye_plot_item.setMenuEnabled(False)
         self._eye_plot_item.hideButtons()
         self._eye_plot_item.showGrid(x=True, y=True, alpha=0.2)
-        self._eye_plot_item.setLabel('bottom', 'Time (normalised symbols)')
+        self._eye_plot_item.setLabel('bottom', 'Time (normalized symbols)')
+        self._eye_plot_item.getAxis('bottom').enableAutoSIPrefix(False)
         self._eye_plot_item.setLabel('left', 'Amplitude')
         self._eye_data_item = pg.PlotDataItem(connect='pairs')
         self._eye_plot_item.addItem(self._eye_data_item)
@@ -225,7 +237,7 @@ class EyeDiagramView(QWidget):
 
         configure_splitter(self._main_splitter, sizes=[440, 95, 175], stretch_factors=[4, 1, 0])
         root.addWidget(self._main_splitter, stretch=1)
-        ensure_button_fits(self._btn_cycle_mode, alt_texts=("⇄ Baud Rate", "⇄ SPS"))
+        ensure_button_fits(self._btn_cycle_mode, alt_texts=("Baud Rate", "SPS"), extra_horizontal_px=28)
 
         # ── Initial render ──────────────────────────────────────────────────
         self.refresh_theme()
@@ -280,8 +292,8 @@ class EyeDiagramView(QWidget):
         self._mini_item.setMenuEnabled(False)
         self._mini_item.hideButtons()
         self._mini_item.setMouseEnabled(x=False, y=False)
-        self._mini_item.getAxis('left').setStyle(showValues=False)
-        self._mini_item.getAxis('left').setWidth(10)
+        self._mini_item.getAxis('left').setStyle(showValues=False, tickLength=0)
+        self._mini_item.getAxis('left').setWidth(4)
         self._mini_item.setLabel('bottom', 'Sample Index')
 
         n = len(self._raw_samples)
@@ -301,11 +313,13 @@ class EyeDiagramView(QWidget):
         self._mini_item.setXRange(0, n, padding=0)
         self._mini_item.setYRange(-1, 1, padding=0.05)
 
-        # Draggable handles
+        # Draggable handles (theme-adaptive so they stay visible in Light Mode)
+        theme = self.settings_mgr.get("ui/theme", "Dark") if self.settings_mgr else "Dark"
+        handle_pen = pg.mkPen(get_palette(theme).text_main, width=2)
         self._handle1 = pg.InfiniteLine(pos=0, angle=90, movable=True,
-                                        pen=pg.mkPen('#ffffff', width=2))
+                                        pen=handle_pen)
         self._handle2 = pg.InfiniteLine(pos=n, angle=90, movable=True,
-                                        pen=pg.mkPen('#ffffff', width=2))
+                                        pen=handle_pen)
         self._handle1.setBounds([0, n])
         self._handle2.setBounds([0, n])
         self._mini_item.addItem(self._handle1)
@@ -389,8 +403,10 @@ class EyeDiagramView(QWidget):
         self._spin_nsps.setValue(nsps_init)
         self._spin_nsps.setFixedWidth(110)
 
-        # Cycle-mode toggle button (SPS ⇄ Baud Rate)
-        self._btn_cycle_mode = QPushButton("⇄ Baud Rate")
+        # Cycle-mode toggle button (SPS / Baud Rate)
+        from PyQt6.QtCore import QSize
+        self._btn_cycle_mode = QPushButton("Baud Rate")
+        self._btn_cycle_mode.setIconSize(QSize(14, 14))
         self._btn_cycle_mode.setCheckable(True)
         self._btn_cycle_mode.setChecked(False)
         self._btn_cycle_mode.setFocusPolicy(Qt.FocusPolicy.NoFocus)
@@ -555,7 +571,7 @@ class EyeDiagramView(QWidget):
         try:
             if self._cycle_mode == 'baud':
                 # Update toggle button appearance
-                self._btn_cycle_mode.setText("⇄ SPS")
+                self._btn_cycle_mode.setText("SPS")
                 self._btn_cycle_mode.setChecked(True)
 
                 # Reconfigure slider label
@@ -591,7 +607,7 @@ class EyeDiagramView(QWidget):
                 self._lbl_sps.setVisible(True)
 
             else:  # 'sps'
-                self._btn_cycle_mode.setText("⇄ Baud Rate")
+                self._btn_cycle_mode.setText("Baud Rate")
                 self._btn_cycle_mode.setChecked(False)
 
                 self._main_slider_label.setText("Nsps:")
@@ -633,15 +649,18 @@ class EyeDiagramView(QWidget):
         self._updating = True
         try:
             if self._cycle_mode == 'baud':
-                # baud_raw is the baud rate value the user dialled
-                baud = baud_raw if baud_raw is not None else (self._rate / nsps)
+                # Clamp displayed baud rate to Nyquist (fs / 2) so spinbox/sliders stay in sync with nsps >= 2
+                max_baud = self._rate / 2.0 if self._rate > 0 else float('inf')
+                baud = min(baud_raw, max_baud) if baud_raw is not None else (self._rate / nsps)
                 self._spin_nsps.setValue(baud)
 
                 if source == 'spinbox':
                     # Re-center main slider on new baud value and reset coarse/fine
                     half = max(baud * 0.5, 1.0)
                     lo = max(1e-6, baud - half)
-                    hi = baud + half
+                    hi = min(baud + half, max_baud) if np.isfinite(max_baud) else (baud + half)
+                    if hi <= lo:
+                        lo = max(1e-6, hi * 0.5)
                     self._sld_main._lo = lo
                     self._sld_main._hi = hi
                     coarse_range = max(baud * 0.02, 1.0)
@@ -650,6 +669,11 @@ class EyeDiagramView(QWidget):
                     self._sld_coarse._hi =  coarse_range
                     self._sld_fine._lo   = -fine_range
                     self._sld_fine._hi   =  fine_range
+                    self._set_main(baud)
+                    self._set_coarse(0.0)
+                    self._set_fine(0.0)
+                elif baud_raw is not None and baud_raw > max_baud:
+                    # Slider dragged past Nyquist — pull slider back to clamped baud
                     self._set_main(baud)
                     self._set_coarse(0.0)
                     self._set_fine(0.0)
@@ -811,8 +835,13 @@ class EyeDiagramView(QWidget):
         # Eye diagram line colour
         self._eye_data_item.setPen(pg.mkPen('#0072BD', width=0.5))
 
-        # Mini curve colour
+        # Mini curve colour & handles
         self._mini_curve.setPen(pg.mkPen('#0072BD', width=0.5))
+        handle_pen = pg.mkPen(p.text_main, width=2)
+        if hasattr(self, '_handle1') and self._handle1 is not None:
+            self._handle1.setPen(handle_pen)
+        if hasattr(self, '_handle2') and self._handle2 is not None:
+            self._handle2.setPen(handle_pen)
 
         # Axis pens
         for pi in (self._eye_plot_item, self._mini_item):
@@ -826,5 +855,9 @@ class EyeDiagramView(QWidget):
             f"border-bottom: 1px solid {p.border}; }}"
         )
         self.setStyleSheet(toolbar_style)
+
+        if hasattr(self, '_btn_cycle_mode'):
+            from .widgets import make_monochrome_svg_icon
+            self._btn_cycle_mode.setIcon(make_monochrome_svg_icon("swap", p.text_main, 14))
 
         # Group box label colours handled by global stylesheet

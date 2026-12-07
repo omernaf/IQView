@@ -5,7 +5,7 @@ from PyQt6.QtWidgets import (
     QButtonGroup, QLabel, QFrame, QScrollBar, QGridLayout, QComboBox
 )
 from PyQt6.QtCore import Qt
-from PyQt6.QtGui import QFont
+from PyQt6.QtGui import QColor, QFont
 
 from .widgets import CustomViewBox, format_tooltip_with_keybind
 from .base_1d import Base1DPlotView, Base1DMarkerPanel
@@ -67,7 +67,8 @@ class PluginPlotMarkerPanel(Base1DMarkerPanel):
         if display_mode in ["TIME", "TIME_ENDLESS"]:
             s = getattr(self.controller, "settings_mgr", None)
             show_inv = s.get("ui/show_inv_time", False) if s else False
-            self.row_v1_label.setText("Samples")
+            is_freq = getattr(self.controller, "_active_primary_mode", "TIME") == "FREQ"
+            self.row_v1_label.setText("Bins" if is_freq else "Samples")
             self.row_v2_label.setText(self._x_row_label())
             self.row_v3_label.setText(self._inv_row_label())
             self.row_v1_label.show()
@@ -114,9 +115,10 @@ class PluginPlotMarkerPanel(Base1DMarkerPanel):
 
     def update_endless_list(self, markers, mode):
         is_primary = "TIME" in mode
+        is_freq = getattr(self.controller, "_active_primary_mode", "TIME") == "FREQ"
         x_unit = getattr(self.controller, "x_units_text", "s") or "x"
         unit_main = x_unit if is_primary else self.controller.y_label_text
-        unit_sub = "Sam" if is_primary else ""
+        unit_sub = ("Bin" if is_freq else "Sam") if is_primary else ""
         self.endless_widget.update_markers(
             markers=markers,
             mode=mode,
@@ -126,7 +128,7 @@ class PluginPlotMarkerPanel(Base1DMarkerPanel):
             pos_suffix="sec",
             sub_suffix="sam",
             prec=(9 if is_primary else 6),
-            sub_val_fn=lambda val: int(round(val * self.controller.rate)) + 1,
+            sub_val_fn=self.controller._x_to_index,
             on_header_created=self.refresh_theme,
         )
 
@@ -187,6 +189,7 @@ class PluginPlotView(Base1DPlotView):
         self.markers_y_dict = {}
         self.markers_y_endless_dict = {}
         self.zoom_y_dict = {}
+        self._first_plot = True
 
         self.grid_time_enabled = False
         self.grid_time_tracking = True
@@ -203,6 +206,7 @@ class PluginPlotView(Base1DPlotView):
         self.x_label_text = "Time"
         self.x_units_text = "s"
         self.y_label_text = "Amplitude"
+        self._active_primary_mode = "TIME"
         self.start_time = 0.0
         self.rate = 1.0
         self.time_axis = np.array([0.0, 1.0])
@@ -247,6 +251,7 @@ class PluginPlotView(Base1DPlotView):
         # Active Trace Selector (visible only when current sub-plot has multiple traces)
         self.trace_label = QLabel("Active Trace:")
         self.trace_combo = QComboBox()
+        self.trace_combo.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.trace_combo.setMinimumWidth(130)
         self.trace_combo.setToolTip("Select active trace for Region Statistics and marker sampling")
         self.trace_combo.currentTextChanged.connect(self._on_active_trace_changed)
@@ -295,8 +300,8 @@ class PluginPlotView(Base1DPlotView):
         self.stats_marker_order = []
         self.stats_line = None
 
-        self.stats_region = pg.LinearRegionItem(orientation="vertical")
-        self.stats_region.setZValue(9)
+        self.stats_region = pg.LinearRegionItem(orientation="vertical", movable=False)
+        self._style_stats_region()
         self.stats_region.hide()
         self.plot_item.addItem(self.stats_region)
         self.stats_region.sigRegionChanged.connect(self.update_statistics)
@@ -402,23 +407,43 @@ class PluginPlotView(Base1DPlotView):
         norm_regions = []
         for reg in raw_regions:
             if isinstance(reg, dict) and "x_start" in reg and "x_end" in reg:
+                try:
+                    x0 = float(reg["x_start"])
+                    x1 = float(reg["x_end"])
+                except (TypeError, ValueError):
+                    continue
+                if not (np.isfinite(x0) and np.isfinite(x1)):
+                    continue
+                raw_color = reg.get("color")
+                c_str = str(raw_color).strip() if raw_color is not None else ""
+                if not c_str or not QColor(c_str).isValid():
+                    c_str = "#888888"
+                try:
+                    alpha = float(reg.get("alpha", 0.18))
+                except (TypeError, ValueError):
+                    alpha = 0.18
+                if not np.isfinite(alpha):
+                    alpha = 0.18
+                alpha = max(0.0, min(1.0, alpha))
                 norm_regions.append({
-                    "x_start": float(reg["x_start"]),
-                    "x_end": float(reg["x_end"]),
-                    "color": str(reg.get("color", "#888888")),
-                    "alpha": float(reg.get("alpha", 0.18)),
-                    "label": str(reg.get("label", "")),
-                    "text": str(reg.get("text", "")),
+                    "x_start": x0,
+                    "x_end": x1,
+                    "color": c_str,
+                    "alpha": alpha,
+                    "label": str(reg.get("label") or ""),
+                    "text": str(reg.get("text") or ""),
                 })
 
+        default_x_label = "Frequency" if primary_mode == "FREQ" else "Time"
+        default_x_units = "Hz" if primary_mode == "FREQ" else "s"
         return {
             "title": title,
             "traces": traces,
             "is_multi": isinstance(raw_y, dict) and len(traces) > 1,
             "x": x_arr,
             "fs": fs,
-            "x_label": str(spec.get("x_label", "Time")),
-            "x_units": str(spec.get("x_units", "s")),
+            "x_label": str(spec.get("x_label", default_x_label)),
+            "x_units": str(spec.get("x_units", default_x_units)),
             "y_label": str(spec.get("y_label", "Amplitude")),
             "primary_mode": primary_mode,
             "regions": norm_regions,
@@ -458,6 +483,7 @@ class PluginPlotView(Base1DPlotView):
             self.markers_y_endless_dict.setdefault(y_key, [])
 
         self.zoom_y_dict.clear()
+        self._first_plot = True
         if hasattr(self, "oversample_spin"):
             self.oversample_spin.blockSignals(True)
             self.oversample_spin.setValue(1.0)
@@ -470,6 +496,8 @@ class PluginPlotView(Base1DPlotView):
         for btn in self.plot_buttons:
             self.mode_group.removeButton(btn)
             self.plot_buttons_layout.removeWidget(btn)
+            btn.hide()
+            btn.setParent(None)
             btn.deleteLater()
         self.plot_buttons.clear()
 
@@ -519,9 +547,11 @@ class PluginPlotView(Base1DPlotView):
         self.trace_label.setVisible(is_multi)
         self.trace_combo.setVisible(is_multi)
 
+        prev_y_label = self.y_label_text
         self.time_axis = spec["x"]
         self.start_time = float(self.time_axis[0])
         self.rate = float(spec["fs"])
+        self._active_primary_mode = str(spec.get("primary_mode", "TIME")).upper()
         self.x_label_text = spec["x_label"]
         self.x_units_text = spec["x_units"]
         self.y_label_text = spec["y_label"]
@@ -536,7 +566,7 @@ class PluginPlotView(Base1DPlotView):
             f"Range: {self.start_time:,.6f} to {x_end:,.6f}{unit_sfx}  |  Fs: {self.rate:g} Hz"
         )
 
-        self._render_current_subplot()
+        self._render_current_subplot(prev_y_label=prev_y_label)
 
     def _on_active_trace_changed(self, trace_name: str) -> None:
         if not trace_name or trace_name not in self._active_traces:
@@ -552,26 +582,30 @@ class PluginPlotView(Base1DPlotView):
             return
         base = self._base_plots[idx]
         target = self.plots[idx]
-        factor = max(0.01, float(factor))
-        if abs(factor - 1.0) < 1e-6:
+        base_x = base["x"]
+        n_base = len(base_x)
+        max_factor = self._update_oversample_spin_bounds(n_base)
+        factor = max(0.01, min(float(factor), max_factor))
+        if abs(factor - 1.0) < 1e-6 or n_base == 0:
             target["traces"] = {k: v.copy() for k, v in base["traces"].items()}
-            target["x"] = base["x"].copy()
+            target["x"] = base_x.copy()
             target["fs"] = base["fs"]
         else:
             from scipy import signal as sp_signal
-            base_x = base["x"]
-            num_out = max(2, int(round(len(base_x) * factor)))
+            max_samples = max(n_base, self.MAX_OVERSAMPLE_SAMPLES)
+            num_out = max(2, min(max_samples, int(round(n_base * factor))))
             new_traces = {}
             for k, arr in base["traces"].items():
                 new_traces[k] = np.asarray(sp_signal.resample(arr, num_out), dtype=np.float64)
             target["traces"] = new_traces
             target["x"] = np.linspace(float(base_x[0]), float(base_x[-1]), num_out)
-            target["fs"] = base["fs"] * factor
+            target["fs"] = base["fs"] * (num_out / n_base)
 
     def _on_oversample_factor_changed(self, val: float) -> None:
         if not self.plots:
             return
         self.zoom_y_dict.clear()
+        self._first_plot = True
         self.select_subplot(self._active_plot_idx)
 
     def _get_y_bounds(self):
@@ -587,13 +621,15 @@ class PluginPlotView(Base1DPlotView):
             return 0.0, 1.0
         return min(mins), max(maxs)
 
-    def _render_current_subplot(self) -> None:
+    def _render_current_subplot(self, prev_y_label: str | None = None) -> None:
         from PyQt6.QtGui import QColor
 
         old_x_range = None
-        if hasattr(self, "view_box") and self.view_box.viewRect() is not None:
+        if not self._first_plot and hasattr(self, "view_box") and self.view_box.viewRect() is not None:
             old_x_range, old_y_range = self.view_box.viewRange()
-            self.zoom_y_dict[self.y_label_text] = old_y_range
+            save_key = prev_y_label if prev_y_label is not None else self.y_label_text
+            if save_key:
+                self.zoom_y_dict[save_key] = old_y_range
 
         active_data = self._active_traces.get(
             self._active_trace_name,
@@ -646,12 +682,25 @@ class PluginPlotView(Base1DPlotView):
         y_lo, y_hi = self._get_y_bounds()
         y_mid = 0.5 * (y_lo + y_hi)
         for reg in active_regions:
-            x0, x1 = float(reg["x_start"]), float(reg["x_end"])
-            if x1 <= x0:
+            try:
+                x0, x1 = float(reg["x_start"]), float(reg["x_end"])
+            except (KeyError, TypeError, ValueError):
                 continue
-            c_hex = reg.get("color", "#888888")
-            alpha = float(reg.get("alpha", 0.18))
-            qcol = QColor(c_hex)
+            if not (np.isfinite(x0) and np.isfinite(x1)) or x1 <= x0:
+                continue
+            raw_c = reg.get("color")
+            c_hex = str(raw_c).strip() if raw_c is not None else ""
+            qcol = QColor(c_hex) if c_hex else QColor("#888888")
+            if not qcol.isValid():
+                c_hex = "#888888"
+                qcol = QColor(c_hex)
+            try:
+                alpha = float(reg.get("alpha", 0.18))
+            except (TypeError, ValueError):
+                alpha = 0.18
+            if not np.isfinite(alpha):
+                alpha = 0.18
+            alpha = max(0.0, min(1.0, alpha))
             qcol.setAlphaF(alpha)
             bcol = QColor(c_hex)
             bcol.setAlphaF(min(1.0, alpha * 1.8))
@@ -746,6 +795,7 @@ class PluginPlotView(Base1DPlotView):
             yMin=y_min_data - y_pad,
             yMax=y_max_data + y_pad,
         )
+        self._first_plot = False
 
         if hasattr(self, "stats_region") and self.stats_region.isVisible():
             self.update_statistics()
@@ -764,6 +814,8 @@ class PluginPlotView(Base1DPlotView):
         self.zoom_mode = mode == "ZOOM"
         if mode not in ("ZOOM", "MOVE"):
             self._prev_interaction_mode = mode
+            self._zoom_key_held = False
+            self._move_key_held = False
 
         if mode == "STATS":
             if len(self.stats_bounds) == 1:
@@ -802,19 +854,69 @@ class PluginPlotView(Base1DPlotView):
             cursor = Qt.CursorShape.CrossCursor
         self.plot_widget.setCursor(cursor)
 
+    def _x_to_index(self, val: float) -> int:
+        """Convert an X-axis value to a 1-based sample/bin index without overflowing on FREQ/custom axes."""
+        x = self.time_axis
+        n = len(x)
+        if n == 0:
+            return 1
+        if (
+            getattr(self, "_active_primary_mode", "TIME") == "TIME"
+            and self.x_units_text in ("s", "sec", "seconds")
+            and self.rate > 0
+        ):
+            return int(round(float(val) * self.rate)) + 1
+        if n == 1:
+            return 1
+        span = float(x[-1] - x[0])
+        if abs(span) > 1e-15:
+            idx = int(round((float(val) - float(x[0])) / span * (n - 1))) + 1
+            return max(1, min(idx, n))
+        return int(np.clip(np.searchsorted(x, val), 0, n - 1)) + 1
+
+    def _sub_unit_to_primary_val(self, val: float) -> float:
+        if (
+            getattr(self, "_active_primary_mode", "TIME") == "TIME"
+            and self.x_units_text in ("s", "sec", "seconds")
+            and self.rate > 0
+        ):
+            return (val - 1.0) / self.rate
+        x = self.time_axis
+        n = len(x)
+        if n <= 1:
+            return float(x[0]) if n == 1 else 0.0
+        dx = float(x[-1] - x[0]) / (n - 1)
+        return float(x[0]) + (val - 1.0) * dx
+
+    def _sub_delta_to_primary_delta(self, val: float) -> float:
+        if (
+            getattr(self, "_active_primary_mode", "TIME") == "TIME"
+            and self.x_units_text in ("s", "sec", "seconds")
+            and self.rate > 0
+        ):
+            return (val - 1.0) / self.rate
+        x = self.time_axis
+        n = len(x)
+        if n <= 1:
+            return 0.0
+        dx = abs(float(x[-1] - x[0])) / (n - 1)
+        return max(0.0, (val - 1.0) * dx)
+
     def update_statistics(self):
         s = self.settings_mgr
         prec1 = int(s.get("ui/label_precision", 9)) if s else 9
+        is_freq_mode = getattr(self, "_active_primary_mode", "TIME") == "FREQ"
+        idx_lbl = "Bins" if is_freq_mode else "Samples"
         if not self.stats_region.isVisible():
             self.marker_panel.clear_stats_fields()
             if len(self.stats_bounds) == 1:
-                self.marker_panel.st_row_v1_lbl.setText("Samples")
+                self.marker_panel.st_row_v1_lbl.setText(idx_lbl)
                 self.marker_panel.st_row_v2_lbl.setText(self.marker_panel._x_row_label())
                 self.marker_panel.st_row_v3_lbl.setText(self.marker_panel._inv_row_label())
                 val = self.stats_bounds[0]
                 w = self.marker_panel.st_widgets[0]
                 w["v1"].blockSignals(True); w["v1"].setText(f"{val:.{prec1}f}"); w["v1"].blockSignals(False)
-                abs_s = int(round(val * self.rate)) + 1
+                abs_s = self._x_to_index(val)
                 w["v2"].blockSignals(True); w["v2"].setText(f"{abs_s}"); w["v2"].blockSignals(False)
                 inv_val = (1.0 / val) if abs(val) > 1e-12 else float("inf")
                 w["v3"].blockSignals(True); w["v3"].setText(f"{inv_val:.{prec1}f}" if inv_val != float("inf") else "∞"); w["v3"].blockSignals(False)
@@ -829,7 +931,7 @@ class PluginPlotView(Base1DPlotView):
             r_min,
             r_max,
             self.y_label_text,
-            is_freq_domain=False,
+            is_freq_domain=is_freq_mode,
         )
         if stats is None:
             return
@@ -837,14 +939,14 @@ class PluginPlotView(Base1DPlotView):
         b1, b2 = stats.b1, stats.b2
         t_max, t_min = stats.x_max, stats.x_min
 
-        self.marker_panel.st_row_v1_lbl.setText("Samples")
+        self.marker_panel.st_row_v1_lbl.setText(idx_lbl)
         self.marker_panel.st_row_v2_lbl.setText(self.marker_panel._x_row_label())
         self.marker_panel.st_row_v3_lbl.setText(self.marker_panel._inv_row_label())
 
         for i, val in enumerate([b1, b2]):
             w = self.marker_panel.st_widgets[i]
             w["v1"].blockSignals(True); w["v1"].setText(f"{val:.{prec1}f}"); w["v1"].blockSignals(False)
-            abs_s = int(round(val * self.rate)) + 1
+            abs_s = self._x_to_index(val)
             w["v2"].blockSignals(True); w["v2"].setText(f"{abs_s}"); w["v2"].blockSignals(False)
             inv_val = (1.0 / val) if abs(val) > 1e-12 else float("inf")
             w["v3"].blockSignals(True); w["v3"].setText(f"{inv_val:.{prec1}f}" if inv_val != float("inf") else "∞"); w["v3"].blockSignals(False)
@@ -854,9 +956,9 @@ class PluginPlotView(Base1DPlotView):
         self.marker_panel.st_delta_v1.blockSignals(True); self.marker_panel.st_delta_v1.setText(f"{dv:.{prec1}f}"); self.marker_panel.st_delta_v1.blockSignals(False)
         self.marker_panel.st_center_v1.blockSignals(True); self.marker_panel.st_center_v1.setText(f"{cv:.{prec1}f}"); self.marker_panel.st_center_v1.blockSignals(False)
 
-        s1, s2 = int(round(b1 * self.rate)) + 1, int(round(b2 * self.rate)) + 1
+        s1, s2 = self._x_to_index(b1), self._x_to_index(b2)
         self.marker_panel.st_delta_v2.blockSignals(True); self.marker_panel.st_delta_v2.setText(f"{abs(s2-s1)+1}"); self.marker_panel.st_delta_v2.blockSignals(False)
-        self.marker_panel.st_center_v2.blockSignals(True); self.marker_panel.st_center_v2.setText(f"{int(round(cv*self.rate))+1}"); self.marker_panel.st_center_v2.blockSignals(False)
+        self.marker_panel.st_center_v2.blockSignals(True); self.marker_panel.st_center_v2.setText(f"{self._x_to_index(cv)}"); self.marker_panel.st_center_v2.blockSignals(False)
 
         self.marker_panel.st_delta_v3.setText(f"{1.0/dv:.{prec1}f}" if dv > 1e-12 else "∞")
         self.marker_panel.st_center_v3.setText(f"{1.0/cv:.{prec1}f}" if abs(cv) > 1e-12 else "∞")
@@ -878,13 +980,15 @@ class PluginPlotView(Base1DPlotView):
         if hasattr(panel, "st_res_lbl_diff"):
             panel.st_res_lbl_diff.setText(f"90-10 Diff ({diff_unit_str})" if diff_unit_str else "90-10 Diff")
 
-        self.marker_panel.stats_max_val.setText(f"{stats.p_max:.6g}")
-        self.marker_panel.stats_min_val.setText(f"{stats.p_min:.6g}")
-        self.marker_panel.stats_mean_val.setText(f"{stats.p_mean:.6g}")
-        self.marker_panel.stats_median_val.setText(f"{stats.p_median:.6g}")
-        self.marker_panel.stats_90th_val.setText(f"{stats.p_90:.6g}")
-        self.marker_panel.stats_10th_val.setText(f"{stats.p_10:.6g}")
-        self.marker_panel.stats_diff_val.setText(f"{stats.p_diff:.6g}")
+        from .base_1d.region_stats_widget import format_stat_value
+        use_db = bool(getattr(stats, "is_db", False) or getattr(stats, "is_psd", False))
+        self.marker_panel.stats_max_val.setText(format_stat_value(stats.p_max, is_db=use_db))
+        self.marker_panel.stats_min_val.setText(format_stat_value(stats.p_min, is_db=use_db))
+        self.marker_panel.stats_mean_val.setText(format_stat_value(stats.p_mean, is_db=use_db))
+        self.marker_panel.stats_median_val.setText(format_stat_value(stats.p_median, is_db=use_db))
+        self.marker_panel.stats_90th_val.setText(format_stat_value(stats.p_90, is_db=use_db))
+        self.marker_panel.stats_10th_val.setText(format_stat_value(stats.p_10, is_db=use_db))
+        self.marker_panel.stats_diff_val.setText(format_stat_value(stats.p_diff, is_db=use_db))
 
         self.marker_panel.stats_max_time.setText(f"{t_max:.6f}")
         self.marker_panel.stats_min_time.setText(f"{t_min:.6f}")
@@ -939,9 +1043,6 @@ class PluginPlotView(Base1DPlotView):
         ]:
             w.blockSignals(True); w.clear(); w.blockSignals(False)
 
-        if not sorted_m:
-            return
-
         s = self.settings_mgr
         prec1 = (
             int(s.get("ui/label_precision", 9)) if is_time else int(s.get("ui/label_precision", 6))
@@ -955,7 +1056,7 @@ class PluginPlotView(Base1DPlotView):
 
                 self.marker_panel.m_widgets[i]["v1"].setText(f"{m_val:.{prec1}f}")
                 if is_time:
-                    abs_s = int(round(m_val * self.rate)) + 1
+                    abs_s = self._x_to_index(m_val)
                     self.marker_panel.m_widgets[i]["v2"].setText(f"{abs_s}")
                     inv_val = (1.0 / m_val) if abs(m_val) > 1e-12 else float("inf")
                     self.marker_panel.m_widgets[i]["v3"].setText(
@@ -975,7 +1076,7 @@ class PluginPlotView(Base1DPlotView):
             self.marker_panel.center_v1.blockSignals(False)
 
             if is_time:
-                s1, s2 = int(round(v1 * self.rate)) + 1, int(round(v2 * self.rate)) + 1
+                s1, s2 = self._x_to_index(v1), self._x_to_index(v2)
                 self.marker_panel.delta_v2.blockSignals(True)
                 self.marker_panel.delta_v3.blockSignals(True)
                 self.marker_panel.center_v2.blockSignals(True)
@@ -986,7 +1087,7 @@ class PluginPlotView(Base1DPlotView):
                 self.marker_panel.delta_v3.setText(f"{1.0/dt:.{prec1}f}" if dt > 1e-12 else "∞")
 
                 cv = (v1 + v2) / 2
-                self.marker_panel.center_v2.setText(f"{int(round(cv*self.rate))+1}")
+                self.marker_panel.center_v2.setText(f"{self._x_to_index(cv)}")
                 self.marker_panel.center_v3.setText(f"{1.0/cv:.{prec1}f}" if abs(cv) > 1e-12 else "∞")
 
                 self.marker_panel.delta_v2.blockSignals(False)
@@ -1039,3 +1140,4 @@ class PluginPlotView(Base1DPlotView):
         self.plot_item.getAxis("bottom").setPen(p.text_dim)
         if hasattr(self, "view_box") and hasattr(self.view_box, "refresh_theme"):
             self.view_box.refresh_theme()
+        self._style_stats_region()

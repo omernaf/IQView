@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import numpy as np
 from scipy import fft as sp_fft
-from scipy import signal as sp_signal
+from scipy import ndimage as sp_ndimage
 
 from iqview import PluginResult
 
@@ -121,10 +121,9 @@ def _find_tight_burst_time(
     pwr = (seg.real.astype(np.float64) ** 2) + (seg.imag.astype(np.float64) ** 2)
     win_len = max(1, min(n // 4, int(round((smooth_window_us * 1e-6) * fs))))
     if win_len > 1:
-        kernel = np.ones(win_len, dtype=np.float64) / float(win_len)
-        env = sp_signal.lfilter(kernel, [1.0], pwr)
-        for k in range(min(win_len - 1, n)):
-            env[k] = np.mean(pwr[: k + 1])
+        # Zero-phase centered O(N) moving average (satisfies AGENTS.md Zero-Phase Mandate)
+        env = sp_ndimage.uniform_filter1d(pwr, size=win_len, mode="nearest")
+        env = np.maximum(env, 0.0)
     else:
         env = pwr
 
@@ -305,29 +304,37 @@ def _subband_ddc(
     n = len(burst_iq)
     target_bw = max(1.0, target_f1 - target_f0)
     target_fc = 0.5 * (target_f0 + target_f1)
-    if n < 8 or in_fs <= 0 or target_bw >= in_fs * 0.96:
+    if n < 8 or in_fs <= 0:
         return burst_iq, in_fs
 
+    # Always mix exact `target_fc - in_fc` to DC in time domain first so there is
+    # zero integer-FFT-bin CFO quantization and wide bands still shift accurately.
+    f_offset = target_fc - in_fc
+    if abs(f_offset) > 1e-6:
+        t_vec = np.arange(n, dtype=np.float64) / in_fs
+        shifted = burst_iq.astype(np.complex128) * np.exp(-2j * np.pi * f_offset * t_vec)
+    else:
+        shifted = burst_iq.astype(np.complex128, copy=False)
+
+    if target_bw >= in_fs * 0.96:
+        return shifted.astype(np.complex64, copy=False), in_fs
+
     duration = n / in_fs
-    out_len = max(8, int(round(duration * target_bw)))
+    out_len = min(n, max(8, int(round(duration * target_bw))))
     out_fs = out_len / duration if duration > 0 else target_bw
 
-    X = sp_fft.fft(burst_iq)
-    f_offset = target_fc - in_fc
-    center_bin = int(round(f_offset * duration))
-
+    X = sp_fft.fft(shifted)
     pos_count = (out_len + 1) // 2
     neg_count = out_len - pos_count
-    rel_bins = np.concatenate([
+    idx_bins = np.concatenate([
         np.arange(0, pos_count, dtype=np.int64),
         np.arange(-neg_count, 0, dtype=np.int64),
-    ])
-    idx_bins = (center_bin + rel_bins) % n
+    ]) % n
 
     bin_freqs = sp_fft.fftfreq(out_len, d=1.0 / out_fs)
     cutoff = target_bw * 0.5
-    H_lpf = (1.0 / (1.0 + (np.abs(bin_freqs) / max(cutoff, 1e-9)) ** 12)).astype(np.float32)
-    scale = np.float32(out_len / float(n))
+    H_lpf = (1.0 / (1.0 + (np.abs(bin_freqs) / max(cutoff, 1e-9)) ** 12)).astype(np.float64)
+    scale = out_len / float(n)
 
     X_sub = X[idx_bins] * (H_lpf * scale)
     out_iq = sp_fft.ifft(X_sub, overwrite_x=True).astype(np.complex64, copy=False)
@@ -486,7 +493,8 @@ def run(samples: np.ndarray, info) -> PluginResult:
         peak_snr_db = float(10.0 * np.log10(max(peak_pwr / max(noise_floor, 1e-20), 1e-12)))
         papr_db = float(10.0 * np.log10(max(peak_pwr / max(mean_pwr, 1e-20), 1.0)))
         rms_dbfs = float(10.0 * np.log10(max(mean_pwr, 1e-20)))
-        cfo_from_orig_hz = float((orig_fc + rel_cfo_hz) - orig_fc)
+        # CFO relative to the snapped overlay center `new_fc` (matching re-centered `o.iq`)
+        cfo_hz = float((orig_fc + rel_cfo_hz) - new_fc)
 
         # Reshape Rect tightly around the detected burst
         new_points = [(new_t0, new_f0), (new_t1, new_f1)]
@@ -501,7 +509,7 @@ def run(samples: np.ndarray, info) -> PluginResult:
             "bw_hz": round(float(new_bw), 2),
             "obw_hz": round(float(obw_hz), 2),
             "obw_percent": round(float(obw_percent), 1),
-            "cfo_hz": round(float(cfo_from_orig_hz), 2),
+            "cfo_hz": round(float(cfo_hz), 2),
             "t_start_s": round(float(new_t0), 6),
             "t_end_s": round(float(new_t1), 6),
             "duration_ms": round(float(new_dur_ms), 4),

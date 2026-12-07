@@ -1,8 +1,16 @@
 import os
+import re
 import sys
 import subprocess
 import shutil
 from typing import List
+
+_PYTHON_EXE_RE = re.compile(r"^pythonw?(?:\d+(?:\.\d+)*)?(?:\.exe)?$", re.IGNORECASE)
+
+
+def _is_python_interpreter(exe_path: str) -> bool:
+    """Return True if *exe_path* points to a Python interpreter binary (including versioned names like python3.12)."""
+    return bool(_PYTHON_EXE_RE.match(os.path.basename(exe_path or "")))
 
 
 def _get_supported_extensions():
@@ -123,6 +131,15 @@ def get_executable_path() -> str:
     Checks all candidate script locations (including per-user Scripts when Python is installed for all users).
     Falls back to pythonw/python if no standalone wrapper exists.
     """
+    if os.name != "nt":
+        # Prefer an explicit system launcher wrapper (e.g. Debian /usr/bin/iqview
+        # which strips host Qt theme env vars to prevent PyQt6 symbol collisions).
+        env_launcher = os.environ.get("IQVIEW_LAUNCHER_PATH", "").strip()
+        if env_launcher and os.path.exists(env_launcher):
+            return os.path.abspath(env_launcher)
+        if os.path.normpath(sys.prefix).startswith("/opt/iqview") and os.path.exists("/usr/bin/iqview"):
+            return "/usr/bin/iqview"
+
     if os.name == "nt":
         script_names = ["iqview-gui.exe", "iqview.exe", "iqview-gui.cmd", "iqview.cmd", "iqview-gui.bat", "iqview.bat"]
     else:
@@ -159,8 +176,7 @@ def get_executable_path() -> str:
 
 def get_open_command(exe_path: str) -> str:
     """Returns the shell command string to open a file with IQView."""
-    basename = os.path.basename(exe_path).lower()
-    if basename in ("pythonw.exe", "python.exe", "python3", "python"):
+    if _is_python_interpreter(exe_path):
         return f'"{exe_path}" -m iqview "%1"'
     return f'"{exe_path}" "%1"'
 
@@ -243,15 +259,15 @@ def _sync_script_and_path(exe_path: str):
                 if os.path.dirname(os.path.abspath(exe_path)).lower() != os.path.abspath(sys_scripts_dir).lower():
                     pw = os.path.join(python_dir, "pythonw.exe")
                     pythonw_target = pw if os.path.exists(pw) else sys.executable
-                    cmd_content = f'@echo off\r\n"{sys.executable}" -m iqview %*\r\n'
-                    gui_cmd_content = f'@echo off\r\nstart "" "{pythonw_target}" -m iqview %*\r\n'
+                    cmd_content = f'@echo off\n"{sys.executable}" -m iqview %*\n'
+                    gui_cmd_content = f'@echo off\nstart "" "{pythonw_target}" -m iqview %*\n'
                     
                     target_cmd = os.path.join(sys_scripts_dir, "iqview.cmd")
                     target_gui_cmd = os.path.join(sys_scripts_dir, "iqview-gui.cmd")
                     
-                    with open(target_cmd, "w", encoding="utf-8") as f:
+                    with open(target_cmd, "w", encoding="utf-8", newline="\r\n") as f:
                         f.write(cmd_content)
-                    with open(target_gui_cmd, "w", encoding="utf-8") as f:
+                    with open(target_gui_cmd, "w", encoding="utf-8", newline="\r\n") as f:
                         f.write(gui_cmd_content)
                     print(f"  [OK] Installed launcher scripts to {sys_scripts_dir} (available for all users)")
             except Exception as e:
@@ -265,12 +281,28 @@ def _sync_script_and_path(exe_path: str):
     elif sys.platform.startswith("linux"):
         if is_admin():
             target_link = "/usr/local/bin/iqview"
-            try:
-                if not os.path.exists(target_link):
-                    os.symlink(exe_path, target_link)
-                    print(f"  [OK] Created symlink at {target_link}")
-            except Exception as e:
-                print(f"  [!] Note: Could not create symlink at {target_link}: {e}")
+            norm_exe = os.path.normpath(os.path.abspath(exe_path))
+            # Never create a /usr/local/bin/iqview symlink when a managed launcher
+            # already exists at /usr/bin/iqview (or exe_path is already in /usr/bin
+            # or /usr/local/bin), otherwise /usr/local/bin shadows /usr/bin/iqview.
+            if norm_exe in ("/usr/bin/iqview", target_link) or os.path.exists("/usr/bin/iqview"):
+                pass
+            else:
+                try:
+                    if not os.path.exists(target_link):
+                        if _is_python_interpreter(exe_path):
+                            # Never symlink a raw python interpreter as /usr/local/bin/iqview
+                            # (running `iqview` would launch a Python REPL). Write a wrapper script.
+                            wrapper = f'#!/bin/sh\nexec "{exe_path}" -m iqview "$@"\n'
+                            with open(target_link, "w", encoding="utf-8") as wf:
+                                wf.write(wrapper)
+                            os.chmod(target_link, 0o755)
+                            print(f"  [OK] Created launcher wrapper at {target_link}")
+                        else:
+                            os.symlink(exe_path, target_link)
+                            print(f"  [OK] Created symlink at {target_link}")
+                except Exception as e:
+                    print(f"  [!] Note: Could not create launcher at {target_link}: {e}")
         else:
             exe_dir = os.path.dirname(os.path.abspath(exe_path))
             path_dirs = [os.path.normpath(p) for p in os.environ.get("PATH", "").split(":") if p]
@@ -289,19 +321,22 @@ def _create_shortcut(exe_path, icon_path):
     os.makedirs(start_menu_dir, exist_ok=True)
     shortcut_path = os.path.join(start_menu_dir, f"{APP_NAME}.lnk")
 
-    basename = os.path.basename(exe_path).lower()
-    if basename in ("pythonw.exe", "python.exe"):
+    if _is_python_interpreter(exe_path):
         args = "-m iqview"
     else:
         args = ""
     
+    # Escape single quotes for PowerShell single-quoted literals ('' represents a literal ')
+    def _ps_q(val: str) -> str:
+        return "'" + str(val).replace("'", "''") + "'"
+
     # We use PowerShell's WScript.Shell COM object to create a shortcut without requiring pywin32 module
     ps_cmd = (
         f"$wshell = New-Object -ComObject WScript.Shell; "
-        f"$shortcut = $wshell.CreateShortcut('{shortcut_path}'); "
-        f"$shortcut.TargetPath = '{exe_path}'; "
-        + (f"$shortcut.Arguments = '{args}'; " if args else "")
-        + f"$shortcut.IconLocation = '{icon_path}'; "
+        f"$shortcut = $wshell.CreateShortcut({_ps_q(shortcut_path)}); "
+        f"$shortcut.TargetPath = {_ps_q(exe_path)}; "
+        + (f"$shortcut.Arguments = {_ps_q(args)}; " if args else "")
+        + f"$shortcut.IconLocation = {_ps_q(icon_path)}; "
         f"$shortcut.Description = 'High-performance Static RF Spectrogram Viewer'; "
         f"$shortcut.Save();"
     )
@@ -420,14 +455,33 @@ def _unregister_file_associations(extensions=None):
         try:
             # 1. Unregister specified file extensions (if they pointed to our ProgID)
             for ext in extensions:
+                unassociated = False
                 try:
                     with winreg.OpenKey(root_key, fr"Software\Classes\{ext}", 0, winreg.KEY_ALL_ACCESS) as key:
                         val, _ = winreg.QueryValueEx(key, "")
                         if val == APP_PROG_ID:
                             winreg.DeleteValue(key, "")
-                            print(f"  [OK] Unassociated {ext} ({root_name})")
+                            unassociated = True
                 except OSError:
                     pass
+
+                # Also remove Software\Classes\{ext}\DefaultIcon if we owned the extension
+                # or if the DefaultIcon still points to an IQView icon path.
+                icon_subkey = fr"Software\Classes\{ext}\DefaultIcon"
+                remove_icon = unassociated
+                if not remove_icon:
+                    try:
+                        with winreg.OpenKey(root_key, icon_subkey, 0, winreg.KEY_READ) as ikey:
+                            ival, _ = winreg.QueryValueEx(ikey, "")
+                            if isinstance(ival, str) and "iqview" in ival.lower():
+                                remove_icon = True
+                    except OSError:
+                        pass
+                if remove_icon:
+                    _delete_reg_key(root_key, icon_subkey)
+
+                if unassociated or remove_icon:
+                    print(f"  [OK] Unassociated {ext} ({root_name})")
                     
             # 2. Delete the ProgID if it's a full unregister (no extensions specified)
             if extensions == _get_supported_extensions():
@@ -460,8 +514,7 @@ def _install_linux_desktop(exe_path, icon_path):
     os.makedirs(desktop_dir, exist_ok=True)
     desktop_file = os.path.join(desktop_dir, f"{APP_NAME.lower()}.desktop")
 
-    basename = os.path.basename(exe_path).lower()
-    if basename in ("python3", "python"):
+    if _is_python_interpreter(exe_path):
         exec_cmd = f'"{exe_path}" -m iqview %f'
     else:
         exec_cmd = f'"{exe_path}" %f'
@@ -482,14 +535,24 @@ StartupWMClass=iqview
             f.write(content)
         os.chmod(desktop_file, 0o755)
         
-        # Update desktop database
-        subprocess.run(["update-desktop-database", desktop_dir], capture_output=True)
+        # Update desktop database (optional on minimal/headless Linux installs)
+        update_db_bin = shutil.which("update-desktop-database")
+        if update_db_bin:
+            try:
+                subprocess.run([update_db_bin, desktop_dir], capture_output=True)
+            except OSError:
+                pass
         
-        # Set as default for all supported extensions
-        desktop_filename = os.path.basename(desktop_file)
-        for ext in _get_supported_extensions():
-            mime_type = f"application/x-extension-{ext[1:]}"
-            subprocess.run(["xdg-mime", "default", desktop_filename, mime_type], capture_output=True)
+        # Set as default for all supported extensions (optional if xdg-utils is absent)
+        xdg_mime_bin = shutil.which("xdg-mime")
+        if xdg_mime_bin:
+            desktop_filename = os.path.basename(desktop_file)
+            for ext in _get_supported_extensions():
+                mime_type = f"application/x-extension-{ext[1:]}"
+                try:
+                    subprocess.run([xdg_mime_bin, "default", desktop_filename, mime_type], capture_output=True)
+                except OSError:
+                    break
             
         scope = "All Users" if is_admin() else "Current User"
         print(f"  [OK] Desktop file created at {desktop_file} ({scope})")
@@ -509,7 +572,12 @@ def _uninstall_linux_desktop():
             try:
                 os.remove(desktop_file)
                 desktop_dir = os.path.dirname(desktop_file)
-                subprocess.run(["update-desktop-database", desktop_dir], capture_output=True)
+                update_db_bin = shutil.which("update-desktop-database")
+                if update_db_bin:
+                    try:
+                        subprocess.run([update_db_bin, desktop_dir], capture_output=True)
+                    except OSError:
+                        pass
                 print(f"  [OK] .desktop file removed from {desktop_file}")
                 removed = True
             except Exception as e:
@@ -549,11 +617,30 @@ def install_desktop_integration():
     print("Desktop integration installation complete.")
 
 
+def _remove_windows_launchers():
+    """Remove generated iqview.cmd / iqview-gui.cmd launcher wrappers from Python's Scripts directory."""
+    python_dir = os.path.dirname(sys.executable)
+    sys_scripts_dir = os.path.join(python_dir, "Scripts")
+    for fname in ("iqview.cmd", "iqview-gui.cmd"):
+        fpath = os.path.join(sys_scripts_dir, fname)
+        if not os.path.isfile(fpath):
+            continue
+        try:
+            with open(fpath, "r", encoding="utf-8", errors="ignore") as f:
+                content = f.read()
+            if "-m iqview" in content:
+                os.remove(fpath)
+                print(f"  [OK] Removed launcher script at {fpath}")
+        except Exception as e:
+            print(f"  [!] Note: Could not remove launcher script at {fpath}: {e}")
+
+
 def uninstall_desktop_integration():
     """Entry point to uninstall the desktop integration."""
     print(f"Uninstalling {APP_NAME} desktop integration...")
     if os.name == "nt":
         _remove_shortcut()
+        _remove_windows_launchers()
         _unregister_file_associations()
     elif sys.platform.startswith("linux"):
         _uninstall_linux_desktop()

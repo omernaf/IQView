@@ -27,7 +27,6 @@ from PyQt6.QtWidgets import (
     QFrame,
     QGroupBox,
     QHBoxLayout,
-    QHeaderView,
     QLabel,
     QLineEdit,
     QPlainTextEdit,
@@ -36,15 +35,12 @@ from PyQt6.QtWidgets import (
     QSizePolicy,
     QSlider,
     QSpinBox,
-    QSplitter,
     QStackedWidget,
-    QTableWidget,
-    QTableWidgetItem,
     QVBoxLayout,
     QWidget,
 )
 
-from .dialog_utils import auto_fit_dialog, configure_splitter, enable_resizable_dialog
+from .dialog_utils import auto_fit_dialog, enable_resizable_dialog
 from .overlay import Overlay, OverlayShape, SHAPE_LABELS, TAG_POSITIONS
 from .themes import get_main_stylesheet
 
@@ -72,7 +68,20 @@ class OverlayDialog(QDialog):
         super().__init__(parent)
         self.parent_window = parent_window
         self._editing = overlay is not None
-        self._overlay = overlay if overlay is not None else Overlay()
+        if overlay is not None:
+            import copy
+            clone = copy.copy(overlay)
+            clone.points = list(overlay.points) if overlay.points else []
+            clone.metadata = dict(overlay.metadata) if overlay.metadata else {}
+            self._overlay = clone
+            self._initial_geom = (
+                overlay.shape,
+                list(overlay.points) if overlay.points else [],
+                overlay.center,
+            )
+        else:
+            self._overlay = Overlay()
+            self._initial_geom = None
 
         enable_resizable_dialog(self)
 
@@ -112,16 +121,15 @@ class OverlayDialog(QDialog):
         shape_row.addWidget(self.cb_shape, 1)
         root.addLayout(shape_row)
 
-        # Resizable vertical splitter: Top = Geometry + Style, Bottom = Annotation + Advanced
-        self.main_splitter = QSplitter(Qt.Orientation.Vertical, self)
-
-        top_scroll = QScrollArea()
-        top_scroll.setWidgetResizable(True)
-        top_scroll.setFrameShape(QFrame.Shape.NoFrame)
-        top_container = QWidget()
-        top_lay = QVBoxLayout(top_container)
-        top_lay.setContentsMargins(0, 0, 4, 4)
-        top_lay.setSpacing(8)
+        # Single unified scrollable form hosting Geometry, Style, Annotation, and Advanced
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        form_container = QWidget()
+        body_lay = QVBoxLayout(form_container)
+        body_lay.setContentsMargins(0, 0, 6, 4)
+        body_lay.setSpacing(8)
 
         # ── 2. Geometry ────────────────────────────────────────────────
         geo_grp = QGroupBox("Geometry")
@@ -131,8 +139,6 @@ class OverlayDialog(QDialog):
         # One pane per shape (order must match SHAPE_LABELS insertion order)
         self._panes: dict[str, QWidget] = {}
         self._panes["rect"]    = self._make_rect_pane()
-        self._panes["polygon"] = self._make_polygon_pane()
-        self._panes["ellipse"] = self._make_ellipse_pane()
         self._panes["line"]    = self._make_line_pane()
         self._panes["hline"]   = self._make_hline_pane()
         self._panes["xregion"] = self._make_xregion_pane()
@@ -142,7 +148,7 @@ class OverlayDialog(QDialog):
             self._geo_stack.addWidget(pane)
 
         geo_lay.addWidget(self._geo_stack)
-        top_lay.addWidget(geo_grp, 1)
+        body_lay.addWidget(geo_grp)
 
         # Connect shape selector → switch pane
         self.cb_shape.currentIndexChanged.connect(self._on_shape_changed)
@@ -152,13 +158,13 @@ class OverlayDialog(QDialog):
         style_form = QFormLayout(style_grp)
         style_form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
 
-        # Fill colour
+        # Fill color
         self._fill_color = "#00aaff"
         self.btn_color = QPushButton()
-        self.btn_color.setMinimumHeight(28)
+        self.btn_color.setMinimumHeight(26)
         self._update_color_btn(self.btn_color, self._fill_color)
         self.btn_color.clicked.connect(lambda: self._pick_color('fill'))
-        style_form.addRow("Fill Colour:", self.btn_color)
+        style_form.addRow("Fill Color:", self.btn_color)
 
         # Alpha
         alpha_row = QHBoxLayout()
@@ -179,11 +185,11 @@ class OverlayDialog(QDialog):
         self.sp_border_w.setValue(2)
         style_form.addRow("Border Width (px):", self.sp_border_w)
 
-        # Border colour  (with "use fill colour" checkbox)
+        # Border color (with "use fill color" checkbox)
         border_color_row = QHBoxLayout()
         self._border_color = ""
         self.btn_border_color = QPushButton()
-        self.btn_border_color.setMinimumHeight(28)
+        self.btn_border_color.setMinimumHeight(26)
         self._update_color_btn(self.btn_border_color, self._fill_color)
         self.btn_border_color.clicked.connect(lambda: self._pick_color('border'))
         self.chk_border_auto = QCheckBox("Same as fill")
@@ -192,7 +198,7 @@ class OverlayDialog(QDialog):
         self.btn_border_color.setEnabled(False)
         border_color_row.addWidget(self.btn_border_color, 1)
         border_color_row.addWidget(self.chk_border_auto)
-        style_form.addRow("Border Colour:", border_color_row)
+        style_form.addRow("Border Color:", border_color_row)
 
         # Border style
         self.cb_border_style = QComboBox()
@@ -200,18 +206,7 @@ class OverlayDialog(QDialog):
             self.cb_border_style.addItem(s.capitalize(), s)
         style_form.addRow("Border Style:", self.cb_border_style)
 
-        top_lay.addWidget(style_grp)
-        top_scroll.setWidget(top_container)
-        top_scroll.setMinimumHeight(150)
-        self.main_splitter.addWidget(top_scroll)
-
-        bottom_scroll = QScrollArea()
-        bottom_scroll.setWidgetResizable(True)
-        bottom_scroll.setFrameShape(QFrame.Shape.NoFrame)
-        bottom_container = QWidget()
-        bottom_lay = QVBoxLayout(bottom_container)
-        bottom_lay.setContentsMargins(0, 4, 4, 0)
-        bottom_lay.setSpacing(8)
+        body_lay.addWidget(style_grp)
 
         # ── 4. Annotation ──────────────────────────────────────────────
         ann_grp = QGroupBox("Annotation")
@@ -233,7 +228,7 @@ class OverlayDialog(QDialog):
             self.cb_tag_pos.addItem(pos.replace("-", " ").title(), pos)
         ann_form.addRow("Tag position:", self.cb_tag_pos)
 
-        bottom_lay.addWidget(ann_grp, 1)
+        body_lay.addWidget(ann_grp)
 
         # ── 5. Advanced ────────────────────────────────────────────────
         adv_grp = QGroupBox("Advanced")
@@ -250,13 +245,10 @@ class OverlayDialog(QDialog):
         self.le_source.setText("user")
         adv_form.addRow("Source:", self.le_source)
 
-        bottom_lay.addWidget(adv_grp)
-        bottom_scroll.setWidget(bottom_container)
-        bottom_scroll.setMinimumHeight(115)
-        self.main_splitter.addWidget(bottom_scroll)
-
-        configure_splitter(self.main_splitter, sizes=[270, 175], stretch_factors=[3, 2])
-        root.addWidget(self.main_splitter, 1)
+        body_lay.addWidget(adv_grp)
+        body_lay.addStretch(1)
+        scroll.setWidget(form_container)
+        root.addWidget(scroll, 1)
 
         # ── Dialog buttons ─────────────────────────────────────────────
         buttons = QDialogButtonBox(
@@ -282,45 +274,6 @@ class OverlayDialog(QDialog):
         f.addRow("Time End:",   self.rect_t_max)
         f.addRow("Freq Start:", self.rect_f_min)
         f.addRow("Freq End:",   self.rect_f_max)
-        return w
-
-    def _make_polygon_pane(self) -> QWidget:
-        w = QWidget()
-        lay = QVBoxLayout(w)
-
-        self.poly_table = QTableWidget(0, 2)
-        self.poly_table.setHorizontalHeaderLabels(["Time (s)", "Freq (Hz)"])
-        self.poly_table.horizontalHeader().setSectionResizeMode(
-            QHeaderView.ResizeMode.Stretch)
-        self.poly_table.setMinimumHeight(88)
-        lay.addWidget(self.poly_table, 1)
-
-        btn_row = QHBoxLayout()
-        btn_add = QPushButton("+ Add point")
-        btn_add.clicked.connect(self._poly_add_row)
-        btn_del = QPushButton("– Remove")
-        btn_del.clicked.connect(self._poly_del_row)
-        btn_row.addWidget(btn_add)
-        btn_row.addWidget(btn_del)
-        lay.addLayout(btn_row)
-        return w
-
-    def _make_ellipse_pane(self) -> QWidget:
-        w = QWidget()
-        f = QFormLayout(w)
-        t_c, f_c = self._default_center()
-        t_min, t_max, f_lo, f_hi = self._default_view_range()
-        rt = abs(t_max - t_min) / 8
-        rf = abs(f_hi - f_lo) / 8
-
-        self.ell_ct = self._dspin(t_c, -_BIG, _BIG, "s")
-        self.ell_cf = self._dspin(f_c, -_BIG, _BIG, "Hz")
-        self.ell_rt = self._dspin(rt,  0, _BIG, "s")
-        self.ell_rf = self._dspin(rf,  0, _BIG, "Hz")
-        f.addRow("Center Time:",   self.ell_ct)
-        f.addRow("Center Freq:",   self.ell_cf)
-        f.addRow("Time Radius:",   self.ell_rt)
-        f.addRow("Freq Radius:",   self.ell_rf)
         return w
 
     def _make_line_pane(self) -> QWidget:
@@ -387,8 +340,11 @@ class OverlayDialog(QDialog):
 
     def _default_view_range(self):
         try:
-            xr, yr = self.parent_window.spectrogram_view.plot_item.viewRange()
-            return xr[0], xr[1], yr[0], yr[1]
+            sv = self.parent_window.spectrogram_view
+            xr, yr = sv.plot_item.viewRange()
+            if getattr(sv, "is_waterfall", False):
+                return min(yr[0], yr[1]), max(yr[0], yr[1]), min(xr[0], xr[1]), max(xr[0], xr[1])
+            return min(xr[0], xr[1]), max(xr[0], xr[1]), min(yr[0], yr[1]), max(yr[0], yr[1])
         except Exception:
             return 0.0, 1.0, -5e6, 5e6
 
@@ -428,18 +384,6 @@ class OverlayDialog(QDialog):
     def _on_shape_changed(self, index: int) -> None:
         self._geo_stack.setCurrentIndex(index)
 
-    def _poly_add_row(self) -> None:
-        r = self.poly_table.rowCount()
-        self.poly_table.setRowCount(r + 1)
-        t_c, f_c = self._default_center()
-        self.poly_table.setItem(r, 0, QTableWidgetItem(str(t_c)))
-        self.poly_table.setItem(r, 1, QTableWidgetItem(str(f_c)))
-
-    def _poly_del_row(self) -> None:
-        rows = sorted({i.row() for i in self.poly_table.selectedItems()}, reverse=True)
-        for r in rows:
-            self.poly_table.removeRow(r)
-
     # ------------------------------------------------------------------
     # Populate from existing overlay (edit mode)
     # ------------------------------------------------------------------
@@ -459,18 +403,6 @@ class OverlayDialog(QDialog):
             self.rect_f_min.setValue(overlay.points[0][1])
             self.rect_t_max.setValue(overlay.points[1][0])
             self.rect_f_max.setValue(overlay.points[1][1])
-
-        elif shape == OverlayShape.POLYGON:
-            self.poly_table.setRowCount(len(overlay.points))
-            for r, (tx, fy) in enumerate(overlay.points):
-                self.poly_table.setItem(r, 0, QTableWidgetItem(str(tx)))
-                self.poly_table.setItem(r, 1, QTableWidgetItem(str(fy)))
-
-        elif shape == OverlayShape.ELLIPSE and overlay.center and overlay.radii:
-            self.ell_ct.setValue(overlay.center[0])
-            self.ell_cf.setValue(overlay.center[1])
-            self.ell_rt.setValue(overlay.radii[0])
-            self.ell_rf.setValue(overlay.radii[1])
 
         elif shape == OverlayShape.LINE and overlay.points:
             self.line_t.setValue(overlay.points[0][0])
@@ -534,42 +466,25 @@ class OverlayDialog(QDialog):
                 (self.rect_t_min.value(), self.rect_f_min.value()),
                 (self.rect_t_max.value(), self.rect_f_max.value()),
             ]
-            o.center = o.radii = None
-
-        elif o.shape == OverlayShape.POLYGON:
-            pts = []
-            for r in range(self.poly_table.rowCount()):
-                try:
-                    tx = float(self.poly_table.item(r, 0).text())
-                    fy = float(self.poly_table.item(r, 1).text())
-                    pts.append((tx, fy))
-                except (AttributeError, ValueError):
-                    pass
-            o.points = pts
-            o.center = o.radii = None
-
-        elif o.shape == OverlayShape.ELLIPSE:
-            o.center = (self.ell_ct.value(), self.ell_cf.value())
-            o.radii  = (self.ell_rt.value(), self.ell_rf.value())
-            o.points = []
+            o.center = None
 
         elif o.shape == OverlayShape.LINE:
             o.points = [(self.line_t.value(), 0.0)]
-            o.center = o.radii = None
+            o.center = None
 
         elif o.shape == OverlayShape.HLINE:
             o.points = [(0.0, self.hline_f.value())]
-            o.center = o.radii = None
+            o.center = None
 
         elif o.shape == OverlayShape.X_REGION:
             t0, t1 = self.xreg_t0.value(), self.xreg_t1.value()
             o.points = [(min(t0, t1), 0.0), (max(t0, t1), 0.0)]
-            o.center = o.radii = None
+            o.center = None
 
         elif o.shape == OverlayShape.Y_REGION:
             f0, f1 = self.yreg_f0.value(), self.yreg_f1.value()
             o.points = [(0.0, min(f0, f1)), (0.0, max(f0, f1))]
-            o.center = o.radii = None
+            o.center = None
 
         # Style
         o.color        = self._fill_color
@@ -586,5 +501,12 @@ class OverlayDialog(QDialog):
         # Advanced
         o.z_order = self.sp_z_order.value()
         o.source  = self.le_source.text().strip() or "user"
+
+        # Invalidate cached IQ on the returned copy if geometry changed
+        if self._initial_geom is not None:
+            new_geom = (o.shape, list(o.points) if o.points else [], o.center)
+            if new_geom != self._initial_geom:
+                o.iq = None
+                o.fs = None
 
         return o

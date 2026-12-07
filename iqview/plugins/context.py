@@ -213,6 +213,40 @@ class PluginContext:
         """Frequency span of the active execution scope in Hz (`f_end - f_start`)."""
         return max(0.0, self.f_end - self.f_start)
 
+    def overlays_in_scope(
+        self,
+        *,
+        visible_only: bool = True,
+        shapes: Optional[Sequence[str]] = None,
+    ) -> List[Any]:
+        """Return overlays overlapping the active time/frequency execution scope."""
+        t_lo = float(min(self.t_start, self.t_end))
+        t_hi = float(max(self.t_start, self.t_end))
+        f_lo = float(min(self.f_start, self.f_end))
+        f_hi = float(max(self.f_start, self.f_end))
+        has_f_scope = f_hi > f_lo
+        allowed = {str(s).upper() for s in shapes} if shapes is not None else None
+
+        matched: List[Any] = []
+        for o in (self.overlays or ()):
+            if visible_only and not getattr(o, "visible", True):
+                continue
+            sh = (
+                o._shape_name().upper()
+                if hasattr(o, "_shape_name")
+                else str(getattr(getattr(o, "shape", ""), "value", getattr(o, "shape", ""))).upper()
+            )
+            if allowed is not None and sh not in allowed:
+                continue
+            if sh not in ("Y_REGION", "HLINE"):
+                if float(o.t_end) < t_lo or float(o.t_start) > t_hi:
+                    continue
+            if has_f_scope and sh not in ("X_REGION", "LINE"):
+                if float(o.f_end) < f_lo or float(o.f_start) > f_hi:
+                    continue
+            matched.append(o)
+        return matched
+
     # ------------------------------------------------------------------
     # Progress, Cancellation & Batch Streaming
     # ------------------------------------------------------------------
@@ -342,10 +376,15 @@ class PluginContext:
         if total_span <= 0.0 or duration_s <= 0.0:
             return
 
-        step_s = max(1.0 / max(self.sample_rate, 1.0), duration_s - max(0.0, overlap_s))
+        duration_s = float(duration_s)
+        overlap_clamped = min(max(0.0, float(overlap_s)), duration_s * 0.9)
+        step_s = max(1.0 / max(self.sample_rate, 1.0), duration_s - overlap_clamped)
         t_curr = self.t_start
         batch_idx = 0
-        total_batches = max(1, int(np.ceil(total_span / step_s)))
+        if total_span <= duration_s + 1e-12:
+            total_batches = 1
+        else:
+            total_batches = 1 + int(np.ceil(max(0.0, total_span - duration_s - 1e-12) / step_s))
 
         while t_curr < self.t_end - 1e-12:
             if self.is_cancelled():

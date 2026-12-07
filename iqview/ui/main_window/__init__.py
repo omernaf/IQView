@@ -100,6 +100,7 @@ class SpectrogramWindow(QMainWindow, UIComponentsMixin, MarkerManagerMixin, Over
         self.zoom_mode = False
         self.is_first_load = True
         self.zoom_history = []
+        self._last_lazy_enabled = self._lazy_enabled
         
         self.grid_time_enabled = False
         self.grid_freq_enabled = False
@@ -159,8 +160,15 @@ class SpectrogramWindow(QMainWindow, UIComponentsMixin, MarkerManagerMixin, Over
             for dv in self.detached_views:
                 if hasattr(dv, 'refresh_theme'):
                     dv.refresh_theme()
-        if hasattr(self, '_log_viewer') and self._log_viewer is not None and self._log_viewer.isVisible():
+        # Refresh LogViewerDialog (both cached instance and any open child instance)
+        refreshed_logs = set()
+        if hasattr(self, '_log_viewer') and self._log_viewer is not None:
             self._log_viewer.apply_theme()
+            refreshed_logs.add(id(self._log_viewer))
+        from ..log_viewer_dialog import LogViewerDialog
+        for dlg in self.findChildren(LogViewerDialog):
+            if id(dlg) not in refreshed_logs:
+                dlg.apply_theme()
 
     def on_settings_applied(self):
         """Handle settings changes: refresh theme and re-process if filter is active."""
@@ -178,31 +186,42 @@ class SpectrogramWindow(QMainWindow, UIComponentsMixin, MarkerManagerMixin, Over
         if hasattr(self, 'marker_panel'):
             self.marker_panel.update_headers(getattr(self, 'interaction_mode', 'TIME'))
         
-        # Refresh plot modes for Time Domain tabs
+        # Refresh plot modes, marker headers, and active grids for all docked tabs and detached views
+        all_views = []
         if hasattr(self, 'tabs'):
-            for i in range(1, self.tabs.count()):
-                widget = self.tabs.widget(i)
-                if hasattr(widget, 'rebuild_plot_buttons'):
-                    widget.rebuild_plot_buttons()
-                if hasattr(widget, 'marker_panel'):
-                    widget.marker_panel.update_headers(getattr(widget, 'interaction_mode', 'TIME'), getattr(widget, 'y_label_text', 'Magnitude'))
+            all_views += [self.tabs.widget(i) for i in range(1, self.tabs.count()) if self.tabs.widget(i) is not None]
+        if hasattr(self, 'detached_views'):
+            all_views += [dv.view for dv in self.detached_views if getattr(dv, 'view', None) is not None]
+
+        for view in all_views:
+            if hasattr(view, 'rebuild_plot_buttons'):
+                view.rebuild_plot_buttons()
+            if hasattr(view, 'marker_panel') and hasattr(view.marker_panel, 'update_headers'):
+                view.marker_panel.update_headers(
+                    getattr(view, 'interaction_mode', 'TIME'),
+                    getattr(view, 'y_label_text', 'Magnitude'),
+                )
 
         # Force-redraw all active marker grids so style/color/width changes apply immediately
         self.update_grid('TIME', force=True)
         self.update_grid('FREQ', force=True)
 
-        # Also refresh grids in any open Time/Freq Domain tabs and detached views
-        all_views = []
-        if hasattr(self, 'tabs'):
-            all_views += [self.tabs.widget(i) for i in range(1, self.tabs.count())]
-        if hasattr(self, 'detached_views'):
-            all_views += [dv.view for dv in self.detached_views if hasattr(dv, 'view')]
         for view in all_views:
             if hasattr(view, 'update_grid'):
                 for axis in ('TIME', 'MAG', 'FREQ'):
                     view.update_grid(axis, force=True)
 
-        if self.filter_mode:
+        cur_lazy = self._lazy_enabled
+        lazy_changed = (
+            getattr(self, '_last_lazy_enabled', None) is not None
+            and cur_lazy != self._last_lazy_enabled
+        )
+        self._last_lazy_enabled = cur_lazy
+        if lazy_changed and cur_lazy:
+            # Release full-file cache when switching from Full -> Lazy mode
+            self.full_spec_cache = None
+
+        if self.filter_mode or (lazy_changed and self._has_data()):
             self.start_processing()
 
 
@@ -241,12 +260,24 @@ class SpectrogramWindow(QMainWindow, UIComponentsMixin, MarkerManagerMixin, Over
         # Widget is already parented to dv_window and will be destroyed with it.
 
     def closeEvent(self, event):
+        if hasattr(self, 'save_overlay_sidecar'):
+            try:
+                self.save_overlay_sidecar()
+            except Exception as exc:
+                print(f"[IQView] Failed to save overlay sidecar on close: {exc}")
+
         # Close all detached windows first
         for dv in list(self.detached_views):
             dv.close()
         if hasattr(self, '_log_viewer') and self._log_viewer is not None:
+            if hasattr(self._log_viewer, 'disconnect_live_logs'):
+                self._log_viewer.disconnect_live_logs()
             self._log_viewer.close()
+            self._log_viewer.deleteLater()
+            self._log_viewer = None
             
+        if hasattr(self, 'stop_plugin_threads'):
+            self.stop_plugin_threads()
         if hasattr(self, '_stop_all_workers'):
             self._stop_all_workers()
         elif hasattr(self, 'worker'):
@@ -258,6 +289,8 @@ class SpectrogramWindow(QMainWindow, UIComponentsMixin, MarkerManagerMixin, Over
         if not hasattr(self, '_log_viewer') or self._log_viewer is None:
             from ..log_viewer_dialog import LogViewerDialog
             self._log_viewer = LogViewerDialog(parent=self)
+        else:
+            self._log_viewer.apply_theme()
         if not self._log_viewer.isVisible():
             self._log_viewer.show()
         self._log_viewer.raise_()
@@ -284,20 +317,17 @@ class SpectrogramWindow(QMainWindow, UIComponentsMixin, MarkerManagerMixin, Over
             return
 
         if event.key() == Qt.Key.Key_Delete:
-            sel_id = getattr(self, 'selected_overlay_id', None)
-            if sel_id and hasattr(self, 'remove_overlay'):
-                self.remove_overlay(sel_id)
-                event.accept()
-                return
+            if getattr(self, 'interaction_mode', None) in ('OVERLAY', 'PLUGINS'):
+                sel_id = getattr(self, 'selected_overlay_id', None)
+                if sel_id and hasattr(self, 'remove_overlay'):
+                    self.remove_overlay(sel_id)
+                    event.accept()
+                    return
 
         from ..widgets import key_event_to_name
         key_name = key_event_to_name(event)
         if not key_name:
             super().keyPressEvent(event)
-            return
-
-        if event.modifiers() == Qt.KeyboardModifier.ControlModifier and event.key() == Qt.Key.Key_Z:
-            self.undo_zoom()
             return
 
         if key_name == self._get_kb('keybinds/zoom_mode', 'Ctrl'):
@@ -323,9 +353,11 @@ class SpectrogramWindow(QMainWindow, UIComponentsMixin, MarkerManagerMixin, Over
             else:
                 self.handle_marker_clear(mode)
         elif key_name == self._get_kb('keybinds/open_settings', 'I'):
+            self.release_held_modifier_modes()
             if hasattr(self, 'sidebar'):
                 self.sidebar.open_settings()
         elif key_name == self._get_kb('keybinds/open_logs', 'L'):
+            self.release_held_modifier_modes()
             self.open_log_viewer()
         elif key_name == self._get_kb('keybinds/time_markers', 'T'):
             self._prev_interaction_mode = 'TIME'
@@ -367,12 +399,38 @@ class SpectrogramWindow(QMainWindow, UIComponentsMixin, MarkerManagerMixin, Over
             if self.interaction_mode == 'FILTER' and hasattr(self, 'marker_panel') and self.marker_panel.cb_bsf.isEnabled():
                 self.marker_panel.cb_bsf.click()
         elif key_name == self._get_kb('keybinds/panel_action', 'A'):
+            self.release_held_modifier_modes()
             if self.interaction_mode == 'OVERLAY' and hasattr(self, 'marker_panel'):
                 self.marker_panel.btn_manual_overlay.click()
             elif self.interaction_mode == 'PLUGINS' and hasattr(self, 'marker_panel'):
                 self.marker_panel.btn_load_plugin.click()
         else:
             super().keyPressEvent(event)
+
+    def release_held_modifier_modes(self):
+        """Clear transient Hold-Ctrl (ZOOM) / Hold-Space (MOVE) flags and restore previous mode."""
+        was_held = getattr(self, '_zoom_key_held', False) or getattr(self, '_move_key_held', False)
+        self._zoom_key_held = False
+        self._move_key_held = False
+        if was_held and getattr(self, 'interaction_mode', None) in ('ZOOM', 'MOVE'):
+            prev = getattr(self, '_prev_interaction_mode', 'TIME')
+            if not prev or prev in ('ZOOM', 'MOVE'):
+                prev = 'TIME'
+            self.set_interaction_mode(prev)
+
+    def _release_all_tab_modifier_modes(self):
+        self.release_held_modifier_modes()
+        if hasattr(self, 'tabs'):
+            for i in range(self.tabs.count()):
+                w = self.tabs.widget(i)
+                if w is not None and w is not self and hasattr(w, 'release_held_modifier_modes'):
+                    w.release_held_modifier_modes()
+
+    def changeEvent(self, event):
+        from PyQt6.QtCore import QEvent
+        if event.type() == QEvent.Type.WindowDeactivate:
+            self._release_all_tab_modifier_modes()
+        super().changeEvent(event)
 
     def keyReleaseEvent(self, event):
         if event.isAutoRepeat(): return
@@ -382,6 +440,9 @@ class SpectrogramWindow(QMainWindow, UIComponentsMixin, MarkerManagerMixin, Over
 
         from PyQt6.QtWidgets import QApplication, QLineEdit, QDoubleSpinBox, QSpinBox
         if isinstance(QApplication.focusWidget(), (QLineEdit, QDoubleSpinBox, QSpinBox)):
+            # Still clear stuck held-modifier state if focus moved into a text input mid-hold
+            if getattr(self, '_zoom_key_held', False) or getattr(self, '_move_key_held', False):
+                self.release_held_modifier_modes()
             super().keyReleaseEvent(event)
             return
 
@@ -424,6 +485,19 @@ class SpectrogramWindow(QMainWindow, UIComponentsMixin, MarkerManagerMixin, Over
             if urls and urls[0].isLocalFile():
                 file_path = urls[0].toLocalFile()
                 if os.path.isfile(file_path):
+                    low = file_path.lower()
+                    if low.endswith('.py'):
+                        if hasattr(self, '_load_plugin_from_path'):
+                            name = self._load_plugin_from_path(file_path)
+                            if name and hasattr(self, 'statusBar'):
+                                self.statusBar().showMessage(f"Loaded plugin: {name}", 4000)
+                        event.acceptProposedAction()
+                        return
+                    if low.endswith('.overlays') or low.endswith('.overlays.json'):
+                        if hasattr(self, 'import_overlays'):
+                            self.import_overlays(file_path)
+                        event.acceptProposedAction()
+                        return
                     self.load_new_file(file_path)
                     event.acceptProposedAction()
                     return

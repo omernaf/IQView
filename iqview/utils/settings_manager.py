@@ -15,6 +15,8 @@ class SettingsManager:
         "core/filter_order": 8,
         "core/filter_ripple": 0.1,
         "core/filter_stopband": 60.0,
+        "core/filter_taps": 101,
+        "core/fir_window": "Hamming",
         "core/filter_bessel_norm": "phase",
         "core/extension_mapping": {
             '.32f': 'float32',
@@ -62,7 +64,7 @@ class SettingsManager:
         "ui/waterfall": False,
         
         # Dark Theme Styles
-        "ui/dark/time_marker_color": "#00ff00",
+        "ui/dark/time_marker_color": "#00ff66",
         "ui/dark/time_marker_style": "DashLine",
         "ui/dark/freq_marker_color": "#ffaa00",
         "ui/dark/freq_marker_style": "DashLine",
@@ -70,9 +72,9 @@ class SettingsManager:
         "ui/dark/zoom_box_style": "DashLine",
 
         # Light Theme Styles
-        "ui/light/time_marker_color": "#008800",
+        "ui/light/time_marker_color": "#00b341",
         "ui/light/time_marker_style": "DashLine",
-        "ui/light/freq_marker_color": "#cc6600",
+        "ui/light/freq_marker_color": "#e67300",
         "ui/light/freq_marker_style": "DashLine",
         "ui/light/zoom_box_color": "#000000",
         "ui/light/zoom_box_style": "DashLine",
@@ -181,6 +183,17 @@ class SettingsManager:
 
     def get(self, key, default=None):
         val = self.settings.value(key, default)
+        expected_list = isinstance(default, list) or isinstance(self.DEFAULT_SETTINGS.get(key), list)
+        if expected_list:
+            if val is None:
+                if self.settings.contains(key):
+                    return []
+                return list(default) if isinstance(default, list) else list(self.DEFAULT_SETTINGS.get(key, []))
+            if isinstance(val, str):
+                return [] if val == "" else [val]
+            if isinstance(val, (list, tuple)):
+                return list(val)
+            return [val]
         if isinstance(val, str):
             if val.lower() == "true": return True
             if val.lower() == "false": return False
@@ -191,13 +204,20 @@ class SettingsManager:
         self.settings.sync() # Ensure it's written to disk
 
     def all_settings(self):
-        """Returns all settings as a nested dictionary."""
+        """Returns all settings as a nested dictionary with type coercion and collision safety."""
         data = {}
         for key in self.settings.allKeys():
             parts = key.split("/")
             curr = data
             for part in parts[:-1]:
-                if part not in curr: curr[part] = {}
+                existing = curr.get(part)
+                if not isinstance(existing, dict):
+                    curr[part] = {"": existing} if part in curr else {}
                 curr = curr[part]
-            curr[parts[-1]] = self.settings.value(key)
+            leaf = parts[-1]
+            val = self.get(key)
+            if isinstance(curr.get(leaf), dict):
+                curr[leaf][""] = val
+            else:
+                curr[leaf] = val
         return data

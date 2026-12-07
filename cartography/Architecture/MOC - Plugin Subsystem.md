@@ -33,7 +33,7 @@ graph TD
 
 ### 2. UI & Studio
 - **[[PluginStudioDialog]]**: Interactive 3-tab dialog for managing plugins, building visual chains, and scaffolding new `.py` files with live Markdown documentation previews.
-- **[[Overlays Hierarchy]]**: Interactive shapes rendered on the spectrogram (`Rect`, `Polygon`, `Ellipse`, `Line`, `XRegion`, `YRegion`), with per-burst baseband IQ caching (`o.iq`, `o.fs`).
+- **[[Overlays Hierarchy]]**: Interactive shapes rendered on the spectrogram (`Rect`, `Line`, `HLine`, `XRegion`, `YRegion`, `Point`), with per-burst baseband IQ caching (`o.iq`, `o.fs`).
 
 ---
 

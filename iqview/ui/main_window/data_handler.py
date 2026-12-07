@@ -1,7 +1,7 @@
 import io
 import os
 import numpy as np
-from PyQt6.QtCore import pyqtSlot, QTimer
+from PyQt6.QtCore import pyqtSlot, QObject, QTimer
 from iqview.dsp import FileReaderThread, ViewportAwareReader, MultiRowProcessor
 
 _ZOOM_RERENDER_THRESHOLD = 0.5   # re-render when viewing <= 50% of the file
@@ -78,7 +78,7 @@ class DataHandlerMixin:
 
         # ---- Multi-row mode check ----
         num_rows = getattr(self, '_multirow_num_rows', 1)
-        if num_rows > 1 and isinstance(self.data_source, str):
+        if num_rows > 1 and isinstance(self.data_source, (str, bytes, bytearray)):
             self._start_multirow_processing()
             return
 
@@ -125,30 +125,53 @@ class DataHandlerMixin:
                 fir_window=str(self.settings_mgr.get("core/fir_window", "Hamming")),
                 filter_bessel_norm=str(self.settings_mgr.get("core/filter_bessel_norm", "phase"))
             )
-            self.worker.progress.connect(self.update_progress)
-            self.worker.finished_processing.connect(self.display_spectrogram)
-            self.worker.start()
+            w = self.worker
+            w.progress.connect(lambda c, t, _w=w: self.update_progress(c, t, _worker=_w))
+            w.finished_processing.connect(lambda s, ts, te, _w=w: self.display_spectrogram(s, ts, te, _worker=_w))
+            w.start()
 
     # ------------------------------------------------------------------
     # Lazy / viewport-aware rendering
     # ------------------------------------------------------------------
 
+    def _stop_worker_attr(self, attr_name):
+        """Disconnect, stop, and clear a worker QThread stored on `self.<attr_name>`."""
+        w = getattr(self, attr_name, None)
+        if w is None:
+            return
+        setattr(self, attr_name, None)
+        for sig_name in ('progress', 'finished_processing', 'finished'):
+            sig = getattr(w, sig_name, None)
+            if sig is not None:
+                try:
+                    sig.disconnect()
+                except Exception:
+                    pass
+        try:
+            if w.isRunning():
+                w.stop()
+        except RuntimeError:
+            pass
+
     def _stop_all_workers(self):
         """Stop any running full-file, lazy, or multi-row workers."""
-        if hasattr(self, 'worker') and self.worker.isRunning():
-            self.worker.stop()
-        if hasattr(self, 'lazy_worker') and self.lazy_worker.isRunning():
-            self.lazy_worker.stop()
-        if hasattr(self, '_multirow_worker') and self._multirow_worker.isRunning():
-            self._multirow_worker.stop()
-        # Cancel any pending zoom re-render
-        if hasattr(self, '_zoom_rerender_timer') and self._zoom_rerender_timer.isActive():
-            self._zoom_rerender_timer.stop()
+        self._stop_worker_attr('worker')
+        self._stop_worker_attr('lazy_worker')
+        self._stop_worker_attr('_multirow_worker')
+        # Cancel all pending debounced re-render timers
+        for timer_attr in ('_zoom_rerender_timer', '_lazy_timer', '_multirow_rerender_timer'):
+            t = getattr(self, timer_attr, None)
+            if t is not None:
+                try:
+                    if t.isActive():
+                        t.stop()
+                except RuntimeError:
+                    pass
 
     def _get_lazy_debounce_timer(self):
         """Return (creating if needed) the debounce timer for lazy renders."""
         if not hasattr(self, '_lazy_timer'):
-            self._lazy_timer = QTimer()
+            self._lazy_timer = QTimer(self if isinstance(self, QObject) else None)
             self._lazy_timer.setSingleShot(True)
             self._lazy_timer.timeout.connect(self._do_lazy_render)
         return self._lazy_timer
@@ -187,6 +210,8 @@ class DataHandlerMixin:
         """Called by SpectrogramView whenever the visible range changes."""
         if self.data_source is None:
             return
+        if hasattr(self, 'spectrogram_stack') and self.spectrogram_stack.currentIndex() == 1:
+            return
 
         self._update_sidebar_from_single_view()
 
@@ -202,7 +227,7 @@ class DataHandlerMixin:
     def _schedule_multirow_rerender(self, delay_ms=250):
         """Debounced high-res re-render for multi-row view when time-zoomed."""
         if not hasattr(self, '_multirow_rerender_timer'):
-            self._multirow_rerender_timer = QTimer()
+            self._multirow_rerender_timer = QTimer(self if isinstance(self, QObject) else None)
             self._multirow_rerender_timer.setSingleShot(True)
             self._multirow_rerender_timer.timeout.connect(self._do_multirow_rerender)
         if self._multirow_rerender_timer.isActive():
@@ -246,8 +271,7 @@ class DataHandlerMixin:
         f_min_rel = (f_min - self.fc) if f_min is not None else None
         f_max_rel = (f_max - self.fc) if f_max is not None else None
 
-        if hasattr(self, '_multirow_worker') and self._multirow_worker.isRunning():
-            self._multirow_worker.stop()
+        self._stop_worker_attr('_multirow_worker')
 
         self._multirow_worker = MultiRowProcessor(
             self.data_source, self.data_type, self.fft_size, self.rate,
@@ -264,10 +288,14 @@ class DataHandlerMixin:
             filter_order=int(self.settings_mgr.get("core/filter_order", 8)),
             filter_ripple=float(self.settings_mgr.get("core/filter_ripple", 0.1)),
             filter_stopband=float(self.settings_mgr.get("core/filter_stopband", 60.0)),
+            filter_taps=int(self.settings_mgr.get("core/filter_taps", 101)),
+            fir_window=str(self.settings_mgr.get("core/fir_window", "Hamming")),
+            filter_bessel_norm=str(self.settings_mgr.get("core/filter_bessel_norm", "phase")),
         )
-        self._multirow_worker.progress.connect(self.update_progress)
-        self._multirow_worker.finished.connect(self.display_multi_row)
-        self._multirow_worker.start()
+        mw = self._multirow_worker
+        mw.progress.connect(lambda c, t, _w=mw: self.update_progress(c, t, _worker=_w))
+        mw.finished.connect(lambda sl, _w=mw: self.display_multi_row(sl, _worker=_w))
+        mw.start()
 
         self._multirow_display_params = {
             'start_sample':        zoomed_start_sample,
@@ -287,7 +315,7 @@ class DataHandlerMixin:
     def _schedule_zoom_rerender(self, delay_ms=80):
         """Debounced zoom-aware re-render for full mode."""
         if not hasattr(self, '_zoom_rerender_timer'):
-            self._zoom_rerender_timer = QTimer()
+            self._zoom_rerender_timer = QTimer(self if isinstance(self, QObject) else None)
             self._zoom_rerender_timer.setSingleShot(True)
             self._zoom_rerender_timer.timeout.connect(self._do_zoom_rerender)
         if self._zoom_rerender_timer.isActive():
@@ -303,10 +331,15 @@ class DataHandlerMixin:
             # Zoomed in past threshold — launch a viewport-aware high-res render
             self._do_lazy_render()   # reuses all existing lazy machinery
         else:
-            # Zoomed out enough — restore the full cached spectrogram
+            # Zoomed out enough — stop any in-flight high-res lazy render so it
+            # cannot overwrite the restored full cached spectrogram, and preserve
+            # the original DSP window-center aligned (t_start, t_end) bounds.
+            self._stop_worker_attr('lazy_worker')
+            cached_t0, cached_t1 = getattr(self, '_full_spec_t_range', (0.0, self.time_duration))
             self.spectrogram_view.update_spectrogram(
                 self.full_spectrogram_cache, self.fc, self.rate,
-                0.0, self.time_duration, auto_range=False
+                cached_t0, cached_t1, auto_range=False,
+                total_duration=self.time_duration,
             )
 
     def _do_lazy_render(self):
@@ -315,8 +348,7 @@ class DataHandlerMixin:
             return
 
         # Stop any still-running lazy worker
-        if hasattr(self, 'lazy_worker') and self.lazy_worker.isRunning():
-            self.lazy_worker.stop()
+        self._stop_worker_attr('lazy_worker')
 
         # Determine the time range to render
         if self.is_first_load:
@@ -369,9 +401,10 @@ class DataHandlerMixin:
             fir_window=str(self.settings_mgr.get("core/fir_window", "Hamming")),
             filter_bessel_norm=str(self.settings_mgr.get("core/filter_bessel_norm", "phase"))
         )
-        self.lazy_worker.progress.connect(self.update_progress)
-        self.lazy_worker.finished_processing.connect(self.display_lazy_tile)
-        self.lazy_worker.start()
+        lw = self.lazy_worker
+        lw.progress.connect(lambda c, t, _w=lw: self.update_progress(c, t, _worker=_w))
+        lw.finished_processing.connect(lambda s, ts, te, _w=lw: self.display_lazy_tile(s, ts, te, _worker=_w))
+        lw.start()
 
         self.progress_bar.setValue(0)
         self.progress_bar.setStyleSheet(
@@ -397,14 +430,22 @@ class DataHandlerMixin:
     # Display slots
     # ------------------------------------------------------------------
 
-    @pyqtSlot(int, int)
-    def update_progress(self, current, total):
+    def update_progress(self, current, total, _worker=None):
+        sender = _worker if _worker is not None else (self.sender() if hasattr(self, 'sender') else None)
+        if sender is not None and sender not in (
+            getattr(self, 'worker', None),
+            getattr(self, 'lazy_worker', None),
+            getattr(self, '_multirow_worker', None),
+        ):
+            return
         self.progress_bar.setMaximum(total)
         self.progress_bar.setValue(current)
 
-    @pyqtSlot(np.ndarray, float, float)
-    def display_spectrogram(self, full_spectrogram, t_start, t_end):
+    def display_spectrogram(self, full_spectrogram, t_start, t_end, _worker=None):
         """Slot for the legacy full-file FileReaderThread."""
+        sender = _worker if _worker is not None else (self.sender() if hasattr(self, 'sender') else None)
+        if sender is not None and sender is not getattr(self, 'worker', None):
+            return
         was_first = self.is_first_load
         self.progress_bar.setValue(0)
         self.progress_bar.setStyleSheet(
@@ -412,6 +453,7 @@ class DataHandlerMixin:
             "QProgressBar::chunk { background-color: transparent; }"
         )
         self.full_spectrogram_cache = full_spectrogram
+        self._full_spec_t_range = (t_start, t_end)
         total_duration = self._estimate_file_duration()
         self.time_duration = total_duration
         self.total_samples_in_cache = int(round(total_duration * self.rate))
@@ -432,7 +474,8 @@ class DataHandlerMixin:
         else:
             self.spectrogram_view.update_spectrogram(
                 full_spectrogram, self.fc, self.rate, t_start, t_end,
-                auto_range=self.is_first_load
+                auto_range=self.is_first_load,
+                total_duration=total_duration,
             )
 
         self.is_first_load = False
@@ -442,9 +485,11 @@ class DataHandlerMixin:
             self.load_overlay_sidecar()
 
 
-    @pyqtSlot(np.ndarray, float, float)
-    def display_lazy_tile(self, spectrogram, t_start, t_end):
+    def display_lazy_tile(self, spectrogram, t_start, t_end, _worker=None):
         """Slot for ViewportAwareReader — updates only the visible image."""
+        sender = _worker if _worker is not None else (self.sender() if hasattr(self, 'sender') else None)
+        if sender is not None and sender is not getattr(self, 'lazy_worker', None):
+            return
         was_first = self.is_first_load
         self.progress_bar.setValue(0)
         self.progress_bar.setStyleSheet(
@@ -523,10 +568,14 @@ class DataHandlerMixin:
             filter_order=int(self.settings_mgr.get("core/filter_order", 8)),
             filter_ripple=float(self.settings_mgr.get("core/filter_ripple", 0.1)),
             filter_stopband=float(self.settings_mgr.get("core/filter_stopband", 60.0)),
+            filter_taps=int(self.settings_mgr.get("core/filter_taps", 101)),
+            fir_window=str(self.settings_mgr.get("core/fir_window", "Hamming")),
+            filter_bessel_norm=str(self.settings_mgr.get("core/filter_bessel_norm", "phase")),
         )
-        self._multirow_worker.progress.connect(self.update_progress)
-        self._multirow_worker.finished.connect(self.display_multi_row)
-        self._multirow_worker.start()
+        mw = self._multirow_worker
+        mw.progress.connect(lambda c, t, _w=mw: self.update_progress(c, t, _worker=_w))
+        mw.finished.connect(lambda sl, _w=mw: self.display_multi_row(sl, _worker=_w))
+        mw.start()
 
         # Stash params so display_multi_row can build start_samples list
         self._multirow_display_params = {
@@ -543,9 +592,11 @@ class DataHandlerMixin:
             "QProgressBar::chunk { background-color: #00aaff; }"
         )
 
-    @pyqtSlot(list)
-    def display_multi_row(self, spectra_list):
+    def display_multi_row(self, spectra_list, _worker=None):
         """Slot called when MultiRowProcessor finishes. Renders all rows."""
+        sender = _worker if _worker is not None else (self.sender() if hasattr(self, 'sender') else None)
+        if sender is not None and sender is not getattr(self, '_multirow_worker', None):
+            return
         self.progress_bar.setValue(0)
         self.progress_bar.setStyleSheet(
             "QProgressBar { background-color: transparent; border: none; } "
@@ -565,8 +616,12 @@ class DataHandlerMixin:
         read_start_samples = [read_start_sample + i * period for i in range(len(spectra_list))]
         vis_start_samples  = [vis_start_sample + i * period for i in range(len(spectra_list))]
 
+        worker = sender if sender is not None else getattr(self, '_multirow_worker', None)
         self.multi_row_view.update_spectrograms(
-            spectra_list, self.fc, self.rate, read_start_samples, read_spr, vis_start_samples, vis_spr
+            spectra_list, self.fc, self.rate, read_start_samples, read_spr,
+            vis_start_samples, vis_spr,
+            window_size=getattr(worker, 'window_size', None),
+            step_size=getattr(worker, 'step_size', None),
         )
         self.update_marker_info()
         if hasattr(self, 'sync_multi_row_overlays'):
@@ -576,7 +631,28 @@ class DataHandlerMixin:
     # IQ extraction (unchanged — reads directly from file)
     # ------------------------------------------------------------------
 
-    def extract_iq_segment(self, start_sec, end_sec, _prompt_large=True):
+    def snapshot_filter_config(self) -> dict:
+        """Capture active filter parameters on the GUI thread for thread-safe worker extraction."""
+        f_mode = getattr(self, 'filter_mode', None)
+        f_min, f_max = self.get_active_filter_bounds()
+        if not (f_mode and f_min is not None and f_max is not None):
+            return {"active": False}
+        sm = getattr(self, 'settings_mgr', None)
+        return {
+            "active": True,
+            "mode": f_mode,
+            "f_min": float(f_min),
+            "f_max": float(f_max),
+            "filter_type": str(sm.get("core/filter_type", "Elliptic")) if sm else "Elliptic",
+            "order": int(sm.get("core/filter_order", 8)) if sm else 8,
+            "rp": float(sm.get("core/filter_ripple", 0.1)) if sm else 0.1,
+            "rs": float(sm.get("core/filter_stopband", 60.0)) if sm else 60.0,
+            "filter_taps": int(sm.get("core/filter_taps", 101)) if sm else 101,
+            "fir_window": str(sm.get("core/fir_window", "Hamming")) if sm else "Hamming",
+            "bessel_norm": str(sm.get("core/filter_bessel_norm", "phase")) if sm else "phase",
+        }
+
+    def extract_iq_segment(self, start_sec, end_sec, _prompt_large=True, _apply_filter=True, _filter_snapshot=None):
         """
         Extracts raw complex IQ samples from the data source for a given time range.
         Works with both file paths (on-disk) and in-memory bytes buffers (stdin mode).
@@ -587,8 +663,9 @@ class DataHandlerMixin:
             if start_sample > end_sample: start_sample, end_sample = end_sample, start_sample
             start_sample = max(0, start_sample)
             total_samples = self.get_total_samples()
-            if total_samples > 0:
-                end_sample = min(total_samples, end_sample)
+            if total_samples <= 0:
+                return None
+            end_sample = min(total_samples, end_sample)
 
             num_samples = end_sample - start_sample
             if num_samples <= 0: return None
@@ -611,6 +688,7 @@ class DataHandlerMixin:
             item_size = np.dtype(self.data_type).itemsize
             read_multiplier = 2 if self.is_complex else 1
             offset = start_sample * read_multiplier * item_size
+            target_float = np.float64 if self.data_type == np.float64 else np.float32
 
             # Open the source — either an in-memory BytesIO or a real file
             elem_mult = read_multiplier * item_size
@@ -622,18 +700,24 @@ class DataHandlerMixin:
                     chunk_bytes = chunk_bytes[:(len(chunk_bytes) // elem_mult) * elem_mult]
                 if not chunk_bytes:
                     return None
-                raw_data = np.frombuffer(chunk_bytes, dtype=self.data_type).astype(np.float32)
+                raw_data = np.frombuffer(chunk_bytes, dtype=self.data_type).astype(target_float)
             else:
                 with open(self.data_source, 'rb') as f:
                     f.seek(offset)
-                    raw_data = np.fromfile(f, dtype=self.data_type, count=num_samples * read_multiplier).astype(np.float32)
+                    raw_data = np.fromfile(f, dtype=self.data_type, count=num_samples * read_multiplier).astype(target_float)
+                if self.is_complex and (len(raw_data) % 2 != 0):
+                    raw_data = raw_data[:-1]
+                if len(raw_data) == 0:
+                    return None
 
             if self.data_type == np.int16:
                 raw_data /= 32768.0
 
             norm_db = float(getattr(self, 'norm_db', 0.0))
-            if norm_db != 0.0:
-                raw_data *= np.float32(10.0 ** (-norm_db / 20.0))
+            if np.isfinite(norm_db) and norm_db != 0.0:
+                max_abs_db = 6000.0 if target_float is np.float64 else 600.0
+                safe_norm_db = float(np.clip(norm_db, -max_abs_db, max_abs_db))
+                raw_data *= target_float(10.0 ** (-safe_norm_db / 20.0))
 
             if self.is_complex:
                 if self.data_type == np.float64:
@@ -641,27 +725,28 @@ class DataHandlerMixin:
                 else:
                     complex_data = raw_data[0::2].astype(np.float32) + 1j * raw_data[1::2].astype(np.float32)
             else:
-                complex_data = raw_data.astype(np.complex64)
+                out_cplx = np.complex128 if self.data_type == np.float64 else np.complex64
+                complex_data = raw_data.astype(out_cplx)
 
-            # Apply Filter if enabled
-            f_min, f_max = self.get_active_filter_bounds()
-            if hasattr(self, 'filter_mode') and self.filter_mode and f_min is not None and f_max is not None:
-                from iqview.dsp import apply_filter
-                f_type = str(self.settings_mgr.get("core/filter_type", "Elliptic"))
-                f_order = int(self.settings_mgr.get("core/filter_order", 8))
-                f_ripple = float(self.settings_mgr.get("core/filter_ripple", 0.1))
-                f_stopband = float(self.settings_mgr.get("core/filter_stopband", 60.0))
-                f_bessel_norm = str(self.settings_mgr.get("core/filter_bessel_norm", "phase"))
-
-                complex_data = apply_filter(
-                    complex_data, self.rate, f_min - self.fc, f_max - self.fc,
-                    filter_type=f_type, order=f_order,
-                    rp=f_ripple, rs=f_stopband,
-                    filter_taps=int(self.settings_mgr.get("core/filter_taps", 101)),
-                    fir_window=str(self.settings_mgr.get("core/fir_window", "Hamming")),
-                    mode=self.filter_mode,
-                    bessel_norm=f_bessel_norm
-                )
+            # Apply Filter if enabled (uses pre-captured _filter_snapshot on worker threads)
+            if _apply_filter:
+                fcfg = _filter_snapshot if _filter_snapshot is not None else self.snapshot_filter_config()
+                if fcfg.get("active"):
+                    from iqview.dsp import apply_filter
+                    complex_data = apply_filter(
+                        complex_data,
+                        self.rate,
+                        fcfg["f_min"] - self.fc,
+                        fcfg["f_max"] - self.fc,
+                        filter_type=fcfg["filter_type"],
+                        order=fcfg["order"],
+                        rp=fcfg["rp"],
+                        rs=fcfg["rs"],
+                        filter_taps=fcfg["filter_taps"],
+                        fir_window=fcfg["fir_window"],
+                        mode=fcfg["mode"],
+                        bessel_norm=fcfg["bessel_norm"],
+                    )
 
             return complex_data
         except Exception as e:

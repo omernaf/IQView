@@ -8,7 +8,7 @@ pyqtgraph graphics items on the spectrogram PlotItem.
 
 LINE / HLINE overlays use pg.InfiniteLine so they integrate correctly with
 the endless-marker system that already relies on those objects.
-All other shapes (RECT, POLYGON, ELLIPSE) use OverlayItem.
+All other shapes (RECT, DOT) use OverlayItem.
 """
 
 from __future__ import annotations
@@ -161,7 +161,6 @@ class OverlayManagerMixin:
         
         points = []
         center = None
-        radii = None
         alpha = 0.20
         
         if shape == OverlayShape.LINE:
@@ -176,17 +175,11 @@ class OverlayManagerMixin:
             points = [(0.0, f - f_span/2), (0.0, f + f_span/2)]
         elif shape == OverlayShape.RECT:
             points = [(t - t_span/2, f - f_span/2), (t + t_span/2, f + f_span/2)]
-        elif shape == OverlayShape.ELLIPSE:
-            center = (t, f)
-            radii = (t_span/2, f_span/2)
-        elif shape == OverlayShape.POLYGON:
-            points = [(t, f + f_span/2), (t + t_span/2, f - f_span/2), (t - t_span/2, f - f_span/2)]
 
         overlay = Overlay(
             shape=shape,
             points=points,
             center=center,
-            radii=radii,
             color='#008800',
             alpha=alpha,
             border_width=2,
@@ -227,7 +220,6 @@ class OverlayManagerMixin:
             
         points = []
         center = None
-        radii = None
         alpha = 0.20
         
         if shape == OverlayShape.LINE:
@@ -242,19 +234,11 @@ class OverlayManagerMixin:
             points = [(0.0, min(f0, f1)), (0.0, max(f0, f1))]
         elif shape == OverlayShape.RECT:
             points = [(min(t0, t1), min(f0, f1)), (max(t0, t1), max(f0, f1))]
-        elif shape == OverlayShape.ELLIPSE:
-            center = ((t0 + t1) / 2, (f0 + f1) / 2)
-            radii = (abs(t1 - t0) / 2, abs(f1 - f0) / 2)
-        elif shape == OverlayShape.POLYGON:
-            t_min, t_max = min(t0, t1), max(t0, t1)
-            f_min, f_max = min(f0, f1), max(f0, f1)
-            points = [((t_min + t_max) / 2, f_max), (t_max, f_min), (t_min, f_min)]
 
         overlay = Overlay(
             shape=shape,
             points=points,
             center=center,
-            radii=radii,
             color='#008800',
             alpha=alpha,
             border_width=2,
@@ -293,7 +277,7 @@ class OverlayManagerMixin:
 
         geom_changed = any(
             k in kwargs and getattr(overlay, k, None) != kwargs[k]
-            for k in ("points", "center", "radii", "shape")
+            for k in ("points", "center", "shape")
         )
 
         for key, value in kwargs.items():
@@ -349,6 +333,18 @@ class OverlayManagerMixin:
         Create or recreate the graphics item for *overlay*.
         Removes any existing item first so changes to shape/geometry are reflected.
         """
+        # Preserve endless-marker list membership & position across item recreation
+        old_item = self._overlay_items.get(overlay.id)
+        endless_list_attr = None
+        endless_idx = None
+        if old_item is not None:
+            for attr in ('markers_time_endless', 'markers_freq_endless'):
+                lst = getattr(self, attr, None)
+                if isinstance(lst, list) and old_item in lst:
+                    endless_list_attr = attr
+                    endless_idx = lst.index(old_item)
+                    break
+
         # Remove existing item if present
         if overlay.id in self._overlay_items:
             self._remove_graphics_item(overlay.id, overlay)
@@ -366,6 +362,14 @@ class OverlayManagerMixin:
             item.setVisible(overlay.visible)
             plot_item.addItem(item, ignoreBounds=True)
             self._overlay_items[overlay.id] = item
+            if endless_list_attr is not None:
+                target_attr = 'markers_time_endless' if overlay.shape == OverlayShape.LINE else 'markers_freq_endless'
+                target_lst = getattr(self, target_attr, None)
+                if isinstance(target_lst, list) and item not in target_lst:
+                    if target_attr == endless_list_attr and endless_idx is not None:
+                        target_lst.insert(min(endless_idx, len(target_lst)), item)
+                    else:
+                        target_lst.append(item)
         elif overlay.shape in (OverlayShape.X_REGION, OverlayShape.Y_REGION):
             item = self._create_region_item(overlay)
             if item is None:
@@ -428,7 +432,8 @@ class OverlayManagerMixin:
 
         label_opts = {
             'position': 0.1,
-            'color': bc,
+            'color': '#f5f7fa',
+            'fill': pg.mkBrush(18, 18, 22, 200),
             'anchors': [(0, 0), (0, 0)],
         }
         line = pg.InfiniteLine(
@@ -484,28 +489,18 @@ class OverlayManagerMixin:
         )
         brush = pg.mkBrush(fc)
 
-        movable = not overlay.locked
+        # Always keep LinearRegionItem movable=False (InfiniteLine rule) so it never
+        # intercepts Ctrl-zoom, Space-pan, or marker clicks inside the band.
         region = pg.LinearRegionItem(
             values=[min(v0, v1), max(v0, v1)],
             orientation=orientation,
             brush=brush,
             pen=pen,
-            movable=movable,
+            movable=False,
         )
         tip = overlay.get_truncated_hover()
         if tip:
             region.setToolTip(tip)
-
-        if movable:
-            oid = overlay.id
-            def _on_region_changed(region=region, overlay=overlay, oid=oid):
-                r0, r1 = region.getRegion()
-                if overlay.shape == OverlayShape.X_REGION:
-                    overlay.points = [(r0, 0.0), (r1, 0.0)]
-                else:
-                    overlay.points = [(0.0, r0), (0.0, r1)]
-                self._persist_overlay_drag(oid, points=overlay.points)
-            region.sigRegionChangeFinished.connect(_on_region_changed)
 
         return region
 
@@ -522,6 +517,10 @@ class OverlayManagerMixin:
         for key, value in kwargs.items():
             if hasattr(overlay, key):
                 setattr(overlay, key, value)
+        # Geometry was moved/resized interactively — invalidate stale cached baseband IQ
+        if "iq" not in kwargs:
+            overlay.iq = None
+            overlay.fs = None
         # Refresh label position on OverlayItem without recreating it
         item = self._overlay_items.get(overlay_id)
         if isinstance(item, OverlayItem):
@@ -622,18 +621,32 @@ class OverlayManagerMixin:
         try:
             with open(sidecar, 'r', encoding='utf-8') as f:
                 data = json.load(f)
-        except (OSError, json.JSONDecodeError) as exc:
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
             print(f"[IQView] Could not read overlay sidecar: {exc}")
             return
 
+        if not isinstance(data, dict):
+            print(f"[IQView] Ignoring malformed overlay sidecar (expected JSON object): {sidecar}")
+            return
+
+        entries = data.get("overlays")
+        if not isinstance(entries, list):
+            return
+
         # Only import 'user' overlays (mods add their own at runtime)
-        for d in data.get("overlays", []):
+        loaded_any = False
+        for d in entries:
+            if not isinstance(d, dict):
+                continue
             try:
                 o = Overlay.from_dict(d)
                 o.source = 'user'
-                self.add_overlay(o)
+                self.add_overlay(o, _refresh_ui=False)
+                loaded_any = True
             except Exception as exc:
                 print(f"[IQView] Skipping malformed overlay entry: {exc}")
+        if loaded_any:
+            self.refresh_overlays_ui()
 
     def export_overlays(self) -> None:
         from PyQt6.QtWidgets import QFileDialog, QMessageBox
@@ -712,12 +725,13 @@ class OverlayManagerMixin:
                 )
         return promoted
 
-    def import_overlays(self) -> None:
+    def import_overlays(self, path: Optional[str] = None) -> None:
         from PyQt6.QtWidgets import QFileDialog, QMessageBox
         
-        path, _ = QFileDialog.getOpenFileName(
-            self, "Import Overlays", "", "JSON Files (*.json)"
-        )
+        if not isinstance(path, str) or not path:
+            path, _ = QFileDialog.getOpenFileName(
+                self, "Import Overlays", "", "Overlay Files (*.json *.overlays);;All Files (*)"
+            )
         if not path:
             return
 
@@ -728,8 +742,17 @@ class OverlayManagerMixin:
             QMessageBox.critical(self, "Import Failed", f"Failed to read overlay file:\n{exc}")
             return
 
+        if not isinstance(data, dict) or not isinstance(data.get("overlays"), list):
+            QMessageBox.critical(
+                self, "Import Failed",
+                "Overlay file has an invalid format (expected a JSON object containing an 'overlays' list)."
+            )
+            return
+
         imported_count = 0
-        for d in data.get("overlays", []):
+        for d in data["overlays"]:
+            if not isinstance(d, dict):
+                continue
             try:
                 import uuid
                 o = Overlay.from_dict(d)
@@ -752,9 +775,6 @@ class OverlayManagerMixin:
         Return all visible overlays containing *view_pos* (in ViewBox coordinates),
         sorted from most specific (highest z_order / smallest area) to least.
         """
-        from PyQt6.QtCore import QPointF
-        from PyQt6.QtGui import QPainterPath
-
         waterfall = getattr(getattr(self, 'spectrogram_view', None), 'is_waterfall', False)
         if waterfall:
             t = float(view_pos.y())
@@ -779,7 +799,6 @@ class OverlayManagerMixin:
                 pass
 
         hits: List[ tuple[int, float, Overlay] ] = []
-        logical_pt = QPointF(t, f)
 
         for o in self.overlays:
             if not getattr(o, 'visible', True):
@@ -789,21 +808,6 @@ class OverlayManagerMixin:
 
             if o.shape == OverlayShape.RECT:
                 if o.t_start <= t <= o.t_end and o.f_start <= f <= o.f_end:
-                    matched = True
-                    area = max(1e-18, o.duration * o.bandwidth)
-            elif o.shape == OverlayShape.ELLIPSE and o.center and o.radii:
-                cx, cy = o.center
-                rx, ry = o.radii
-                if rx > 0 and ry > 0 and (((t - cx) / rx) ** 2 + ((f - cy) / ry) ** 2 <= 1.0):
-                    matched = True
-                    area = 3.14159 * rx * ry
-            elif o.shape == OverlayShape.POLYGON and len(o.points) >= 3:
-                path = QPainterPath()
-                path.moveTo(*o.points[0])
-                for pt in o.points[1:]:
-                    path.lineTo(*pt)
-                path.closeSubpath()
-                if path.contains(logical_pt):
                     matched = True
                     area = max(1e-18, o.duration * o.bandwidth)
             elif o.shape == OverlayShape.X_REGION:
@@ -820,6 +824,10 @@ class OverlayManagerMixin:
                     area = 0.0
             elif o.shape == OverlayShape.HLINE:
                 if abs(f - o.f_start) <= f_tol:
+                    matched = True
+                    area = 0.0
+            elif o.shape == OverlayShape.DOT:
+                if abs(t - o.t_start) <= t_tol and abs(f - o.f_start) <= f_tol:
                     matched = True
                     area = 0.0
 

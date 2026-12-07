@@ -1,7 +1,28 @@
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6 import QtWidgets, QtCore, QtGui
+import numpy as np
 import pyqtgraph as pg
 from .themes import get_palette
+
+
+def _format_overlay_bits_for_clipboard(bits_val) -> str:
+    """Format overlay metadata['bits'] cleanly without NumPy '...' truncation."""
+    if isinstance(bits_val, str):
+        return bits_val
+    if isinstance(bits_val, np.ndarray):
+        flat = bits_val.ravel()
+        if flat.dtype.kind in ("U", "S", "O"):
+            return "".join(str(x) for x in flat)
+        return "".join("1" if x else "0" for x in flat)
+    if isinstance(bits_val, (list, tuple)):
+        return "".join(
+            ("1" if x else "0") if isinstance(x, (bool, int, np.bool_, np.integer)) else str(x)
+            for x in bits_val
+        )
+    if isinstance(bits_val, (bytes, bytearray)):
+        return "".join(f"{b:08b}" for b in bits_val)
+    return str(bits_val)
+
 
 class DoubleClickButton(QtWidgets.QPushButton):
     doubleClicked = pyqtSignal()
@@ -130,7 +151,8 @@ class FormattedLineEdit(QtWidgets.QLineEdit):
     A QLineEdit that displays 3-digit grouped numbers (e.g. 1 000 000)
     but allows editing and copying the raw number.
     """
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, max_chars=22, **kwargs):
+        self._max_chars = max_chars
         super().__init__(*args, **kwargs)
         self._raw_text = super().text()
         self.editingFinished.connect(self._handle_editing_finished)
@@ -158,7 +180,7 @@ class FormattedLineEdit(QtWidgets.QLineEdit):
     def _format_text(self, text):
         if not text: return ""
         try:
-            MAX_CHARS = 16 
+            MAX_CHARS = getattr(self, "_max_chars", 22)
             
             # Preserve sign
             is_negative = text.startswith('-')
@@ -370,15 +392,24 @@ class CustomViewBox(pg.ViewBox):
 
         found_near = False
 
-        # ── 1. FILTER mode: BPF bounds (horizontal freq lines) ──────────────
+        # ── 1. FILTER mode: BPF bounds (vertical in Freq Domain & Waterfall, horizontal in Standard Spec) ──
         if not found_near and mode == 'FILTER':
+            is_spec = getattr(self.ui_controller, 'is_spectrogram', False)
+            is_wf = bool(
+                is_spec
+                and hasattr(self.ui_controller, 'spectrogram_view')
+                and getattr(self.ui_controller.spectrogram_view, 'is_waterfall', False)
+            )
+            filter_is_vert = (not is_spec) or is_wf
             filter_bounds = getattr(self.ui_controller, 'filter_bounds', [])
             sorted_fb = sorted(filter_bounds)
             for i, b_val in enumerate(sorted_fb):
-                if dist_to_horizontal(b_val) < HIT:
+                if dist_to_line(b_val, filter_is_vert) < HIT:
                     individually_locked = (i == 0 and lock_m1) or (i == 1 and lock_m2)
                     if not individually_locked or pair_locked:
-                        self.setCursor(Qt.CursorShape.SizeVerCursor)
+                        self.setCursor(
+                            Qt.CursorShape.SizeHorCursor if filter_is_vert else Qt.CursorShape.SizeVerCursor
+                        )
                         found_near = True
                         break
 
@@ -467,8 +498,11 @@ class CustomViewBox(pg.ViewBox):
             return
             
         if ev.button() == Qt.MouseButton.LeftButton:
-            s = self.ui_controller.settings_mgr
-            zoom_key = s.get('keybinds/zoom_mode', 'Ctrl')
+            s = getattr(self.ui_controller, 'settings_mgr', None)
+            if s is None:
+                pw = getattr(self.ui_controller, 'parent_window', None)
+                s = getattr(pw, 'settings_mgr', None) if pw is not None else None
+            zoom_key = s.get('keybinds/zoom_mode', 'Ctrl') if s is not None else 'Ctrl'
             is_zoom_mod = (zoom_key in ("Ctrl", "Control") and bool(ev.modifiers() & Qt.KeyboardModifier.ControlModifier))
             
             if ev.isStart():
@@ -518,25 +552,30 @@ class CustomViewBox(pg.ViewBox):
                         curr_v = self.mapSceneToView(ev.scenePos())
                         
                         xr, yr = self.viewRange()
-                        if xr is not None and yr is not None:
-                            x_min, x_max = min(xr), max(xr)
-                            y_min, y_max = min(yr), max(yr)
-                            curr_v = pg.QtCore.QPointF(
-                                max(x_min, min(x_max, curr_v.x())),
-                                max(y_min, min(y_max, curr_v.y()))
-                            )
+                        if xr is None or yr is None:
+                            ev.accept()
+                            return
+                        x_min, x_max = min(xr), max(xr)
+                        y_min, y_max = min(yr), max(yr)
+                        curr_v = pg.QtCore.QPointF(
+                            max(x_min, min(x_max, curr_v.x())),
+                            max(y_min, min(y_max, curr_v.y()))
+                        )
                             
                         p1, p2 = self.zoom_start_v, curr_v
                         
-                        # Detect Zoom Type
+                        # Detect Zoom Type (guard against zero axis span)
                         dx, dy = abs(p2.x() - p1.x()), abs(p2.y() - p1.y())
-                        ndx, ndy = dx / (xr[1]-xr[0]), dy / (yr[1]-yr[0])
+                        x_span = abs(xr[1] - xr[0])
+                        y_span = abs(yr[1] - yr[0])
+                        ndx = (dx / x_span) if x_span > 1e-18 else 0.0
+                        ndy = (dy / y_span) if y_span > 1e-18 else 0.0
                         
                         path = pg.QtGui.QPainterPath()
-                        theme = str(s.get("ui/theme", "Dark")).lower()
+                        theme = str(s.get("ui/theme", "Dark") if s is not None else "Dark").lower()
                         default_box_color = "#000000" if theme == "light" else "#ffffff"
-                        box_color = s.get(f"ui/{theme}/zoom_box_color", default_box_color) or default_box_color
-                        box_style_name = s.get(f"ui/{theme}/zoom_box_style", "DashLine") or "DashLine"
+                        box_color = (s.get(f"ui/{theme}/zoom_box_color", default_box_color) if s is not None else None) or default_box_color
+                        box_style_name = (s.get(f"ui/{theme}/zoom_box_style", "DashLine") if s is not None else None) or "DashLine"
                         
                         style_map = {
                             "SolidLine": Qt.PenStyle.SolidLine,
@@ -594,9 +633,12 @@ class CustomViewBox(pg.ViewBox):
                 if ev.isStart():
                     self._overlay_drag_start = self.mapSceneToView(ev.buttonDownScenePos())
                     self._overlay_preview = pg.QtWidgets.QGraphicsPathItem()
-                    bc = self.ui_controller.settings_mgr.get(
-                        f"ui/{self.ui_controller.settings_mgr.get('ui/theme','Dark').lower()}/time_marker_color",
-                        '#008800')
+                    if s is not None:
+                        bc = s.get(
+                            f"ui/{str(s.get('ui/theme', 'Dark')).lower()}/time_marker_color",
+                            '#008800')
+                    else:
+                        bc = '#008800'
                     self._overlay_preview.setPen(pg.mkPen(bc, width=2, style=Qt.PenStyle.DashLine))
                     c = QtGui.QColor(bc); c.setAlpha(30)
                     self._overlay_preview.setBrush(QtGui.QBrush(c))
@@ -630,15 +672,6 @@ class CustomViewBox(pg.ViewBox):
                         path = pg.QtGui.QPainterPath()
                         if shape_val == 'RECT':
                             path.addRect(pg.QtCore.QRectF(p1, p2))
-                        elif shape_val == 'ELLIPSE':
-                            path.addEllipse(pg.QtCore.QRectF(p1, p2))
-                        elif shape_val == 'POLYGON':
-                            t_min, t_max = min(t0, t1), max(t0, t1)
-                            f_min, f_max = min(f0, f1), max(f0, f1)
-                            path.moveTo((t_min + t_max) / 2, f_max)
-                            path.lineTo(t_max, f_min)
-                            path.lineTo(t_min, f_min)
-                            path.closeSubpath()
                         elif shape_val == 'X_REGION':
                             # X_REGION = time band
                             # Standard: drag left-right (x carries time) → vertical stripe
@@ -675,22 +708,24 @@ class CustomViewBox(pg.ViewBox):
                                     pg.QtCore.QPointF(xr_v[0], f0),
                                     pg.QtCore.QPointF(xr_v[1], f1)))
                         elif shape_val == 'LINE':
-                            # LINE = time line: vertical in standard, horizontal in waterfall
+                            # LINE = time line: vertical (at x=p1.x()) in standard,
+                            # horizontal (at y=p1.y()) in waterfall
                             xr_v = self.viewRange()[0]
                             yr_v = self.viewRange()[1]
                             if waterfall:
-                                path.moveTo(xr_v[0], t0)
-                                path.lineTo(xr_v[1], t0)
+                                path.moveTo(xr_v[0], f0)
+                                path.lineTo(xr_v[1], f0)
                             else:
                                 path.moveTo(t0, yr_v[0])
                                 path.lineTo(t0, yr_v[1])
                         elif shape_val == 'HLINE':
-                            # HLINE = freq line: horizontal in standard, vertical in waterfall
+                            # HLINE = freq line: horizontal (at y=p1.y()) in standard,
+                            # vertical (at x=p1.x()) in waterfall
                             xr_v = self.viewRange()[0]
                             yr_v = self.viewRange()[1]
                             if waterfall:
-                                path.moveTo(f0, yr_v[0])
-                                path.lineTo(f0, yr_v[1])
+                                path.moveTo(t0, yr_v[0])
+                                path.lineTo(t0, yr_v[1])
                             else:
                                 path.moveTo(xr_v[0], f0)
                                 path.lineTo(xr_v[1], f0)
@@ -699,7 +734,7 @@ class CustomViewBox(pg.ViewBox):
                 ev.accept()
             else:
                 # --- Marker Logic ---
-                if self.ui_controller.interaction_mode in ['TIME', 'FREQ', 'MAG', 'Y', 'FILTER', 'TIME_ENDLESS', 'FREQ_ENDLESS', 'MAG_ENDLESS', 'STATS']:
+                if drag_mode in ['TIME', 'FREQ', 'MAG', 'Y', 'FILTER', 'TIME_ENDLESS', 'FREQ_ENDLESS', 'MAG_ENDLESS', 'STATS']:
                     if ev.isStart():
                         self.ui_controller.place_marker(ev.buttonDownScenePos(), drag_mode=True, source_vb=self)
                     elif ev.isFinish():
@@ -843,13 +878,15 @@ class CustomViewBox(pg.ViewBox):
                     def _copy_ov_text(_c=False, o=top_ov):
                         import json
                         cb = QtWidgets.QApplication.clipboard()
-                        if cb is not None:
-                            if "bits" in o.metadata:
-                                cb.setText(str(o.metadata["bits"]))
-                            elif o.hover_str:
-                                cb.setText(o.hover_str)
-                            else:
-                                cb.setText(json.dumps(o.metadata, indent=2, default=str))
+                        if cb is None:
+                            return
+                        meta = o.metadata if isinstance(o.metadata, dict) else {}
+                        if "bits" in meta and meta["bits"] is not None:
+                            cb.setText(_format_overlay_bits_for_clipboard(meta["bits"]))
+                        elif o.hover_str:
+                            cb.setText(o.hover_str)
+                        else:
+                            cb.setText(json.dumps(meta, indent=2, default=str))
                     copy_act.triggered.connect(_copy_ov_text)
 
                 if hasattr(self.ui_controller, 'marker_panel') and hasattr(self.ui_controller.marker_panel, '_on_overlay_edit'):
@@ -877,18 +914,35 @@ class CustomViewBox(pg.ViewBox):
         view_all_act = menu.addAction("View All")
         view_all_act.triggered.connect(self.ui_controller.reset_zoom)
         
+        is_freq_popup = (
+            getattr(self.ui_controller, 'primary_mode', None) == 'FREQ'
+            or type(self.ui_controller).__name__ == 'FrequencyDomainView'
+            or getattr(self.ui_controller, '_active_primary_mode', None) == 'FREQ'
+        )
         if is_spec:
-            uz_x = menu.addAction("Unzoom Time")
-            uz_y = menu.addAction("Unzoom Freq")
-        elif type(self.ui_controller).__name__ == "TimeDomainView":
-            uz_x = menu.addAction("Unzoom Time")
-            uz_y = menu.addAction("Unzoom Amplitude")
-        else:
+            uz_time = menu.addAction("Unzoom Time")
+            uz_freq = menu.addAction("Unzoom Freq")
+            is_wf = bool(
+                hasattr(self.ui_controller, 'spectrogram_view')
+                and getattr(self.ui_controller.spectrogram_view, 'is_waterfall', False)
+            )
+            if is_wf:
+                # In Waterfall mode, Y = Time and X = Freq
+                uz_time.triggered.connect(self.ui_controller.reset_zoom_y)
+                uz_freq.triggered.connect(self.ui_controller.reset_zoom_x)
+            else:
+                uz_time.triggered.connect(self.ui_controller.reset_zoom_x)
+                uz_freq.triggered.connect(self.ui_controller.reset_zoom_y)
+        elif is_freq_popup:
             uz_x = menu.addAction("Unzoom Freq")
             uz_y = menu.addAction("Unzoom Magnitude")
-            
-        uz_x.triggered.connect(self.ui_controller.reset_zoom_x)
-        uz_y.triggered.connect(self.ui_controller.reset_zoom_y)
+            uz_x.triggered.connect(self.ui_controller.reset_zoom_x)
+            uz_y.triggered.connect(self.ui_controller.reset_zoom_y)
+        else:
+            uz_x = menu.addAction("Unzoom Time")
+            uz_y = menu.addAction("Unzoom Amplitude")
+            uz_x.triggered.connect(self.ui_controller.reset_zoom_x)
+            uz_y.triggered.connect(self.ui_controller.reset_zoom_y)
         
         clear_markers_act = menu.addAction("Clear All Markers")
         clear_markers_act.triggered.connect(self.ui_controller.clear_all_markers)
@@ -925,14 +979,19 @@ class CustomViewBox(pg.ViewBox):
                              getattr(self.ui_controller, 'markers_time', [])
         else:
             # Popup View (Time or Frequency)
-            mode = getattr(self.ui_controller, 'interaction_mode', 'TIME')
+            mode = getattr(self.ui_controller, 'interaction_mode', 'FREQ' if is_freq_popup else 'TIME')
+            if mode in ['ZOOM', 'MOVE', 'STATS']:
+                mp = getattr(self.ui_controller, 'marker_panel', None)
+                mode = getattr(mp, 'last_marker_mode', 'FREQ' if is_freq_popup else 'TIME') if mp else ('FREQ' if is_freq_popup else 'TIME')
             if mode in ['MAG', 'Y', 'MAG_ENDLESS']:
                 y_label = getattr(self.ui_controller, 'y_label_text', '')
                 if 'ENDLESS' in mode:
                     active_markers = getattr(self.ui_controller, 'markers_y_endless_dict', {}).get(y_label, [])
                 else:
                     active_markers = getattr(self.ui_controller, 'markers_y_dict', {}).get(y_label, [])
-            elif mode in ['FREQ', 'FREQ_ENDLESS']:
+            elif mode == 'FILTER':
+                active_markers = getattr(self.ui_controller, 'filter_bounds', [])
+            elif mode in ['FREQ', 'FREQ_ENDLESS'] or is_freq_popup:
                 active_markers = getattr(self.ui_controller, 'markers_freq_endless', []) if 'ENDLESS' in mode else \
                                  getattr(self.ui_controller, 'markers_freq', [])
             else:
@@ -974,10 +1033,8 @@ class CustomViewBox(pg.ViewBox):
             grid_freq_track_act.triggered.connect(lambda checked: self.ui_controller.toggle_tracking('FREQ', checked))
         else:
             menu.addSeparator()
-            mode = getattr(self.ui_controller, 'interaction_mode', 'TIME')
-            is_freq_popup = ('FREQ' in mode)
             
-            # Main Axis Grid Submenu (Time or Frequency)
+            # Main Axis Grid Submenu (Time or Frequency) — determined by controller type, not transient mode
             main_axis_name = "Frequency" if is_freq_popup else "Time"
             grid_main_menu = menu.addMenu(f"{main_axis_name} Grid")
             main_markers = getattr(self.ui_controller, 'markers_freq', []) if is_freq_popup else \
@@ -1030,3 +1087,199 @@ class CustomViewBox(pg.ViewBox):
         export_act.triggered.connect(open_export)
         
         menu.exec(ev.screenPos().toPoint())
+
+
+def _max_downsample_axis(arr: np.ndarray, factor: int, axis: int, has_nans: bool) -> np.ndarray:
+    """Peak-preserving (max-hold) block downsampling along a single array axis."""
+    if factor <= 1:
+        return arr
+    n_pts = int(arr.shape[axis] // factor)
+    if n_pts <= 0:
+        return arr
+    sl = [slice(None)] * arr.ndim
+    sl[axis] = slice(0, n_pts * factor)
+    trimmed = arr[tuple(sl)]
+    shape = list(trimmed.shape)
+    shape[axis] = n_pts
+    shape.insert(axis + 1, factor)
+    reshaped = trimmed.reshape(tuple(shape))
+    if has_nans:
+        return np.nanmax(reshaped, axis=axis + 1)
+    return reshaped.max(axis=axis + 1)
+
+
+class PeakImageItem(pg.ImageItem):
+    """pg.ImageItem subclass using peak-preserving (max-hold) auto-downsampling.
+
+    pyqtgraph's default ``autoDownsample=True`` averages adjacent pixels in dB
+    space, which washes narrowband tones and short RF pulses into the noise
+    floor when zoomed out. Max-hold downsampling preserves peak signal energy
+    across zoomed-out spectrogram overviews without altering the underlying
+    ``self.image`` array.
+    """
+
+    def render(self):
+        if self.image is None or self.image.size == 0 or not self.autoDownsample:
+            super().render()
+            return
+
+        xds, yds = self._computeDownsampleFactors()
+        if xds is None:
+            return
+        if xds <= 1 and yds <= 1:
+            super().render()
+            return
+
+        orig_image = self.image
+        orig_nans = self._imageHasNans
+        if orig_nans is None:
+            has_nans = bool(orig_image.dtype.kind == 'f' and np.isnan(orig_image.min()))
+        else:
+            has_nans = bool(orig_nans)
+
+        axes = (1, 0) if self.axisOrder == 'row-major' else (0, 1)
+        ds = _max_downsample_axis(orig_image, int(xds), axes[0], has_nans)
+        ds = _max_downsample_axis(ds, int(yds), axes[1], has_nans)
+        if ds.size == 0:
+            return
+
+        self.image = ds
+        self.autoDownsample = False
+        self._imageHasNans = has_nans
+        try:
+            super().render()
+        finally:
+            self.image = orig_image
+            self.autoDownsample = True
+            self._imageHasNans = orig_nans
+            self._lastDownsample = (xds, yds)
+
+
+_MONOCHROME_SVG_PATHS = {
+    "gear": (
+        '<path d="M6.81 3.04L6.92 1.18L9.08 1.18L9.19 3.04A5.1 5.1 0 0 1 10.66 3.65'
+        'L12.06 2.42L13.58 3.94L12.35 5.34A5.1 5.1 0 0 1 12.96 6.81'
+        'L14.82 6.92L14.82 9.08L12.96 9.19A5.1 5.1 0 0 1 12.35 10.66'
+        'L13.58 12.06L12.06 13.58L10.66 12.35A5.1 5.1 0 0 1 9.19 12.96'
+        'L9.08 14.82L6.92 14.82L6.81 12.96A5.1 5.1 0 0 1 5.34 12.35'
+        'L3.94 13.58L2.42 12.06L3.65 10.66A5.1 5.1 0 0 1 3.04 9.19'
+        'L1.18 9.08L1.18 6.92L3.04 6.81A5.1 5.1 0 0 1 3.65 5.34'
+        'L2.42 3.94L3.94 2.42L5.34 3.65A5.1 5.1 0 0 1 6.81 3.04Z'
+        'M8 5.4A2.6 2.6 0 1 0 8 10.6A2.6 2.6 0 1 0 8 5.4Z" '
+        'fill="{c}" fill-rule="evenodd"/>'
+    ),
+    "logs": (
+        '<rect x="2.5" y="2" width="11" height="12" rx="1.5" fill="none" stroke="{c}" stroke-width="1.4"/>'
+        '<path d="M5 5.5h6M5 8h6M5 10.5h4" stroke="{c}" stroke-width="1.3" stroke-linecap="round"/>'
+    ),
+    "eye": (
+        '<path d="M1.5 8s2.5-4.2 6.5-4.2S14.5 8 14.5 8s-2.5 4.2-6.5 4.2S1.5 8 1.5 8z" '
+        'fill="none" stroke="{c}" stroke-width="1.4"/>'
+        '<circle cx="8" cy="8" r="2" fill="{c}"/>'
+    ),
+    "eye_off": (
+        '<path d="M2 2l12 12" stroke="{c}" stroke-width="1.5" stroke-linecap="round"/>'
+        '<path d="M5.2 4.3A7 7 0 0 1 8 3.8c4 0 6.5 4.2 6.5 4.2a11 11 0 0 1-2.2 2.7'
+        'M10.8 11.7A7 7 0 0 1 8 12.2c-4 0-6.5-4.2-6.5-4.2a11 11 0 0 1 2.2-2.7" '
+        'fill="none" stroke="{c}" stroke-width="1.4" stroke-linecap="round"/>'
+    ),
+    "trash": (
+        '<path d="M2.5 4.5h11M6 4.5V3h4v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5" '
+        'fill="none" stroke="{c}" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>'
+    ),
+    "swap": (
+        '<path d="M3 5.5h10M10.5 3L13 5.5L10.5 8M13 10.5H3M5.5 8L3 10.5L5.5 13" '
+        'fill="none" stroke="{c}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>'
+    ),
+    "reset": (
+        '<path d="M4.45 5.05A4.9 4.9 0 1 1 3.96 10.65" fill="none" stroke="{c}" '
+        'stroke-width="1.65" stroke-linecap="round"/>'
+        '<path d="M3.1 6.3L6.8 5.4L3.6 2.6Z" fill="{c}" stroke="{c}" '
+        'stroke-width="0.4" stroke-linejoin="round"/>'
+    ),
+    "star": (
+        '<path d="M8.0 1.9L9.62 6.08L14.09 6.32L10.62 9.15L11.76 13.48'
+        'L8.0 11.05L4.24 13.48L5.38 9.15L1.91 6.32L6.38 6.08Z" '
+        'fill="{c}" stroke="{c}" stroke-width="0.6" stroke-linejoin="round"/>'
+    ),
+    "star_outline": (
+        '<path d="M8.0 1.9L9.62 6.08L14.09 6.32L10.62 9.15L11.76 13.48'
+        'L8.0 11.05L4.24 13.48L5.38 9.15L1.91 6.32L6.38 6.08Z" '
+        'fill="none" stroke="{c}" stroke-width="1.35" stroke-linejoin="round"/>'
+    ),
+    "lock": (
+        '<path d="M4.6 6.8h6.8a1.4 1.4 0 0 1 1.4 1.4v4.6a1.4 1.4 0 0 1-1.4 1.4H4.6'
+        'a1.4 1.4 0 0 1-1.4-1.4V8.2a1.4 1.4 0 0 1 1.4-1.4Z'
+        'M8 9.2a1.25 1.25 0 1 0 0 2.5a1.25 1.25 0 1 0 0-2.5Z" '
+        'fill="{c}" fill-rule="evenodd"/>'
+        '<path d="M5.3 7V5a2.7 2.7 0 0 1 5.4 0v2" '
+        'fill="none" stroke="{c}" stroke-width="1.6" stroke-linecap="round"/>'
+    ),
+    "unlock": (
+        '<path d="M4.6 6.8h6.8a1.4 1.4 0 0 1 1.4 1.4v4.6a1.4 1.4 0 0 1-1.4 1.4H4.6'
+        'a1.4 1.4 0 0 1-1.4-1.4V8.2a1.4 1.4 0 0 1 1.4-1.4Z'
+        'M8 9.2a1.25 1.25 0 1 0 0 2.5a1.25 1.25 0 1 0 0-2.5Z" '
+        'fill="{c}" fill-rule="evenodd"/>'
+        '<path d="M5.3 7V4.8a2.7 2.7 0 0 1 5.1-1.1" '
+        'fill="none" stroke="{c}" stroke-width="1.6" stroke-linecap="round"/>'
+    ),
+    "edit": (
+        '<path d="M11.5 2.0l2.5 2.5-1.3 1.3-2.5-2.5L11.5 2.0z'
+        'M9.4 4.1l2.5 2.5-6.4 6.4-3.1.6.6-3.1 6.4-6.4z" fill="{c}"/>'
+    ),
+    "docs": (
+        '<circle cx="8" cy="8" r="6" fill="none" stroke="{c}" stroke-width="1.4"/>'
+        '<path d="M8 7.3v3.5" stroke="{c}" stroke-width="1.6" stroke-linecap="round"/>'
+        '<circle cx="8" cy="4.9" r="0.9" fill="{c}"/>'
+    ),
+    "play": (
+        '<path d="M4.6 3.1L12.6 8L4.6 12.9Z" '
+        'fill="{c}" stroke="{c}" stroke-width="1.2" stroke-linejoin="round"/>'
+    ),
+    "inspect": (
+        '<path d="M3 2.5h6.5a1 1 0 0 1 1 1v2.2M3 2.5a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h4.2" '
+        'fill="none" stroke="{c}" stroke-width="1.35" stroke-linecap="round"/>'
+        '<path d="M4.5 5.5h3.5M4.5 8h2.2" stroke="{c}" stroke-width="1.25" stroke-linecap="round"/>'
+        '<circle cx="10.6" cy="10.4" r="2.7" fill="none" stroke="{c}" stroke-width="1.35"/>'
+        '<path d="M12.6 12.4L14.2 14.0" stroke="{c}" stroke-width="1.6" stroke-linecap="round"/>'
+    ),
+}
+
+
+def make_monochrome_svg_icon(name: str, color: str, size: int = 14) -> QtGui.QIcon:
+    """Render a crisp, theme-colored monochrome SVG vector icon as a QIcon."""
+    body = _MONOCHROME_SVG_PATHS.get(name)
+    if not body:
+        return QtGui.QIcon()
+    svg = (
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{size}" height="{size}" '
+        f'viewBox="0 0 16 16">{body.format(c=color)}</svg>'
+    ).encode("utf-8")
+    pm = QtGui.QPixmap()
+    if pm.loadFromData(svg, "SVG"):
+        return QtGui.QIcon(pm)
+    return QtGui.QIcon()
+
+
+def make_orbit_svg_icon(theme: str = "Dark", size: int = 14) -> QtGui.QIcon:
+    """Render a simplified 16x16 vector icon of the OrBit app logo as a QIcon."""
+    if theme == "Light":
+        pillar, ring, rear, sat = "#1d4ed8", "#0284c7", "#0284c7", "#0ea5e9"
+    else:
+        pillar, ring, rear, sat = "#0284c7", "#38bdf8", "#0284c7", "#00f2fe"
+    svg = (
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{size}" height="{size}" viewBox="0 0 16 16">'
+        f'<g transform="translate(8,8) rotate(-26)">'
+        f'<path d="M-6.2 0A6.2 2.4 0 0 1 6.2 0" fill="none" stroke="{rear}" '
+        f'stroke-width="1.1" stroke-opacity="0.55" stroke-linecap="round"/></g>'
+        f'<rect x="6.5" y="2.0" width="3.0" height="12.0" rx="1.5" fill="{pillar}"/>'
+        f'<g transform="translate(8,8) rotate(-26)">'
+        f'<path d="M6.2 0A6.2 2.4 0 0 1 -6.2 0" fill="none" stroke="{ring}" '
+        f'stroke-width="1.45" stroke-linecap="round"/></g>'
+        f'<circle cx="4.0" cy="9.8" r="1.5" fill="{sat}"/>'
+        f'</svg>'
+    ).encode("utf-8")
+    pm = QtGui.QPixmap()
+    if pm.loadFromData(svg, "SVG"):
+        return QtGui.QIcon(pm)
+    return QtGui.QIcon()

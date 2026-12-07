@@ -105,19 +105,7 @@ class MarkerManagerMixin:
                     self.active_drag_filter_bound_idx = 0 if val < center else 1
 
                 self.filter_marker_order = list(self.filter_bounds)
-                if not self.filter_region:
-                    self.filter_region = pg.LinearRegionItem(
-                        values=self.filter_bounds, orientation=filter_orient,
-                        brush=pg.mkBrush(255, 100, 0, 40), pen=pg.mkPen('#ff6400', width=2),
-                        movable=False
-                    )
-                    self.filter_region.setZValue(9)
-                    self.filter_region.sigRegionChanged.connect(self.on_filter_region_changed)
-                    self.filter_region.sigRegionChangeFinished.connect(self.on_filter_region_finished)
-                    if self.filter_region not in self.spectrogram_view.plot_item.items:
-                        self.spectrogram_view.plot_item.addItem(self.filter_region)
-                self.filter_region.setRegion(self.filter_bounds)
-                self.filter_region.show()
+                self._ensure_filter_region(self.filter_bounds, waterfall)
                 if self.filter_line: self.filter_line.hide()
                 self.sync_multi_row_markers()
                 self.update_marker_info()
@@ -129,7 +117,11 @@ class MarkerManagerMixin:
                 best_idx = -1
                 min_dist = hit_threshold
 
+                lock_m1 = (len(self.filter_bounds) == 2 and self.marker_panel.btn_lock_m1.isChecked())
+                lock_m2 = (len(self.filter_bounds) == 2 and self.marker_panel.btn_lock_m2.isChecked())
                 for i, b_val in enumerate(self.filter_bounds):
+                    if (lock_m1 and i == 0) or (lock_m2 and i == 1):
+                        continue
                     if waterfall:
                         p_scene = vb.mapViewToScene(pg.Point(b_val, 0))
                         dist = abs(scene_pos.x() - p_scene.x())
@@ -142,11 +134,17 @@ class MarkerManagerMixin:
                 
                 if best_idx != -1:
                     old_v = self.filter_bounds[best_idx]
+                    crossed = False
+                    if len(self.filter_bounds) == 2 and (lock_m1 or lock_m2):
+                        other_v = self.filter_bounds[1 - best_idx]
+                        crossed = (lock_m1 and best_idx == 1 and val < other_v) or (lock_m2 and best_idx == 0 and val > other_v)
                     self.filter_bounds[best_idx] = val
                     if old_v in self.filter_marker_order:
                         oidx = self.filter_marker_order.index(old_v)
                         self.filter_marker_order[oidx] = val
                     self.filter_bounds.sort()
+                    if crossed:
+                        self.marker_panel.flip_m_lock()
                     try:
                         self.active_drag_filter_bound_idx = self.filter_bounds.index(val)
                     except ValueError:
@@ -159,48 +157,32 @@ class MarkerManagerMixin:
                     self.update_marker_info()
                     return
 
-            # 2. No hit - Place new bound or replace oldest in PLACEMENT ORDER
-            if len(self.filter_marker_order) >= 2:
-                oldest_v = self.filter_marker_order.pop(0)
-                if oldest_v in self.filter_bounds:
-                    self.filter_bounds.remove(oldest_v)
+            # 2. No hit - Place new bound or replace oldest in PLACEMENT ORDER (respecting M1/M2 locks)
+            lock_m1 = (len(self.filter_bounds) == 2 and self.marker_panel.btn_lock_m1.isChecked())
+            lock_m2 = (len(self.filter_bounds) == 2 and self.marker_panel.btn_lock_m2.isChecked())
+            if lock_m1 or lock_m2:
+                locked_v = self.filter_bounds[0] if lock_m1 else self.filter_bounds[1]
+                crossed = (lock_m1 and val < locked_v) or (lock_m2 and val > locked_v)
+                self.filter_bounds = sorted([locked_v, val])
+                self.filter_marker_order = [locked_v, val]
+                if crossed:
+                    self.marker_panel.flip_m_lock()
+            else:
+                if len(self.filter_marker_order) >= 2:
+                    oldest_v = self.filter_marker_order.pop(0)
+                    if oldest_v in self.filter_bounds:
+                        self.filter_bounds.remove(oldest_v)
 
-            self.filter_marker_order.append(val)
-            self.filter_bounds.append(val)
-            self.filter_bounds.sort()
+                self.filter_marker_order.append(val)
+                self.filter_bounds.append(val)
+                self.filter_bounds.sort()
             self.active_drag_filter_bound_idx = self.filter_bounds.index(val)
             
             if len(self.filter_bounds) == 1:
-                if not self.filter_line:
-                    # In waterfall mode the single-bound preview is a vertical line
-                    filter_line_angle = 90 if waterfall else 0
-                    self.filter_line = pg.InfiniteLine(angle=filter_line_angle, pen=pg.mkPen('#ff6400', width=2, style=Qt.PenStyle.DashLine))
-                    self.filter_line.setZValue(10)
-                if self.filter_line not in self.spectrogram_view.plot_item.items:
-                    self.spectrogram_view.plot_item.addItem(self.filter_line)
-                self.filter_line.setPos(val)
-                self.filter_line.show()
+                self._ensure_filter_line(val, waterfall)
             else:
                 if self.filter_line: self.filter_line.hide()
-                f1 = self.filter_bounds[0]
-                f2 = self.filter_bounds[1]
-                if not self.filter_region:
-                    # Lazily create the region with the correct orientation
-                    self.filter_region = pg.LinearRegionItem(
-                        values=[f1, f2], orientation=filter_orient,
-                        brush=pg.mkBrush(255, 100, 0, 40), pen=pg.mkPen('#ff6400', width=2),
-                        movable=False
-                    )
-                    self.filter_region.setZValue(9)
-                    self.filter_region.sigRegionChanged.connect(self.on_filter_region_changed)
-                    self.filter_region.sigRegionChangeFinished.connect(self.on_filter_region_finished)
-
-                if self.filter_region not in self.spectrogram_view.plot_item.items:
-                    self.spectrogram_view.plot_item.addItem(self.filter_region)
-                else:
-                    self.filter_region.setRegion(self.filter_bounds)
-                    self.filter_region.show()
-                
+                self._ensure_filter_region(self.filter_bounds, waterfall)
                 self.filter_placed = True
             if hasattr(self.marker_panel, 'cb_bpf'):
                 self.marker_panel.cb_bpf.setEnabled(True)
@@ -258,16 +240,13 @@ class MarkerManagerMixin:
                 f_min, f_max = (0.0, self.time_duration) if is_time else (self.fc - self.rate/2, self.fc + self.rate/2)
                 
                 if self.marker_panel.btn_lock_delta.isChecked():
-                    new_other_v = old_v2 + shift
-                    if f_min <= val <= f_max and f_min <= new_other_v <= f_max:
-                        best_marker.setValue(val)
-                        other_marker.setValue(new_other_v)
+                    new_v1, new_v2 = self._clamp_delta_pair(old_v1, old_v2, val, f_min, f_max)
+                    best_marker.setValue(new_v1)
+                    other_marker.setValue(new_v2)
                 elif self.marker_panel.btn_lock_center.isChecked():
-                    center = (old_v1 + old_v2) / 2
-                    new_other_v = 2 * center - val
-                    if f_min <= val <= f_max and f_min <= new_other_v <= f_max:
-                        best_marker.setValue(val)
-                        other_marker.setValue(new_other_v)
+                    new_v1, new_v2 = self._clamp_center_pair(old_v1, old_v2, val, f_min, f_max)
+                    best_marker.setValue(new_v1)
+                    other_marker.setValue(new_v2)
             else:
                 best_marker.setValue(val)
 
@@ -345,21 +324,16 @@ class MarkerManagerMixin:
             other = active_markers[1] if dist1 < dist2 else active_markers[0]
             
             old_p = target.value()
-            shift = val - old_p
+            other_p = other.value()
             
             if self.marker_panel.btn_lock_delta.isChecked():
-                new_target_p = val
-                new_other_p = other.value() + shift
-                if curr_min <= new_target_p <= curr_max and curr_min <= new_other_p <= curr_max:
-                    target.setPos(new_target_p)
-                    other.setPos(new_other_p)
+                new_target_p, new_other_p = self._clamp_delta_pair(old_p, other_p, val, curr_min, curr_max)
+                target.setPos(new_target_p)
+                other.setPos(new_other_p)
             elif self.marker_panel.btn_lock_center.isChecked():
-                new_target_p = val
-                center = (m1_pos + m2_pos) / 2
-                new_other_p = 2 * center - new_target_p
-                if curr_min <= new_target_p <= curr_max and curr_min <= new_other_p <= curr_max:
-                    target.setPos(new_target_p)
-                    other.setPos(new_other_p)
+                new_target_p, new_other_p = self._clamp_center_pair(old_p, other_p, val, curr_min, curr_max)
+                target.setPos(new_target_p)
+                other.setPos(new_other_p)
             
             if drag_mode: self.active_drag_marker = target
             self.update_marker_info()
@@ -420,7 +394,20 @@ class MarkerManagerMixin:
                 }
                 style = style_map.get(str(style_name), Qt.PenStyle.DashLine)
                 
-                marker = pg.InfiniteLine(pos=val, angle=angle, movable=False, pen=pg.mkPen(color, width=2, style=style))
+                marker = pg.InfiniteLine(
+                    pos=val,
+                    angle=angle,
+                    movable=False,
+                    pen=pg.mkPen(color, width=2.5, style=style),
+                    label="T1" if is_time else "F1",
+                    labelOpts={
+                        "position": 0.96 if is_time else 0.04,
+                        "color": "#ffffff",
+                        "fill": pg.mkBrush(16, 18, 24, 210),
+                        "border": pg.mkPen(color, width=1.2),
+                        "movable": False,
+                    },
+                )
                 marker.setZValue(10)
                 self.spectrogram_view.plot_item.addItem(marker, ignoreBounds=True)
                 active_markers.append(marker)
@@ -485,8 +472,15 @@ class MarkerManagerMixin:
                     self.filter_bounds = [new_b0, new_b1]
                     self.active_drag_filter_bound_idx = 0 if new_v < center else 1
                 else:
+                    lock_m1 = self.marker_panel.btn_lock_m1.isChecked()
+                    lock_m2 = self.marker_panel.btn_lock_m2.isChecked()
+                    if (lock_m1 and idx == 0) or (lock_m2 and idx == 1):
+                        return
+                    crossed = (lock_m1 and idx == 1 and new_v < b0) or (lock_m2 and idx == 0 and new_v > b1)
                     self.filter_bounds[idx] = new_v
                     self.filter_bounds.sort()
+                    if crossed:
+                        self.marker_panel.flip_m_lock()
                     try:
                         self.active_drag_filter_bound_idx = self.filter_bounds.index(new_v)
                     except ValueError:
@@ -583,6 +577,9 @@ class MarkerManagerMixin:
                             half_delta_clamped = np.clip(abs(new_delta / 2), 0.0, max_half_delta)
                             sorted_m[0].setPos(center - half_delta_clamped); sorted_m[1].setPos(center + half_delta_clamped)
                     else:
+                        lock_m1 = self.marker_panel.btn_lock_m1.isChecked()
+                        lock_m2 = self.marker_panel.btn_lock_m2.isChecked()
+                        old_move_v = m_move.value()
                         if is_p1:
                             if abs(1 - k) > 1e-9:
                                 new_v = (g_prime - k * p_fixed) / (1 - k)
@@ -591,11 +588,13 @@ class MarkerManagerMixin:
                             if abs(k) > 1e-9:
                                 new_v = p_fixed + (g_prime - p_fixed) / k
                                 if f_min <= new_v <= f_max: m_move.setPos(new_v)
-                        
-                    # Crossing detection and swap
-                    if (active_markers[0].value() > active_markers[1].value()):
-                        active_markers[0], active_markers[1] = active_markers[1], active_markers[0]
-                        self.marker_panel.flip_m_lock()
+                        cur_move_v = m_move.value()
+                        crossed = (
+                            (lock_m1 and old_move_v >= p_fixed and cur_move_v < p_fixed) or
+                            (lock_m2 and old_move_v <= p_fixed and cur_move_v > p_fixed)
+                        )
+                        if crossed:
+                            self.marker_panel.flip_m_lock()
                 except ZeroDivisionError: pass
                 
             self.update_marker_info()
@@ -661,15 +660,17 @@ class MarkerManagerMixin:
                 self.active_drag_marker.setPos(2 * ct - potential_other_clamped)
                 other_marker.setPos(potential_other_clamped)
             else:
+                other_v = get_pos(other_marker)
                 self.active_drag_marker.setPos(new_v)
-                # Swap list order if the free marker crossed the locked one
+                # Flip lock ONLY when the free marker genuinely crosses the locked marker
                 lock_m1 = self.marker_panel.btn_lock_m1.isChecked()
                 lock_m2 = self.marker_panel.btn_lock_m2.isChecked()
-                if (lock_m1 or lock_m2) and len(active_markers) == 2:
-                    sorted_m = sorted(active_markers, key=lambda m: m.value())
-                    if active_markers[0] is not sorted_m[0]:  # order flipped
-                        active_markers[0], active_markers[1] = active_markers[1], active_markers[0]
-                        self.marker_panel.flip_m_lock()
+                crossed = (
+                    (lock_m1 and old_v >= other_v and new_v < other_v) or
+                    (lock_m2 and old_v <= other_v and new_v > other_v)
+                )
+                if crossed:
+                    self.marker_panel.flip_m_lock()
         else: self.active_drag_marker.setPos(new_v)
         self.update_marker_info()
 
@@ -694,23 +695,23 @@ class MarkerManagerMixin:
         if is_endless:
             markers = self.markers_time_endless if is_time else self.markers_freq_endless
             self.marker_panel.update_endless_list(markers, display_mode)
-            if self.interaction_mode not in ['ZOOM', 'MOVE']: return
-
+            if self.interaction_mode not in ['ZOOM', 'MOVE']:
+                self.sync_multi_row_markers()
+                return
 
         if is_filter:
-            if not getattr(self, 'filter_placed', False) and not getattr(self, 'filter_placing', False):
-                # Clear all widgets and return
-                for widgets in self.marker_panel.widgets:
-                    widgets['sec'].clear()
-                    widgets['sam'].clear()
-                self.marker_panel.delta_sec.clear()
-                self.marker_panel.delta_sam.clear()
-                self.marker_panel.center_sec.clear()
-                self.marker_panel.center_sam.clear()
-                return
-            if not self.filter_region: return
-            f1, f2 = self.filter_region.getRegion()
-            active_values = sorted([f1, f2])
+            fb = getattr(self, 'filter_bounds', []) or []
+            if len(fb) == 2:
+                active_values = sorted(fb)
+            elif getattr(self, 'filter_region', None) and self.filter_region.isVisible():
+                f1, f2 = self.filter_region.getRegion()
+                active_values = sorted([f1, f2])
+            elif len(fb) == 1:
+                active_values = [fb[0]]
+            elif getattr(self, 'filter_line', None) and self.filter_line.isVisible():
+                active_values = [self.filter_line.value()]
+            else:
+                active_values = []
         else:
             active_markers = self.markers_freq if is_freq else self.markers_time
             get_pos = lambda m: m.value()
@@ -726,8 +727,6 @@ class MarkerManagerMixin:
         self.marker_panel.center_sec.clear()
         self.marker_panel.center_sam.clear()
         self.marker_panel.center_inv.clear()
-
-        if not active_values: return
 
         for i, val in enumerate(active_values):
             if i >= 2: break
@@ -805,6 +804,13 @@ class MarkerManagerMixin:
             m1_p, m2_p = (len(active_values) >= 1), (len(active_values) >= 2)
             self.marker_panel.set_locks_enabled(m1_p, m2_p)
 
+        # Keep T1/T2 and F1/F2 marker edge badges aligned with sorted M1/M2 order
+        for prefix, mlist in (("T", self.markers_time), ("F", self.markers_freq)):
+            for idx, m in enumerate(sorted(mlist, key=lambda item: item.value()), start=1):
+                lbl = getattr(m, "label", None)
+                if lbl is not None:
+                    lbl.setFormat(f"{prefix}{idx}")
+
         self.update_grid('TIME')
         self.update_grid('FREQ')
         self.sync_multi_row_markers()
@@ -864,8 +870,15 @@ class MarkerManagerMixin:
                     self.update_marker_info()
                 return
 
+            lock_m1 = self.marker_panel.btn_lock_m1.isChecked()
+            lock_m2 = self.marker_panel.btn_lock_m2.isChecked()
+
             if name.startswith('m') and len(active_values) > int(name[1]):
                 idx, unit = int(name[1]), name[3:]
+                # Respect M1/M2 locks on direct marker text edits
+                if (idx == 0 and lock_m1) or (idx == 1 and lock_m2):
+                    self.update_marker_info()
+                    return
                 if is_freq or is_filter:
                     bin_val = max(1, min(val, self.fft_size))
                     new_p = np.clip(f_min + (bin_val - 1) * rbw if unit == 'sam' else val, f_min, f_max)
@@ -879,43 +892,54 @@ class MarkerManagerMixin:
                     old_v = new_region[idx]
                     
                     if len(new_region) == 2 and (self.marker_panel.btn_lock_delta.isChecked() or self.marker_panel.btn_lock_center.isChecked()):
-                        shift = new_p - old_v
                         other_idx = 1 - idx
                         other_old_v = new_region[other_idx]
                         
                         if self.marker_panel.btn_lock_delta.isChecked():
-                            other_new = other_old_v + shift
-                            if curr_min <= new_p <= curr_max and curr_min <= other_new <= curr_max:
-                                new_region[idx] = new_p
-                                new_region[other_idx] = other_new
+                            new_region[idx], new_region[other_idx] = self._clamp_delta_pair(
+                                old_v, other_old_v, new_p, curr_min, curr_max
+                            )
                         elif self.marker_panel.btn_lock_center.isChecked():
-                            center = (old_v + other_old_v) / 2
-                            other_new = 2 * center - new_p
-                            if curr_min <= new_p <= curr_max and curr_min <= other_new <= curr_max:
-                                new_region[idx] = new_p
-                                new_region[other_idx] = other_new
+                            new_region[idx], new_region[other_idx] = self._clamp_center_pair(
+                                old_v, other_old_v, new_p, curr_min, curr_max
+                            )
                     else:
+                        crossed = len(new_region) == 2 and (
+                            (lock_m1 and idx == 1 and new_p < new_region[0]) or
+                            (lock_m2 and idx == 0 and new_p > new_region[1])
+                        )
                         new_region[idx] = new_p
+                        if crossed:
+                            self.marker_panel.flip_m_lock()
                         
-                    self.filter_region.setRegion(new_region)
+                    self.filter_bounds = sorted(new_region)
+                    self.filter_marker_order = list(self.filter_bounds)
+                    self.filter_region.setRegion(self.filter_bounds)
                 elif len(active_values) == 2:
                     sorted_markers = sorted(active_markers, key=get_pos)
                     other_idx = 1 - idx
                     old_p = active_values[idx]
                     shift = new_p - old_p
                     if self.marker_panel.btn_lock_delta.isChecked():
-                        other_new = active_values[other_idx] + shift
-                        if curr_min <= other_new <= curr_max:
-                            sorted_markers[idx].setPos(new_p)
-                            sorted_markers[other_idx].setPos(other_new)
+                        new_v_m, new_v_o = self._clamp_delta_pair(
+                            old_p, active_values[other_idx], new_p, curr_min, curr_max
+                        )
+                        sorted_markers[idx].setPos(new_v_m)
+                        sorted_markers[other_idx].setPos(new_v_o)
                     elif self.marker_panel.btn_lock_center.isChecked():
-                        p1, p2 = active_values[0], active_values[1]
-                        ct = (p1 + p2) / 2
-                        other_new = 2 * ct - new_p
-                        if curr_min <= other_new <= curr_max:
-                            sorted_markers[idx].setPos(new_p)
-                            sorted_markers[other_idx].setPos(other_new)
-                    else: sorted_markers[idx].setPos(new_p)
+                        new_v_m, new_v_o = self._clamp_center_pair(
+                            old_p, active_values[other_idx], new_p, curr_min, curr_max
+                        )
+                        sorted_markers[idx].setPos(new_v_m)
+                        sorted_markers[other_idx].setPos(new_v_o)
+                    else:
+                        crossed = (
+                            (lock_m1 and idx == 1 and new_p < active_values[0]) or
+                            (lock_m2 and idx == 0 and new_p > active_values[1])
+                        )
+                        sorted_markers[idx].setPos(new_p)
+                        if crossed:
+                            self.marker_panel.flip_m_lock()
                 else: 
                     sorted_markers = sorted(active_markers, key=get_pos)
                     sorted_markers[idx].setPos(new_p)
@@ -926,26 +950,73 @@ class MarkerManagerMixin:
                 if 'delta' in name:
                     if is_freq or is_filter: new_dt_coords = np.clip((val - 1) * rbw if 'sam' in name else val, 0, self.rate)
                     else: new_dt_coords = np.clip((val - 1) / self.rate if 'sam' in name else val, 0, self.time_duration)
-                    m1_new, m2_new = ct_coords - new_dt_coords/2, ct_coords + new_dt_coords/2
-                    if curr_min <= m1_new and m2_new <= curr_max:
-                        if is_filter: self.filter_region.setRegion([m1_new, m2_new])
-                        else:
-                            sorted_markers = sorted(active_markers, key=get_pos)
-                            sorted_markers[0].setPos(m1_new)
-                            sorted_markers[1].setPos(m2_new)
+                    if lock_m1:
+                        m1_new = p1
+                        m2_new = float(np.clip(p1 + new_dt_coords, curr_min, curr_max))
+                    elif lock_m2:
+                        m2_new = p2
+                        m1_new = float(np.clip(p2 - new_dt_coords, curr_min, curr_max))
+                    else:
+                        max_half = max(0.0, min(ct_coords - curr_min, curr_max - ct_coords))
+                        half = min(new_dt_coords / 2.0, max_half)
+                        m1_new, m2_new = ct_coords - half, ct_coords + half
+                    if is_filter:
+                        self.filter_bounds = sorted([m1_new, m2_new])
+                        self.filter_marker_order = list(self.filter_bounds)
+                        self.filter_region.setRegion(self.filter_bounds)
+                    else:
+                        sorted_markers = sorted(active_markers, key=get_pos)
+                        sorted_markers[0].setPos(m1_new)
+                        sorted_markers[1].setPos(m2_new)
                 elif 'center' in name:
                     if is_freq or is_filter: new_ct_coords = np.clip((val - 1) * rbw + f_min if 'sam' in name else val, f_min, f_max)
                     else: new_ct_coords = np.clip((val - 1) / self.rate if 'sam' in name else val, 0.0, self.time_duration)
-                    m1_new, m2_new = new_ct_coords - dt_coords/2, new_ct_coords + dt_coords/2
-                    if curr_min <= m1_new and m2_new <= curr_max:
-                        if is_filter: self.filter_region.setRegion([m1_new, m2_new])
-                        else:
-                            sorted_markers = sorted(active_markers, key=get_pos)
-                            sorted_markers[0].setPos(m1_new)
-                            sorted_markers[1].setPos(m2_new)
+                    crossed = False
+                    if lock_m1:
+                        m1_new = p1
+                        m2_new = float(np.clip(2 * new_ct_coords - p1, curr_min, curr_max))
+                        crossed = (m2_new < m1_new)
+                    elif lock_m2:
+                        m2_new = p2
+                        m1_new = float(np.clip(2 * new_ct_coords - p2, curr_min, curr_max))
+                        crossed = (m1_new > m2_new)
+                    else:
+                        half = min(dt_coords / 2.0, max(0.0, (curr_max - curr_min) / 2.0))
+                        clamped_ct = float(np.clip(new_ct_coords, curr_min + half, curr_max - half))
+                        m1_new, m2_new = clamped_ct - half, clamped_ct + half
+                    lo_v, hi_v = min(m1_new, m2_new), max(m1_new, m2_new)
+                    if is_filter:
+                        self.filter_bounds = [lo_v, hi_v]
+                        self.filter_marker_order = list(self.filter_bounds)
+                        self.filter_region.setRegion(self.filter_bounds)
+                    else:
+                        sorted_markers = sorted(active_markers, key=get_pos)
+                        sorted_markers[0].setPos(m1_new)
+                        sorted_markers[1].setPos(m2_new)
+                    if crossed:
+                        self.marker_panel.flip_m_lock()
             self.update_marker_info()
             if is_filter: self.on_filter_region_finished()
         except ValueError: self.update_marker_info()
+
+    @staticmethod
+    def _clamp_delta_pair(p_move, p_other, target, lo, hi):
+        """Adaptively clamp a Delta-locked marker pair flush against [lo, hi]."""
+        shift = target - p_move
+        shift_min = max(lo - p_move, lo - p_other)
+        shift_max = min(hi - p_move, hi - p_other)
+        if shift_min > shift_max:
+            return p_move, p_other
+        actual = float(np.clip(shift, shift_min, shift_max))
+        return p_move + actual, p_other + actual
+
+    @staticmethod
+    def _clamp_center_pair(p_move, p_other, target, lo, hi):
+        """Adaptively clamp a Center-locked marker pair flush against [lo, hi]."""
+        center = (p_move + p_other) / 2.0
+        max_half = max(0.0, min(center - lo, hi - center))
+        clamped_target = float(np.clip(target, center - max_half, center + max_half))
+        return clamped_target, 2.0 * center - clamped_target
 
     def handle_lock_change(self, lock_type, checked):
         # Mutual exclusion between delta and center is already handled in the panel toggle handlers.
@@ -954,6 +1025,7 @@ class MarkerManagerMixin:
 
     def handle_marker_clear(self, mode):
         if mode == 'FILTER':
+            was_filtered = bool(getattr(self, 'filter_mode', None))
             # 1. Remove items from plot
             if self.filter_line:
                 self.spectrogram_view.plot_item.removeItem(self.filter_line)
@@ -970,12 +1042,18 @@ class MarkerManagerMixin:
             self.filter_mode = None
             
             if hasattr(self.marker_panel, 'cb_bpf'):
+                self.marker_panel.cb_bpf.blockSignals(True)
+                self.marker_panel.cb_bsf.blockSignals(True)
                 self.marker_panel.cb_bpf.setChecked(False)
                 self.marker_panel.cb_bsf.setChecked(False)
-            if hasattr(self.marker_panel, 'cb_bpf'):
+                self.marker_panel.cb_bpf.blockSignals(False)
+                self.marker_panel.cb_bsf.blockSignals(False)
                 self.marker_panel.cb_bpf.setEnabled(False)
                 self.marker_panel.cb_bsf.setEnabled(False)
             self.marker_panel._clear_marker_locks(mode)
+            self.sync_multi_row_markers()
+            if was_filtered and hasattr(self, 'start_processing'):
+                self.start_processing()
         elif mode == 'TIME_ENDLESS':
             # go through the overlay system so the overlay list stays in sync
             for marker in list(self.markers_time_endless):
@@ -1054,14 +1132,22 @@ class MarkerManagerMixin:
         
         for m in list(self.markers_time) + list(getattr(self, 'markers_time_endless', [])):
             val = m.value()
-            m.setPen(pg.mkPen(t_color, width=2, style=t_style))
+            m.setPen(pg.mkPen(t_color, width=2.5, style=t_style))
             m.setAngle(t_angle)
             m.setPos(val)
+            lbl = getattr(m, "label", None)
+            if lbl is not None and m in self.markers_time:
+                lbl.border = pg.mkPen(t_color, width=1.2)
+                lbl.update()
         for m in list(self.markers_freq) + list(getattr(self, 'markers_freq_endless', [])):
             val = m.value()
-            m.setPen(pg.mkPen(f_color, width=2, style=f_style))
+            m.setPen(pg.mkPen(f_color, width=2.5, style=f_style))
             m.setAngle(f_angle)
             m.setPos(val)
+            lbl = getattr(m, "label", None)
+            if lbl is not None and m in self.markers_freq:
+                lbl.border = pg.mkPen(f_color, width=1.2)
+                lbl.update()
         self.sync_multi_row_markers()
 
     def sync_multi_row_markers(self):
@@ -1099,54 +1185,74 @@ class MarkerManagerMixin:
                 self.spectrogram_view.is_waterfall,
                 self.settings_mgr.get("ui/theme", "Dark").lower(),
                 self.settings_mgr,
-                grid_time=self.grid_lines_time if getattr(self, 'grid_time_enabled', False) else [],
-                grid_freq=self.grid_lines_freq if getattr(self, 'grid_freq_enabled', False) else [],
+                grid_time=getattr(self, 'grid_lines_time', []) if getattr(self, 'grid_time_enabled', False) else [],
+                grid_freq=getattr(self, 'grid_lines_freq', []) if getattr(self, 'grid_freq_enabled', False) else [],
                 filter_bounds=active_filter_region_bounds,
                 filter_line_pos=filter_line_pos
             )
 
+    def _ensure_filter_line(self, val, waterfall, show=True):
+        """Ensure `self.filter_line` exists with the angle matching `waterfall`, is attached, and positioned at `val`."""
+        filter_line_angle = 90 if waterfall else 0
+        if not getattr(self, 'filter_line', None):
+            self.filter_line = pg.InfiniteLine(
+                angle=filter_line_angle,
+                pen=pg.mkPen('#ff6400', width=2, style=Qt.PenStyle.DashLine),
+            )
+            self.filter_line.setZValue(10)
+        else:
+            self.filter_line.setAngle(filter_line_angle)
+        if self.filter_line not in self.spectrogram_view.plot_item.items:
+            self.spectrogram_view.plot_item.addItem(self.filter_line)
+        self.filter_line.setPos(val)
+        if show:
+            self.filter_line.show()
+        else:
+            self.filter_line.hide()
+
+    def _ensure_filter_region(self, bounds, waterfall, show=True):
+        """Ensure `self.filter_region` exists with the orientation matching `waterfall` and is attached."""
+        filter_orient = 'vertical' if waterfall else 'horizontal'
+        sorted_bounds = sorted(bounds)
+        if getattr(self, 'filter_region', None) is not None:
+            if getattr(self.filter_region, 'orientation', None) != filter_orient:
+                if self.filter_region in self.spectrogram_view.plot_item.items:
+                    self.spectrogram_view.plot_item.removeItem(self.filter_region)
+                self.filter_region = None
+
+        if not getattr(self, 'filter_region', None):
+            self.filter_region = pg.LinearRegionItem(
+                values=sorted_bounds, orientation=filter_orient,
+                brush=pg.mkBrush(255, 100, 0, 40), pen=pg.mkPen('#ff6400', width=2),
+                movable=False
+            )
+            self.filter_region.setZValue(9)
+            self.filter_region.sigRegionChanged.connect(self.on_filter_region_changed)
+            self.filter_region.sigRegionChangeFinished.connect(self.on_filter_region_finished)
+        if self.filter_region not in self.spectrogram_view.plot_item.items:
+            self.spectrogram_view.plot_item.addItem(self.filter_region)
+        self.filter_region.setRegion(sorted_bounds)
+        if show:
+            self.filter_region.show()
+        else:
+            self.filter_region.hide()
+
     def restore_1row_filter_ui(self):
-        """Ensure 1-row filter_region and filter_line items are attached and visible on 1-row spectrogram_view."""
+        """Ensure 1-row filter_region and filter_line match orientation; show only in FILTER mode."""
         bounds = getattr(self, 'filter_bounds', None) or []
         waterfall = self.spectrogram_view.is_waterfall
-        filter_orient = 'vertical' if waterfall else 'horizontal'
+        in_filter_mode = (getattr(self, 'interaction_mode', None) == 'FILTER')
 
         if len(bounds) == 1:
-            val = bounds[0]
-            filter_line_angle = 90 if waterfall else 0
-            if not getattr(self, 'filter_line', None):
-                self.filter_line = pg.InfiniteLine(angle=filter_line_angle, pen=pg.mkPen('#ff6400', width=2, style=Qt.PenStyle.DashLine))
-                self.filter_line.setZValue(10)
-            else:
-                self.filter_line.setAngle(filter_line_angle)
-            if self.filter_line not in self.spectrogram_view.plot_item.items:
-                self.spectrogram_view.plot_item.addItem(self.filter_line)
-            self.filter_line.setPos(val)
-            self.filter_line.show()
+            self._ensure_filter_line(bounds[0], waterfall, show=in_filter_mode)
             if getattr(self, 'filter_region', None):
                 self.filter_region.hide()
         elif len(bounds) == 2:
-            f1, f2 = bounds[0], bounds[1]
             if getattr(self, 'filter_line', None):
                 self.filter_line.hide()
-
-            # Recreate filter_region if orientation changed
-            if getattr(self, 'filter_region', None) is not None:
-                if self.filter_region.orientation != filter_orient:
-                    if self.filter_region in self.spectrogram_view.plot_item.items:
-                        self.spectrogram_view.plot_item.removeItem(self.filter_region)
-                    self.filter_region = None
-
-            if not getattr(self, 'filter_region', None):
-                self.filter_region = pg.LinearRegionItem(
-                    values=[f1, f2], orientation=filter_orient,
-                    brush=pg.mkBrush(255, 100, 0, 40), pen=pg.mkPen('#ff6400', width=2),
-                    movable=False
-                )
-                self.filter_region.setZValue(9)
-                self.filter_region.sigRegionChanged.connect(self.on_filter_region_changed)
-                self.filter_region.sigRegionChangeFinished.connect(self.on_filter_region_finished)
-            if self.filter_region not in self.spectrogram_view.plot_item.items:
-                self.spectrogram_view.plot_item.addItem(self.filter_region)
-            self.filter_region.setRegion(sorted(bounds))
-            self.filter_region.show()
+            self._ensure_filter_region(bounds, waterfall, show=in_filter_mode)
+        else:
+            if getattr(self, 'filter_line', None):
+                self.filter_line.hide()
+            if getattr(self, 'filter_region', None):
+                self.filter_region.hide()

@@ -54,21 +54,22 @@ def _fmt_time(sec: float) -> str:
     if abs_s == 0:
         return "0.000000 s"
     if abs_s < 1e-3:
-        return f"{sec * 1e6:.3f} µs  ({sec:.9f} s)"
+        return f"{sec * 1e6:.3f} µs ({sec:.9f} s)"
     if abs_s < 1.0:
-        return f"{sec * 1e3:.4f} ms  ({sec:.6f} s)"
+        return f"{sec * 1e3:.4f} ms ({sec:.6f} s)"
     return f"{sec:.6f} s"
 
 
 def _fmt_freq(hz: float) -> str:
     """Format frequency in Hz with human-readable kHz/MHz/GHz."""
     abs_f = abs(hz)
+    raw = f"{hz:,.0f} Hz" if abs(hz - round(hz)) < 0.05 else f"{hz:,.1f} Hz"
     if abs_f >= 1e9:
-        return f"{hz / 1e9:.6f} GHz  ({hz:,.1f} Hz)"
+        return f"{hz / 1e9:.6f} GHz ({raw})"
     if abs_f >= 1e6:
-        return f"{hz / 1e6:.6f} MHz  ({hz:,.1f} Hz)"
+        return f"{hz / 1e6:.6f} MHz ({raw})"
     if abs_f >= 1e3:
-        return f"{hz / 1e3:.3f} kHz  ({hz:,.1f} Hz)"
+        return f"{hz / 1e3:.3f} kHz ({raw})"
     return f"{hz:.2f} Hz"
 
 
@@ -94,7 +95,7 @@ class OverlayInspectorDialog(QDialog):
         self.setWindowTitle(f"Overlay Inspector ({overlay.shape.value}){title_tag}")
 
         self._setup_ui()
-        auto_fit_dialog(self, preferred_size=(640, 520), min_size=(480, 360))
+        auto_fit_dialog(self, preferred_size=(780, 580), min_size=(580, 440))
 
     def changeEvent(self, event) -> None:
         from PyQt6.QtCore import QEvent
@@ -150,6 +151,10 @@ class OverlayInspectorDialog(QDialog):
                 background-color: {p.bg_main};
                 color: {p.text_main};
             }}
+            QLabel {{
+                color: {p.text_main};
+                background-color: transparent;
+            }}
             QFrame#card {{
                 background-color: {p.bg_widget};
                 border: 1px solid {p.border};
@@ -171,9 +176,9 @@ class OverlayInspectorDialog(QDialog):
                 color: {p.text_main};
                 border: 1px solid {p.border};
                 border-radius: 4px;
-                padding: 4px 6px;
+                padding: 3px 6px;
                 font-family: 'Consolas', 'Courier New', monospace;
-                font-size: 12px;
+                font-size: 11px;
             }}
             QTextBrowser#hover_browser {{
                 background-color: {p.bg_input};
@@ -222,33 +227,51 @@ class OverlayInspectorDialog(QDialog):
         # ── 1. Header Banner ─────────────────────────────────────────────
         header_card = QFrame()
         header_card.setObjectName("card")
-        hl = QHBoxLayout(header_card)
-        hl.setContentsMargins(10, 6, 10, 6)
-        hl.setSpacing(8)
+        hl_outer = QVBoxLayout(header_card)
+        hl_outer.setContentsMargins(10, 6, 10, 6)
+        hl_outer.setSpacing(4)
+
+        hl_top = QHBoxLayout()
+        hl_top.setContentsMargins(0, 0, 0, 0)
+        hl_top.setSpacing(8)
 
         swatch = QLabel()
-        swatch.setFixedSize(18, 18)
+        swatch.setFixedSize(16, 16)
         swatch_col = o.border_color or o.color or "#00aaff"
         swatch.setStyleSheet(
-            f"background-color: {swatch_col}; border: 1px solid #ffffff; border-radius: 4px;"
+            f"background-color: {swatch_col}; border: 1px solid {p.border}; border-radius: 4px;"
         )
-        hl.addWidget(swatch)
+        hl_top.addWidget(swatch)
 
         shape_badge = QLabel(o.shape.value)
         shape_badge.setStyleSheet(
             f"background-color: {p.accent_dim}; color: {p.accent}; "
             f"padding: 2px 8px; border-radius: 4px; font-weight: bold; font-size: 11px;"
         )
-        hl.addWidget(shape_badge)
+        hl_top.addWidget(shape_badge)
 
         title_lbl = QLabel(o.display_str if o.display_str else "(No Display Tag)")
         title_font = QFont("Segoe UI", 11, QFont.Weight.Bold)
         title_lbl.setFont(title_font)
-        hl.addWidget(title_lbl, 1)
+        title_lbl.setStyleSheet(f"color: {p.text_header};")
+        title_lbl.setWordWrap(True)
+        hl_top.addWidget(title_lbl, 1)
+        hl_outer.addLayout(hl_top)
+
+        hl_badges = QHBoxLayout()
+        hl_badges.setContentsMargins(0, 0, 0, 0)
+        hl_badges.setSpacing(8)
+
+        src_badge = QLabel(f"Source: {o.source}")
+        src_badge.setStyleSheet(
+            f"color: {p.text_dim}; font-size: 11px; padding: 2px 6px; "
+            f"border: 1px solid {p.border}; border-radius: 4px;"
+        )
+        hl_badges.addWidget(src_badge)
 
         if o.iq is not None and hasattr(o.iq, "__len__") and len(o.iq) > 0:
             iq_fs_str = f" @ {o.fs / 1e3:.1f} kHz" if o.fs else ""
-            iq_badge = QLabel(f"⚡ Cached IQ: {len(o.iq):,} samples{iq_fs_str}")
+            iq_badge = QLabel(f"● Cached IQ: {len(o.iq):,} samples{iq_fs_str}")
             iq_badge.setToolTip(
                 "This overlay has its narrowband baseband IQ cached in memory.\n"
                 "Downstream plugins (like FSK Demodulator) can re-run on it instantaneously."
@@ -258,14 +281,10 @@ class OverlayInspectorDialog(QDialog):
                 "border: 1px solid #00cc66; padding: 2px 8px; border-radius: 4px; "
                 "font-size: 11px; font-weight: bold;"
             )
-            hl.addWidget(iq_badge)
+            hl_badges.addWidget(iq_badge)
 
-        src_badge = QLabel(f"Source: {o.source}")
-        src_badge.setStyleSheet(
-            f"color: {p.text_dim}; font-size: 11px; padding: 2px 6px; "
-            f"border: 1px solid {p.border}; border-radius: 4px;"
-        )
-        hl.addWidget(src_badge)
+        hl_badges.addStretch()
+        hl_outer.addLayout(hl_badges)
 
         root.addWidget(header_card)
 
@@ -312,9 +331,9 @@ class OverlayInspectorDialog(QDialog):
         grid.setVerticalSpacing(4)
 
         geom_fields = [
-            ("t_start", _fmt_time(o.t_start), "f_start", _fmt_freq(o.f_start)),
-            ("t_end", _fmt_time(o.t_end), "f_end", _fmt_freq(o.f_end)),
-            ("t_center", _fmt_time(o.t_center), "f_center", _fmt_freq(o.f_center)),
+            ("Start Time", _fmt_time(o.t_start), "Start Freq", _fmt_freq(o.f_start)),
+            ("End Time", _fmt_time(o.t_end), "End Freq", _fmt_freq(o.f_end)),
+            ("Center Time", _fmt_time(o.t_center), "Center Freq", _fmt_freq(o.f_center)),
             ("Duration (Δt)", _fmt_time(o.duration), "Bandwidth (Δf)", _fmt_freq(o.bandwidth)),
         ]
         for r_idx, (l1, v1, l2, v2) in enumerate(geom_fields):
@@ -322,19 +341,28 @@ class OverlayInspectorDialog(QDialog):
             k1.setObjectName("field_label")
             e1 = QLineEdit(v1)
             e1.setReadOnly(True)
+            e1.setMinimumHeight(24)
+            e1.setCursorPosition(0)
+            e1.setToolTip(v1)
             k2 = QLabel(l2)
             k2.setObjectName("field_label")
             e2 = QLineEdit(v2)
             e2.setReadOnly(True)
+            e2.setMinimumHeight(24)
+            e2.setCursorPosition(0)
+            e2.setToolTip(v2)
             grid.addWidget(k1, r_idx, 0)
             grid.addWidget(e1, r_idx, 1)
             grid.addWidget(k2, r_idx, 2)
             grid.addWidget(e2, r_idx, 3)
 
+        grid.setColumnStretch(1, 3)
+        grid.setColumnStretch(3, 4)
+
         gl_outer.addLayout(grid)
-        geom_card.setMinimumHeight(108)
+        geom_card.setMinimumHeight(158)
         self.content_splitter.addWidget(geom_card)
-        splitter_sizes.append(125)
+        splitter_sizes.append(168)
 
         # ── 3. Full Hover Text (`hover_str`) ─────────────────────────────
         if o.hover_str:

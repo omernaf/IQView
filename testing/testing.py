@@ -27,11 +27,11 @@ def main():
     # filename = "samples/file_example_WAV_5MG.wav"
     # filename = "samples/temp.32fc"
     # filename = "samples/mavic_long_50MHz.mat"
-    # filename = "samples/mavic_long.mat"
+    filename = "samples/mavic_long.mat"
     # filename = "samples/burst_cw.32fc";
     # filename = "samples/QPSK_RC_10sps.32fc"
     # filename = "samples/LoRa_401MHz_4MHz/lora_process_energy_1.bin"
-    filename = "samples/fsk_fhss_low_coded_50MHz.32fc"
+    # filename = "samples/fsk_fhss_low_coded_50MHz.32fc"
     # filename = "samples/gnss_fs_4MHz_fc_1575.42MHz.16tc"
 
     # filename = "iqview_testdata/bad.mat"
@@ -51,9 +51,9 @@ def main():
         sys.executable, main_py,
         "-f", filename,
         # "-r", str(sample_rate),
-        # "--lazy",
+        "--lazy",
         # "--name", "lazy"
-        "--full",
+        # "--full",
         # "--name", "full"
         # "--start-byte", "4",
         # "--stop-byte", "4e6",

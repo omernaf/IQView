@@ -107,6 +107,7 @@ class FrequencyDomainView(Base1DPlotView):
         
         self.toolbar_layout.addWidget(QLabel("Operator:"))
         self.operator_combo = QComboBox()
+        self.operator_combo.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.operator_combo.setObjectName("fd_operator_combo")
         self.operator_combo.addItems([
             "Normal",
@@ -171,8 +172,8 @@ class FrequencyDomainView(Base1DPlotView):
         self.stats_bounds = []
         self.stats_marker_order = []
         self.stats_line = None
-        self.stats_region = pg.LinearRegionItem(orientation='vertical')
-        self.stats_region.setZValue(9)
+        self.stats_region = pg.LinearRegionItem(orientation='vertical', movable=False)
+        self._style_stats_region()
         self.stats_region.hide()
         self.plot_item.addItem(self.stats_region)
         self.stats_region.sigRegionChanged.connect(self.update_statistics)
@@ -201,7 +202,6 @@ class FrequencyDomainView(Base1DPlotView):
         self.filter_region.setZValue(8)
         self.filter_region.hide()
         self.plot_item.addItem(self.filter_region)
-        self.filter_region.sigRegionChangeFinished.connect(self.on_filter_region_finished)
         
         # --- Process Data ---
         self.compute_fft()
@@ -252,12 +252,24 @@ class FrequencyDomainView(Base1DPlotView):
     def on_operator_changed(self):
         """Called when the user selects a new preprocessing operator."""
         operator = self.operator_combo.currentText()
-        if operator != "Normal":
-            # Switch back to FREQ interaction mode if in FILTER mode (filter not supported directly in baseband)
+        is_normal = (operator == "Normal")
+        if hasattr(self.marker_panel, 'btn_bpf'):
+            self.marker_panel.btn_bpf.setEnabled(is_normal)
+        if not is_normal:
+            # Filter bounds are referenced to Normal baseband center_freq; disable filter under operators
             if self.interaction_mode == 'FILTER':
                 self.set_interaction_mode('FREQ')
-                self.marker_panel.update_mode_ui('FREQ')
-                self.marker_panel.update_headers('FREQ')
+            self.filter_mode = None
+            self._filtered_samples = None
+            if hasattr(self.marker_panel, 'cb_bpf'):
+                self.marker_panel.cb_bpf.blockSignals(True)
+                self.marker_panel.cb_bsf.blockSignals(True)
+                self.marker_panel.cb_bpf.setChecked(False)
+                self.marker_panel.cb_bsf.setChecked(False)
+                self.marker_panel.cb_bpf.blockSignals(False)
+                self.marker_panel.cb_bsf.blockSignals(False)
+            if hasattr(self.marker_panel, 'set_filter_checkboxes_enabled'):
+                self.marker_panel.set_filter_checkboxes_enabled(False)
             # Hide filter region
             if hasattr(self, 'filter_region'):
                 self.filter_region.hide()
@@ -289,12 +301,116 @@ class FrequencyDomainView(Base1DPlotView):
             self.range_label.setText(f"Samples: {len(samples)}  |  Fs: {self.rate:g} Hz")
         self._first_plot = True
         self.zoom_y_dict.clear()
-        self.compute_fft()
-        saved_mode = getattr(self, '_current_plot_mode_key', 'magnitude')
-        available = getattr(self, 'available_modes', {})
-        target = saved_mode if saved_mode in available else 'magnitude'
-        if target in available:
-            available[target]()
+
+        operator = self.operator_combo.currentText() if hasattr(self, 'operator_combo') else "Normal"
+        cf = resolve_operator_center_freq(self.center_freq, operator)
+        half_fs = 0.5 * self.rate
+        self._clamp_freq_annotations(cf - half_fs, cf + half_fs)
+
+        if self.filter_mode in ('bpf', 'bsf') and len(self.filter_bounds) == 2:
+            sb = sorted(self.filter_bounds)
+            if sb[1] > sb[0]:
+                self._apply_filter_and_replot()
+            else:
+                self.compute_fft()
+                saved_mode = getattr(self, '_current_plot_mode_key', 'magnitude')
+                available = getattr(self, 'available_modes', {})
+                target = saved_mode if saved_mode in available else 'magnitude'
+                if target in available:
+                    available[target]()
+        else:
+            self.compute_fft()
+            saved_mode = getattr(self, '_current_plot_mode_key', 'magnitude')
+            available = getattr(self, 'available_modes', {})
+            target = saved_mode if saved_mode in available else 'magnitude'
+            if target in available:
+                available[target]()
+
+        if self.freq_axis is not None and len(self.freq_axis) > 0:
+            self._clamp_freq_annotations(float(self.freq_axis[0]), float(self.freq_axis[-1]))
+        self.update_marker_info()
+        if hasattr(self, 'stats_region') and (self.stats_region.isVisible() or len(self.stats_bounds) == 1):
+            self.update_statistics()
+
+    def _clamp_freq_annotations(self, f_min: float, f_max: float) -> None:
+        """Clamp frequency markers, stats bounds, and filter bounds to [f_min, f_max]."""
+        if not (np.isfinite(f_min) and np.isfinite(f_max)) or f_min > f_max:
+            return
+        for m in getattr(self, 'markers_freq', []):
+            val = float(m.value())
+            clamped = max(f_min, min(f_max, val))
+            if clamped != val:
+                m.setPos(clamped)
+        for m in getattr(self, 'markers_freq_endless', []):
+            val = float(m.value())
+            clamped = max(f_min, min(f_max, val))
+            if clamped != val:
+                m.setPos(clamped)
+        if getattr(self, 'stats_bounds', None):
+            self.stats_bounds = [max(f_min, min(f_max, float(b))) for b in self.stats_bounds]
+            if getattr(self, 'stats_marker_order', None):
+                self.stats_marker_order = [max(f_min, min(f_max, float(b))) for b in self.stats_marker_order]
+            if len(self.stats_bounds) == 2 and hasattr(self, 'stats_region'):
+                self.stats_region.blockSignals(True)
+                self.stats_region.setRegion(sorted(self.stats_bounds))
+                self.stats_region.blockSignals(False)
+            elif len(self.stats_bounds) == 1 and getattr(self, 'stats_line', None):
+                self.stats_line.setPos(self.stats_bounds[0])
+        if getattr(self, 'filter_bounds', None):
+            self.filter_bounds = [max(f_min, min(f_max, float(b))) for b in self.filter_bounds]
+            if getattr(self, 'filter_marker_order', None):
+                self.filter_marker_order = [max(f_min, min(f_max, float(b))) for b in self.filter_marker_order]
+            if len(self.filter_bounds) == 2 and hasattr(self, 'filter_region'):
+                self.filter_region.blockSignals(True)
+                self.filter_region.setRegion(sorted(self.filter_bounds))
+                self.filter_region.blockSignals(False)
+            elif len(self.filter_bounds) == 1 and getattr(self, 'filter_line', None):
+                self.filter_line.setPos(self.filter_bounds[0])
+
+    def _compute_y_range_for_view(self, freqs, data, default_min=0.0, default_max=1.0):
+        """Return (y_min_lim, y_max_lim, y_auto_min, y_auto_max).
+
+        Limits span the entire finite dataset so the user can always pan/zoom
+        freely, while initial auto-range focuses on the active base passband
+        when oversampled (>1x) so zero-padded out-of-band noise floor does not
+        crush the visible signal.
+        """
+        valid_mask = np.isfinite(data)
+        if np.any(valid_mask):
+            y_min_all = float(np.min(data[valid_mask]))
+            y_max_all = float(np.max(data[valid_mask]))
+        else:
+            y_min_all, y_max_all = float(default_min), float(default_max)
+
+        y_auto_min, y_auto_max = y_min_all, y_max_all
+        base_rate = float(getattr(self, "_base_rate", self.rate) or self.rate)
+        if base_rate > 0 and self.rate > base_rate * 1.001 and len(freqs) == len(data):
+            operator = self.operator_combo.currentText() if hasattr(self, 'operator_combo') else "Normal"
+            bw_scale = {"Normal": 0.5, "2nd Power": 1.0, "4th Power": 2.0}.get(operator, None)
+            if bw_scale is not None:
+                cf = resolve_operator_center_freq(self.center_freq, operator)
+                half_bw = bw_scale * base_rate
+                inband = valid_mask & (np.abs(freqs - cf) <= half_bw * 0.98)
+                if not np.any(inband):
+                    inband = valid_mask & (np.abs(freqs - cf) <= half_bw)
+                if np.any(inband):
+                    y_auto_min = float(np.min(data[inband]))
+                    y_auto_max = float(np.max(data[inband]))
+
+        y_range_all = y_max_all - y_min_all if y_max_all != y_min_all else 1.0
+        y_range_auto = y_auto_max - y_auto_min if y_auto_max != y_auto_min else 1.0
+
+        y_min_lim = min(y_min_all - y_range_all * 0.1, y_auto_min - y_range_auto * 0.1)
+        y_max_lim = max(y_max_all + y_range_all * 0.1, y_auto_max + y_range_auto * 0.1)
+        y_min_lim = float(np.clip(y_min_lim, -1e15, 1e15))
+        y_max_lim = float(np.clip(y_max_lim, -1e15, 1e15))
+
+        return (
+            y_min_lim,
+            y_max_lim,
+            float(y_auto_min - y_range_auto * 0.05),
+            float(y_auto_max + y_range_auto * 0.05),
+        )
 
     def compute_fft(self):
         """Perform FFT processing on the sample segment using signal length N."""
@@ -319,6 +435,8 @@ class FrequencyDomainView(Base1DPlotView):
         for btn in self.plot_buttons:
             self.mode_group.removeButton(btn)
             self.plot_buttons_layout.removeWidget(btn)
+            btn.hide()
+            btn.setParent(None)
             btn.deleteLater()
         self.plot_buttons.clear()
         
@@ -329,6 +447,24 @@ class FrequencyDomainView(Base1DPlotView):
         if not active_plots:
             active_plots = ["power spectrum density (PSD)", "magnitude [dBFS]", "magnitude"]
             
+        display_labels = {
+            "magnitude": "Magnitude",
+            "magnitude [dBFS]": "Magnitude [dBFS]",
+            "magnitude [dB]": "Magnitude [dBFS]",
+            "magnitude^2": "Magnitude²",
+            "power spectrum density (PSD)": "PSD [dB/Hz]",
+            "PSD [dB/Hz]": "PSD [dB/Hz]",
+            "PSD [dB]": "PSD [dB/Hz]",
+            "real": "Real",
+            "real [dBFS]": "Real [dBFS]",
+            "real [dB]": "Real [dBFS]",
+            "imag": "Imaginary",
+            "imag [dBFS]": "Imaginary [dBFS]",
+            "imag [dB]": "Imaginary [dBFS]",
+            "phase": "Phase",
+            "unwrapped phase": "Unwrapped Phase",
+        }
+
         for i, name in enumerate(active_plots):
             resolved_name = name
             if name == "magnitude [dB]": resolved_name = "magnitude [dBFS]"
@@ -338,7 +474,8 @@ class FrequencyDomainView(Base1DPlotView):
             
             target_fn = self.available_modes.get(name) or self.available_modes.get(resolved_name)
             if target_fn:
-                btn = QPushButton(resolved_name)
+                btn = QPushButton(display_labels.get(resolved_name, resolved_name))
+                btn.setProperty("mode_key", resolved_name)
                 btn.setCheckable(True)
                 btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
                 self.mode_group.addButton(btn, i)
@@ -351,17 +488,23 @@ class FrequencyDomainView(Base1DPlotView):
 
         if self.plot_buttons and not any(b.isChecked() for b in self.plot_buttons):
             self.plot_buttons[0].setChecked(True)
-            self.available_modes.get(self.plot_buttons[0].text(), self.plot_magnitude)()
+            key0 = self.plot_buttons[0].property("mode_key") or self.plot_buttons[0].text()
+            self.available_modes.get(key0, self.plot_magnitude)()
         elif any(b.isChecked() for b in self.plot_buttons):
             checked_btn = next(b for b in self.plot_buttons if b.isChecked())
-            self.available_modes.get(checked_btn.text(), self.plot_magnitude)()
+            keyc = checked_btn.property("mode_key") or checked_btn.text()
+            self.available_modes.get(keyc, self.plot_magnitude)()
 
     def set_interaction_mode(self, mode):
         if mode == 'Y': mode = 'MAG'
+        if mode == 'FILTER' and hasattr(self, 'operator_combo') and self.operator_combo.currentText() != "Normal":
+            mode = 'FREQ'
         self.interaction_mode = mode
         self.zoom_mode = (mode == 'ZOOM')
         if mode not in ('ZOOM', 'MOVE'):
             self._prev_interaction_mode = mode
+            self._zoom_key_held = False
+            self._move_key_held = False
 
         # --- Stats region visibility ---
         if mode == 'STATS':
@@ -441,13 +584,18 @@ class FrequencyDomainView(Base1DPlotView):
         if len(src) == 0:
             return
         
-        nperseg = 4096 if len(src) > 4096 else 1024
+        base_samples = getattr(self, "_base_samples", None)
+        base_rate = float(getattr(self, "_base_rate", self.rate) or self.rate)
+        base_n = len(base_samples) if (base_samples is not None and len(base_samples) > 0) else len(src)
+        base_nperseg = 4096 if base_n > 4096 else 1024
+        os_ratio = (self.rate / base_rate) if base_rate > 0 else 1.0
+        nperseg = min(len(src), max(1, int(round(base_nperseg * os_ratio))))
         freqs, psd = compute_psd(src, fs=self.rate, method=method, nperseg=nperseg)
         
         operator = self.operator_combo.currentText()
         cf = resolve_operator_center_freq(self.center_freq, operator)
         freqs = freqs + cf
-        psd_db = 10 * np.log10(psd + 1e-20)
+        psd_db = 10.0 * np.log10(np.maximum(psd, 1e-30))
         
         self._update_plot_dynamic(freqs, psd_db, "PSD [dB/Hz]")
 
@@ -472,7 +620,7 @@ class FrequencyDomainView(Base1DPlotView):
         
         self.plot_item.clear()
         self.plot_item.addItem(self.stats_region)
-        self.stats_region.setZValue(50)
+        self._style_stats_region()
         self.plot_item.addItem(self.stats_markers)
         self.stats_markers.setZValue(100)
         if hasattr(self, 'stats_p10_line') and self.stats_p10_line:
@@ -504,36 +652,54 @@ class FrequencyDomainView(Base1DPlotView):
                 self.plot_item.addItem(self.stats_line)
             self.stats_line.setZValue(100)
             
-        for m in self.markers_freq: 
+        freq_color = p.marker_freq if hasattr(p, 'marker_freq') else p.marker_time
+        for m in self.markers_freq:
+            m.setPen(pg.mkPen(freq_color, width=2, style=Qt.PenStyle.DashLine))
+            m.setZValue(20)
             self.plot_item.addItem(m)
-        for m in self.markers_freq_endless: 
+        for m in self.markers_freq_endless:
+            m.setPen(pg.mkPen(freq_color, width=2, style=Qt.PenStyle.DashLine))
+            m.setZValue(20)
             self.plot_item.addItem(m)
             
         active_y = self.markers_y_dict.get(y_label, [])
         for m in active_y:
+            m.setPen(pg.mkPen(p.marker_mag, width=2, style=Qt.PenStyle.DashLine))
+            m.setZValue(20)
+            self.plot_item.addItem(m)
+
+        active_y_endless = self.markers_y_endless_dict.get(y_label, [])
+        for m in active_y_endless:
+            m.setPen(pg.mkPen(p.marker_mag, width=2, style=Qt.PenStyle.DashLine))
+            m.setZValue(20)
             self.plot_item.addItem(m)
 
         # Bounds checks
-        valid_data = data[np.isfinite(data)]
-        if len(valid_data) > 0:
-            y_min, y_max = np.min(valid_data), np.max(valid_data)
-        else:
-            y_min, y_max = -100.0, 0.0
-            
-        y_range = y_max - y_min if y_max != y_min else 1.0
         f_start, f_end = float(freqs[0]), float(freqs[-1])
-        y_min_lim, y_max_lim = float(y_min - y_range*0.1), float(y_max + y_range*0.1)
+        y_min_lim, y_max_lim, y_auto_min, y_auto_max = self._compute_y_range_for_view(
+            freqs, data, default_min=-100.0, default_max=0.0
+        )
+
+        if hasattr(self, 'stats_region'):
+            self.stats_region.setBounds([f_start, f_end])
+        if hasattr(self, 'filter_region'):
+            self.filter_region.setBounds([f_start, f_end])
         
         self.view_box.setLimits(xMin=f_start, xMax=f_end, yMin=y_min_lim, yMax=y_max_lim)
         
         if y_label in self.zoom_y_dict:
             self.plot_item.setYRange(*self.zoom_y_dict[y_label], padding=0)
         else:
-            self.plot_item.setYRange(float(y_min - y_range*0.05), float(y_max + y_range*0.05), padding=0)
+            self.plot_item.setYRange(y_auto_min, y_auto_max, padding=0)
             
         if old_x_range: self.plot_item.setXRange(*old_x_range, padding=0)
         else: self.plot_item.setXRange(f_start, f_end, padding=0)
         
+        if self.stats_region.isVisible():
+            self.update_statistics()
+        self.update_marker_info()
+        self.update_grid('FREQ', force=True)
+        self.update_grid('MAG', force=True)
         self.update_scrollbars()
         # Restore orig_freq_axis for other plots? 
         # No, if we stay in PSD mode, markers should work with PSD freqs.
@@ -557,7 +723,7 @@ class FrequencyDomainView(Base1DPlotView):
         
         self.plot_item.clear()
         self.plot_item.addItem(self.stats_region)
-        self.stats_region.setZValue(50)
+        self._style_stats_region()
         self.plot_item.addItem(self.stats_markers)
         self.stats_markers.setZValue(100)
         if hasattr(self, 'stats_p10_line') and self.stats_p10_line:
@@ -611,32 +777,23 @@ class FrequencyDomainView(Base1DPlotView):
             self.plot_item.addItem(m)
 
         # Defensive check for y_min, y_max
-        valid_data = data[np.isfinite(data)]
-        if len(valid_data) > 0:
-            y_min, y_max = np.min(valid_data), np.max(valid_data)
-        else:
-            y_min, y_max = 0.0, 1.0
-            
-        y_range = y_max - y_min if y_max != y_min else 1.0
-        
         f_start, f_end = float(self.freq_axis[0]), float(self.freq_axis[-1])
-        y_min_lim, y_max_lim = float(y_min - y_range*0.1), float(y_max + y_range*0.1)
-        
-        # Ensure values are within safe bounds for pyqtgraph/Qt
-        y_min_lim = np.clip(y_min_lim, -1e15, 1e15)
-        y_max_lim = np.clip(y_max_lim, -1e15, 1e15)
+        y_min_lim, y_max_lim, y_auto_min, y_auto_max = self._compute_y_range_for_view(
+            self.freq_axis, data, default_min=0.0, default_max=1.0
+        )
 
         self.view_box.setLimits(xMin=f_start, xMax=f_end, yMin=y_min_lim, yMax=y_max_lim)
         
         if y_label in self.zoom_y_dict:
             self.plot_item.setYRange(*self.zoom_y_dict[y_label], padding=0)
         else:
-            self.plot_item.setYRange(float(y_min - y_range*0.05), float(y_max + y_range*0.05), padding=0)
+            self.plot_item.setYRange(y_auto_min, y_auto_max, padding=0)
             
         if old_x_range: self.plot_item.setXRange(*old_x_range, padding=0)
         else: self.plot_item.setXRange(f_start, f_end, padding=0)
         
         if self.stats_region.isVisible(): self.update_statistics()
+        self.update_marker_info()
         self.update_scrollbars()
 
     def update_statistics(self):
@@ -714,21 +871,22 @@ class FrequencyDomainView(Base1DPlotView):
         if hasattr(panel, 'st_res_lbl_diff'):
             panel.st_res_lbl_diff.setText(f"90-10 Diff ({diff_unit_str})" if diff_unit_str else "90-10 Diff")
 
-        if stats.is_psd or stats.is_db:
-            panel.stats_mean_val.setText(f"{stats.p_mean:.2f}")
-            panel.stats_total_power.setText(f"{stats.total_power:.2f}")
-        else:
-            panel.stats_mean_val.setText(f"{stats.p_mean:.4g}")
-            panel.stats_total_power.setText(f"{stats.total_power:.4g}")
+        from ..base_1d.region_stats_widget import format_stat_value
+        use_db = bool(stats.is_psd or stats.is_db)
+        panel.stats_mean_val.setText(format_stat_value(stats.p_mean, is_db=use_db))
+        panel.stats_total_power.setText(format_stat_value(stats.total_power, is_db=use_db))
+        panel.stats_max_val.setText(format_stat_value(stats.p_max, is_db=use_db))
+        panel.stats_min_val.setText(format_stat_value(stats.p_min, is_db=use_db))
+        panel.stats_median_val.setText(format_stat_value(stats.p_median, is_db=use_db))
+        panel.stats_90th_val.setText(format_stat_value(stats.p_90, is_db=use_db))
+        panel.stats_10th_val.setText(format_stat_value(stats.p_10, is_db=use_db))
+        panel.stats_diff_val.setText(format_stat_value(stats.p_diff, is_db=use_db))
 
-        panel.stats_max_val.setText(f"{stats.p_max:.4g}"); panel.stats_min_val.setText(f"{stats.p_min:.4g}")
-        panel.stats_median_val.setText(f"{stats.p_median:.4g}")
-        panel.stats_90th_val.setText(f"{stats.p_90:.4g}")
-        panel.stats_10th_val.setText(f"{stats.p_10:.4g}")
-        panel.stats_diff_val.setText(f"{stats.p_diff:.4g}")
-
-        panel.stats_max_freq.setText(f"{f_max:,.0f}"); panel.stats_min_freq.setText(f"{f_min:,.0f}")
-        panel.stats_max_idx.setText(f"{stats.idx_max:,}"); panel.stats_min_idx.setText(f"{stats.idx_min:,}")
+        # Pass clean ungrouped integers so FormattedLineEdit applies consistent 3-digit space grouping
+        panel.stats_max_freq.setText(f"{int(round(f_max))}")
+        panel.stats_min_freq.setText(f"{int(round(f_min))}")
+        panel.stats_max_idx.setText(f"{int(stats.idx_max)}")
+        panel.stats_min_idx.setText(f"{int(stats.idx_min)}")
 
         self.stats_markers.setData([
             {'pos': (f_max, stats.p_max), 'brush': pg.mkBrush(255, 50, 50), 'pen': pg.mkPen('#ff3232', width=2), 'symbol': 'o'},
@@ -745,11 +903,18 @@ class FrequencyDomainView(Base1DPlotView):
             self.stats_p90_line.setVisible(show_p90)
 
     def freq_to_index(self, freq):
-        return np.searchsorted(self.freq_axis, freq)
+        if self.freq_axis is None or len(self.freq_axis) == 0:
+            return 0
+        idx = int(np.searchsorted(self.freq_axis, freq))
+        if idx >= len(self.freq_axis):
+            return len(self.freq_axis) - 1
+        if idx > 0 and abs(self.freq_axis[idx - 1] - freq) <= abs(self.freq_axis[idx] - freq):
+            return idx - 1
+        return idx
 
     def _handle_extra_drag(self, scene_pos, v_pos) -> bool:
         """Handle FILTER bound dragging in FrequencyDomainView."""
-        if getattr(self, 'active_drag_filter_bound_idx', -1) == -1:
+        if self.interaction_mode != 'FILTER' or getattr(self, 'active_drag_filter_bound_idx', -1) == -1:
             return False
 
         idx = self.active_drag_filter_bound_idx
@@ -809,7 +974,11 @@ class FrequencyDomainView(Base1DPlotView):
         return True
 
     def update_marker_info(self):
-        if self.interaction_mode == 'FILTER':
+        display_mode = self.interaction_mode
+        if display_mode in ['ZOOM', 'MOVE', 'STATS']:
+            display_mode = getattr(self.marker_panel, 'last_marker_mode', 'FREQ')
+
+        if display_mode == 'FILTER':
             # Show filter bounds in the marker table
             prec = int(self.settings_mgr.get("ui/label_precision", 9))
             sorted_bounds = sorted(self.filter_bounds)
@@ -852,10 +1021,10 @@ class FrequencyDomainView(Base1DPlotView):
             self.update_grid('MAG')
             return
 
-        is_freq = 'FREQ' in self.interaction_mode
-        if 'ENDLESS' in self.interaction_mode:
+        is_freq = 'FREQ' in display_mode
+        if 'ENDLESS' in display_mode:
             active_markers = self.markers_freq_endless if is_freq else self.markers_y_endless_dict.get(self.y_label_text, [])
-            self.marker_panel.update_endless_list(active_markers, self.interaction_mode)
+            self.marker_panel.update_endless_list(active_markers, display_mode)
         else:
             active_markers = self.markers_freq if is_freq else self.markers_y_dict.get(self.y_label_text, [])
             sorted_markers = sorted(active_markers, key=lambda m: m.value())
@@ -907,7 +1076,7 @@ class FrequencyDomainView(Base1DPlotView):
                 self.marker_panel.center_v1.setText("")
                 self.marker_panel.center_v2.setText("")
         
-        if not 'ENDLESS' in self.interaction_mode:
+        if 'ENDLESS' not in display_mode:
             m1_p, m2_p = (len(active_markers) >= 1), (len(active_markers) >= 2)
             self.marker_panel.set_locks_enabled(m1_p, m2_p)
             
@@ -928,15 +1097,29 @@ class FrequencyDomainView(Base1DPlotView):
         self.update_scrollbars()
 
     def refresh_plot_style(self):
-        theme = self.settings_mgr.get("ui/theme", "Dark")
+        theme = self.settings_mgr.get("ui/theme", "Dark") if self.settings_mgr else "Dark"
         p = get_palette(theme)
-        self.plot_widget.setBackground(p.bg_widget)
+        self.plot_widget.setBackground(p.plot_bg)
+
+        from PyQt6.QtGui import QFont
+        font = QFont()
+        axis_font_size = int(self.settings_mgr.get("ui/axis_font_size", 10)) if self.settings_mgr else 10
+        font.setPointSize(axis_font_size)
+
+        grid_enabled = bool(self.settings_mgr.get("ui/grid_enabled", True)) if self.settings_mgr else True
+        grid_alpha = (int(self.settings_mgr.get("ui/grid_alpha", 30)) if self.settings_mgr else 30) / 100.0
+
+        self.plot_item.getAxis('left').setTickFont(font)
+        self.plot_item.getAxis('bottom').setTickFont(font)
+        self.plot_widget.showGrid(x=grid_enabled, y=grid_enabled, alpha=grid_alpha)
+
         self.plot_item.getAxis('bottom').setPen(p.text_dim)
         self.plot_item.getAxis('left').setPen(p.text_dim)
         self.plot_item.getAxis('bottom').setTextPen(p.text_dim)
         self.plot_item.getAxis('left').setTextPen(p.text_dim)
         if hasattr(self, 'view_box') and hasattr(self.view_box, 'refresh_theme'):
             self.view_box.refresh_theme()
+        self._style_stats_region()
 
     def refresh_theme(self):
         theme = self.settings_mgr.get("ui/theme", "Dark")
@@ -981,7 +1164,8 @@ class FrequencyDomainView(Base1DPlotView):
                     if new_b0 < f_min:
                         new_b0 = f_min
                         new_b1 = f_min + delta
-                    self.active_drag_filter_bound_idx = 0
+                    if drag_mode:
+                        self.active_drag_filter_bound_idx = 0
                 else:
                     new_b1 = val
                     new_b0 = val - delta
@@ -991,7 +1175,8 @@ class FrequencyDomainView(Base1DPlotView):
                     if new_b1 > f_max:
                         new_b1 = f_max
                         new_b0 = f_max - delta
-                    self.active_drag_filter_bound_idx = 1
+                    if drag_mode:
+                        self.active_drag_filter_bound_idx = 1
                 self.filter_bounds = [new_b0, new_b1]
             elif self.marker_panel.btn_lock_center.isChecked():
                 center = (b0 + b1) / 2
@@ -1001,7 +1186,10 @@ class FrequencyDomainView(Base1DPlotView):
                 new_b0 = center - half_delta
                 new_b1 = center + half_delta
                 self.filter_bounds = [new_b0, new_b1]
-                self.active_drag_filter_bound_idx = 0 if val < center else 1
+                if drag_mode:
+                    self.active_drag_filter_bound_idx = 0 if val < center else 1
+            if not drag_mode:
+                self.active_drag_filter_bound_idx = -1
 
             self.filter_marker_order = list(self.filter_bounds)
             if self.filter_region:
@@ -1011,6 +1199,8 @@ class FrequencyDomainView(Base1DPlotView):
             self.filter_placed = True
             if hasattr(self.marker_panel, 'set_filter_checkboxes_enabled'):
                 self.marker_panel.set_filter_checkboxes_enabled(True)
+            if not drag_mode and self.filter_mode:
+                self._apply_filter_and_replot()
             self.update_marker_info()
             return
 
@@ -1033,14 +1223,19 @@ class FrequencyDomainView(Base1DPlotView):
                         oidx = self.filter_marker_order.index(old_v)
                         self.filter_marker_order[oidx] = val
                     self.filter_bounds.sort()
-                    try:
-                        self.active_drag_filter_bound_idx = self.filter_bounds.index(val)
-                    except ValueError:
-                        self.active_drag_filter_bound_idx = 0
+                    if drag_mode:
+                        try:
+                            self.active_drag_filter_bound_idx = self.filter_bounds.index(val)
+                        except ValueError:
+                            self.active_drag_filter_bound_idx = 0
+                    else:
+                        self.active_drag_filter_bound_idx = -1
                     if len(self.filter_bounds) == 1:
                         if self.filter_line: self.filter_line.setPos(val)
                     else:
                         if self.filter_region: self.filter_region.setRegion(self.filter_bounds)
+                        if not drag_mode and self.filter_mode:
+                            self._apply_filter_and_replot()
                     self.update_marker_info()
                     return
 
@@ -1055,10 +1250,13 @@ class FrequencyDomainView(Base1DPlotView):
         self.filter_bounds.append(val)
         self.filter_marker_order.append(val)
         self.filter_bounds.sort()
-        try:
-            self.active_drag_filter_bound_idx = self.filter_bounds.index(val)
-        except ValueError:
-            self.active_drag_filter_bound_idx = 0
+        if drag_mode:
+            try:
+                self.active_drag_filter_bound_idx = self.filter_bounds.index(val)
+            except ValueError:
+                self.active_drag_filter_bound_idx = 0
+        else:
+            self.active_drag_filter_bound_idx = -1
 
         # Update visuals
         theme = self.settings_mgr.get("ui/theme", "Dark")
@@ -1085,6 +1283,8 @@ class FrequencyDomainView(Base1DPlotView):
             self.filter_placed = True
             if hasattr(self.marker_panel, 'set_filter_checkboxes_enabled'):
                 self.marker_panel.set_filter_checkboxes_enabled(True)
+            if not drag_mode and self.filter_mode:
+                self._apply_filter_and_replot()
 
         self.update_marker_info()
 
@@ -1108,6 +1308,10 @@ class FrequencyDomainView(Base1DPlotView):
 
     def on_filter_mode_changed(self, mode):
         """Called when BPF/BSF checkboxes toggle."""
+        if hasattr(self, 'operator_combo') and self.operator_combo.currentText() != "Normal":
+            self.filter_mode = None
+            self._filtered_samples = None
+            return
         self.filter_mode = mode if mode else None
         self._apply_filter_and_replot()
 
@@ -1121,7 +1325,9 @@ class FrequencyDomainView(Base1DPlotView):
         # which may differ, e.g. PSD key='power spectrum density (PSD)' vs label='PSD [dB]')
         saved_mode = getattr(self, '_current_plot_mode_key', 'magnitude')
 
-        if (self.filter_mode in ('bpf', 'bsf')
+        is_normal = (not hasattr(self, 'operator_combo')) or (self.operator_combo.currentText() == "Normal")
+        if (is_normal
+                and self.filter_mode in ('bpf', 'bsf')
                 and len(self.filter_bounds) == 2
                 and hasattr(self, 'samples') and len(self.samples) > 0):
             from iqview.dsp import apply_filter

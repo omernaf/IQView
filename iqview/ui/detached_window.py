@@ -12,6 +12,8 @@ class DetachedViewWindow(QMainWindow):
     def __init__(self, view, parent_window, initial_pos=None):
         # We set parent_window to None to make it a top-level window
         super().__init__(None)
+        self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
+        self._closing = False
         self.view = view
         self.parent_window = parent_window
 
@@ -37,12 +39,18 @@ class DetachedViewWindow(QMainWindow):
         if initial_pos is not None:
             self.move(initial_pos)
 
+        # Show child view and activate its layout BEFORE mapping the window so
+        # detaching an inactive tab never flashes a blank window for 100 ms.
+        if self.view:
+            self.view.show()
+            if self.view.layout():
+                self.view.layout().activate()
+
         # Visibility and layout kick
         self.show()
 
-        # Use a slight delay to ensure the window has been fully mapped
-        # and has its final geometry before forcing a layout refresh.
-        QTimer.singleShot(100, self._force_refresh)
+        # Schedule a next-tick geometry sync once the window is mapped.
+        QTimer.singleShot(0, self._force_refresh)
 
     def _setup_toolbar(self):
         """Add a slim toolbar with a Dock Back button at the top of the window."""
@@ -61,13 +69,19 @@ class DetachedViewWindow(QMainWindow):
 
     def _force_refresh(self):
         """Force the view to re-layout and re-paint."""
-        if self.view:
+        if getattr(self, '_closing', False) or self.view is None or not self.isVisible():
+            return
+        try:
+            if self.view.parent() is not self:
+                return
             if self.view.layout():
                 self.view.layout().activate()
             self.view.update()
             self.view.show()
             self.view.raise_()
-        self.refresh_theme()
+            self.refresh_theme()
+        except RuntimeError:
+            pass
 
     def refresh_theme(self):
         """Apply the global application theme to this window."""
@@ -104,11 +118,11 @@ class DetachedViewWindow(QMainWindow):
             QToolBar#detached_toolbar QToolButton:hover {{
                 background-color: {p.accent_dim};
                 border-color: {p.accent};
-                color: {p.accent};
+                color: {p.text_header};
             }}
             QToolBar#detached_toolbar QToolButton:pressed {{
                 background-color: {p.accent};
-                color: {p.bg_main};
+                color: #ffffff;
             }}
         """
 
@@ -130,15 +144,43 @@ class DetachedViewWindow(QMainWindow):
         self.setWindowTitle(f"IQView - {base}")
 
     def closeEvent(self, event):
+        self._closing = True
         # The user wants "close completely" when the detached window is closed.
         if hasattr(self.parent_window, 'close_detached_view'):
             self.parent_window.close_detached_view(self)
+
+        view = self.view
+        self.view = None
+        if view is not None:
+            try:
+                if view.parent() is self:
+                    # Explicitly close pyqtgraph GraphicsView/ViewBox children so
+                    # pg.ViewBox.AllViews releases references immediately.
+                    import pyqtgraph as pg
+                    for gv in view.findChildren(pg.GraphicsView):
+                        try:
+                            gv.close()
+                        except Exception:
+                            pass
+                    view.close()
+                    view.deleteLater()
+            except RuntimeError:
+                pass
+
+        self.deleteLater()
         event.accept()
 
     def dock_back(self):
         """Request the main window to dock this view back."""
         if hasattr(self.parent_window, 'dock_view'):
             self.parent_window.dock_view(self.view)
+
+    def changeEvent(self, event):
+        from PyQt6.QtCore import QEvent
+        if event.type() == QEvent.Type.WindowDeactivate:
+            if self.view and hasattr(self.view, 'release_held_modifier_modes'):
+                self.view.release_held_modifier_modes()
+        super().changeEvent(event)
 
     def keyPressEvent(self, event):
         if not getattr(event, '_from_subview', False) and self.view and hasattr(self.view, 'keyPressEvent'):

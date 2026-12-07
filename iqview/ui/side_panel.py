@@ -1,9 +1,11 @@
 from PyQt6.QtWidgets import (QFrame, QGridLayout, QLabel, QLineEdit,
                               QVBoxLayout, QHBoxLayout, QComboBox,
-                              QPushButton, QTabWidget, QWidget, QCheckBox)
-from PyQt6.QtCore import pyqtSignal, Qt, QObject
+                              QPushButton, QScrollArea, QTabWidget, QWidget,
+                              QCheckBox)
+from PyQt6.QtCore import pyqtSignal, Qt, QObject, QSize
 from PyQt6.QtGui import QFont, QPixmap
 from PyQt6 import QtGui
+from .widgets import FormattedLineEdit, make_monochrome_svg_icon
 import numpy as np
 import importlib.resources
 import os
@@ -45,10 +47,14 @@ class FocusLineEdit(QLineEdit):
     @staticmethod
     def _parse_hz(text):
         """Parse a frequency string (scientific notation or with units)."""
+        import math
         text = text.strip()
         # Plain float / scientific notation ("1e5", "433920000")
         try:
-            return float(text)
+            v = float(text)
+            if not math.isfinite(v):
+                raise ValueError(f"Non-finite frequency: {text!r}")
+            return v
         except ValueError:
             pass
         # With unit suffix ("433.92 MHz", "100 kHz", "2.4 GHz")
@@ -59,11 +65,20 @@ class FocusLineEdit(QLineEdit):
             num  = float(m.group(1))
             unit = (m.group(2) or 'Hz').lower()
             mult = {'ghz': 1e9, 'mhz': 1e6, 'khz': 1e3, 'hz': 1.0}
-            return num * mult.get(unit, 1.0)
+            v = num * mult.get(unit, 1.0)
+            if not math.isfinite(v):
+                raise ValueError(f"Non-finite frequency: {text!r}")
+            return v
         raise ValueError(f"Cannot parse frequency: {text!r}")
 
     def _refresh_display(self):
         self.setText(self._format_hz(self._raw_hz))
+
+    def _commit_text(self):
+        try:
+            self._raw_hz = self._parse_hz(self.text())
+        except ValueError:
+            pass
 
     # ------------------------------------------------------------------
     # Public API
@@ -85,20 +100,33 @@ class FocusLineEdit(QLineEdit):
 
     def focusInEvent(self, event):
         super().focusInEvent(event)
+        self._committed_on_return = False
         # Show raw value for editing
         self.setText(f"{self._raw_hz:g}")
         self.selectAll()
 
+    def keyPressEvent(self, event):
+        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            self._commit_text()
+            self._committed_on_return = True
+        super().keyPressEvent(event)
+
     def focusOutEvent(self, event):
         old_hz = self._raw_hz
+        changed = False
         try:
             self._raw_hz = self._parse_hz(self.text())
+            changed = (self._raw_hz != old_hz)
         except ValueError:
             pass  # keep previous value
+        # Block signals around super().focusOutEvent so Qt never double-emits editingFinished
         self._refresh_display()
+        self.blockSignals(True)
         super().focusOutEvent(event)
-        if self._raw_hz != old_hz:
+        self.blockSignals(False)
+        if changed and not getattr(self, '_committed_on_return', False):
             self.editingFinished.emit()
+        self._committed_on_return = False
 
 
 # ---------------------------------------------------------------------------
@@ -206,37 +234,12 @@ class SidePanel(QFrame):
     def setup_ui(self):
         self.setMinimumWidth(205)
         self.setMaximumWidth(320)
-        # Base style handled by main stylesheet; keep sidebar-specific borders
-        self.setStyleSheet("""
-            SidePanel { 
-                border-right: 1px solid #2a2a2a;
-            }
-            SidePanel QTabBar::tab {
-                padding: 4px 10px;
-                font-size: 10px;
-            }
-            QLabel#section_header {
-                color: #00aaff;
-                font-size: 10px;
-                font-weight: bold;
-                margin-top: 7px;
-                margin-bottom: 2px;
-                border-bottom: 1px solid #2a2a2a;
-                padding-bottom: 2px;
-                text-transform: uppercase;
-            }
-            QLabel#title {
-                font-size: 14px;
-                font-weight: bold;
-                margin-bottom: 4px;
-            }
-        """)
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         
         # Root layout for the whole sidebar frame
         self.layout = QVBoxLayout(self)
         self.layout.setContentsMargins(10, 8, 8, 8)
         self.layout.setSpacing(3)
-        self.layout.setAlignment(Qt.AlignmentFlag.AlignTop)
 
         # ---- Title row (outside tabs) ----
         title_layout = QHBoxLayout()
@@ -266,15 +269,17 @@ class SidePanel(QFrame):
 
         # Update-available label (outside tabs)
         self.update_lbl = QLabel("")
-        self.update_lbl.setStyleSheet(
-            "color: #ffaa00; font-size: 11px; font-weight: bold; margin-bottom: 5px;"
-        )
+        self.update_lbl.setTextFormat(Qt.TextFormat.RichText)
+        self.update_lbl.setOpenExternalLinks(True)
+        self.update_lbl.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.update_lbl.setToolTip("Click to open IQView on PyPI (pip install -U iqview)")
+        self._latest_version = None
         self.update_lbl.setVisible(False)
         self.layout.addWidget(self.update_lbl)
 
         # ---- Tab widget ----
         self.tab_widget = QTabWidget()
-        self.layout.addWidget(self.tab_widget)
+        self.layout.addWidget(self.tab_widget, 1)
 
         # -- Tab 1: Main --
         self._build_main_tab()
@@ -287,27 +292,95 @@ class SidePanel(QFrame):
         footer_btns.setContentsMargins(0, 4, 0, 0)
         footer_btns.setSpacing(6)
 
-        self.settings_btn = QPushButton("⚙️ Settings")
+        self.settings_btn = QPushButton("Settings")
+        self.settings_btn.setIconSize(QSize(14, 14))
         self.settings_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.settings_btn.clicked.connect(self.open_settings)
         footer_btns.addWidget(self.settings_btn, 1)
 
-        self.logs_btn = QPushButton("📋 Logs")
+        self.logs_btn = QPushButton("Logs")
+        self.logs_btn.setIconSize(QSize(14, 14))
         self.logs_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.logs_btn.clicked.connect(self.open_logs)
         footer_btns.addWidget(self.logs_btn, 1)
 
         self.layout.addLayout(footer_btns)
+
+        # Prevent sidebar buttons/checkboxes/combos from stealing Space/Backspace hotkeys
+        from PyQt6.QtWidgets import QAbstractButton
+        for ctrl in self.findChildren((QAbstractButton, QComboBox)):
+            ctrl.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        if hasattr(self, 'tabs') and self.tabs.tabBar() is not None:
+            self.tabs.tabBar().setFocusPolicy(Qt.FocusPolicy.NoFocus)
+
         self.update_button_tooltips()
+
+    def _apply_sidebar_theme(self, theme: str):
+        from .themes import get_palette
+        p = get_palette(theme)
+        is_dark = str(theme).lower() == "dark"
+        self.setStyleSheet(f"""
+            SidePanel {{
+                background-color: {p.bg_sidebar};
+                border-right: 1px solid {p.border};
+            }}
+            SidePanel QTabBar::tab {{
+                padding: 4px 10px;
+                font-size: 10px;
+            }}
+            QLabel#section_header {{
+                color: {p.accent};
+                font-size: 10px;
+                font-weight: bold;
+                margin-top: 7px;
+                margin-bottom: 2px;
+                border-bottom: 1px solid {p.border};
+                padding-bottom: 2px;
+                text-transform: uppercase;
+            }}
+            QLabel#title {{
+                color: {p.text_header};
+                font-size: 14px;
+                font-weight: bold;
+                margin-bottom: 4px;
+            }}
+        """)
+        if hasattr(self, 'update_lbl'):
+            if is_dark:
+                fg, bg, bdr = "#ffc107", "rgba(255, 193, 7, 0.14)", "rgba(255, 193, 7, 0.45)"
+            else:
+                fg, bg, bdr = "#9a3412", "#fef3c7", "#d97706"
+            self._update_link_color = fg
+            self.update_lbl.setStyleSheet(
+                f"color: {fg}; background-color: {bg}; border: 1px solid {bdr}; "
+                f"border-radius: 3px; padding: 3px 6px; font-size: 11px; "
+                f"font-weight: bold; margin-bottom: 4px;"
+            )
+            if getattr(self, '_latest_version', None):
+                self._render_update_banner(self._latest_version)
+
+    def _render_update_banner(self, latest_version: str):
+        fg = getattr(self, '_update_link_color', '#ffc107')
+        self.update_lbl.setText(
+            f'<a href="https://pypi.org/project/iqview/" '
+            f'style="color: {fg}; text-decoration: underline;">'
+            f'Update available: v{latest_version}</a>'
+        )
 
     def update_button_tooltips(self):
         from .widgets import format_tooltip_with_keybind
+        from .themes import get_palette
         s = getattr(self.parent_window, 'settings_mgr', None) if self.parent_window else None
+        theme = s.get("ui/theme", "Dark") if s else "Dark"
+        self._apply_sidebar_theme(theme)
+        icon_col = get_palette(theme).text_main
         kb = s.get("keybinds/open_settings", "I") if s else "I"
         if hasattr(self, 'settings_btn'):
+            self.settings_btn.setIcon(make_monochrome_svg_icon("gear", icon_col, 14))
             self.settings_btn.setToolTip(format_tooltip_with_keybind("Open Settings", kb))
         kb_logs = s.get("keybinds/open_logs", "L") if s else "L"
         if hasattr(self, 'logs_btn'):
+            self.logs_btn.setIcon(make_monochrome_svg_icon("logs", icon_col, 14))
             self.logs_btn.setToolTip(format_tooltip_with_keybind("View Application Logs", kb_logs))
 
     def _add_section_header(self, parent_layout, text):
@@ -316,12 +389,33 @@ class SidePanel(QFrame):
         header.setObjectName("section_header")
         parent_layout.addWidget(header)
 
+    def _wrap_tab_scroll(self, content: QWidget) -> QScrollArea:
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        scroll.setMinimumHeight(180)
+        scroll.setWidget(content)
+        return scroll
+
     # -- Tab 1 --
+
+    @staticmethod
+    def _fmt_num(val) -> str:
+        """Format whole floats cleanly as integer strings for grouped display."""
+        try:
+            f = float(val)
+            if np.isfinite(f) and f == int(f) and abs(f) < 1e15:
+                return str(int(f))
+            return f"{f:g}"
+        except (ValueError, TypeError, OverflowError):
+            return str(val)
 
     def _build_main_tab(self):
         tab = QWidget()
         lyt = QVBoxLayout(tab)
-        lyt.setContentsMargins(0, 4, 0, 0)
+        lyt.setContentsMargins(0, 4, 4, 4)
         lyt.setSpacing(2)
         lyt.setAlignment(Qt.AlignmentFlag.AlignTop)
 
@@ -329,12 +423,12 @@ class SidePanel(QFrame):
         self._add_section_header(lyt, "Core Settings")
 
         lyt.addWidget(QLabel("Sample Rate (Hz)"))
-        self.fs_edit = QLineEdit(str(self.fs))
+        self.fs_edit = FormattedLineEdit(self._fmt_num(self.fs))
         self.fs_edit.returnPressed.connect(self.on_edit_finished)
         lyt.addWidget(self.fs_edit)
 
         lyt.addWidget(QLabel("Center Freq (Hz)"))
-        self.fc_edit = QLineEdit(str(self.fc))
+        self.fc_edit = FormattedLineEdit(self._fmt_num(self.fc))
         self.fc_edit.returnPressed.connect(self.on_edit_finished)
         lyt.addWidget(self.fc_edit)
 
@@ -358,7 +452,7 @@ class SidePanel(QFrame):
         lyt.addWidget(self.fft_combo)
 
         lyt.addWidget(QLabel("Window Size (samples)"))
-        self.window_size_edit = QLineEdit(str(self.window_size))
+        self.window_size_edit = FormattedLineEdit(str(self.window_size))
         self.window_size_edit.returnPressed.connect(self.on_window_size_edited)
         lyt.addWidget(self.window_size_edit)
 
@@ -382,18 +476,23 @@ class SidePanel(QFrame):
         # --- DIAGNOSTICS ---
         self._add_section_header(lyt, "Diagnostics")
 
-        lyt.addWidget(QLabel("Time Resolution (dt) [s]"))
+        lyt.addWidget(QLabel("Time Resolution (dt)"))
         self.dt_display = QLineEdit()
         self.dt_display.setReadOnly(True)
         lyt.addWidget(self.dt_display)
 
-        lyt.addWidget(QLabel("RBW (Hz)"))
+        lyt.addWidget(QLabel("Resolution Bandwidth (RBW)"))
         self.rbw_display = QLineEdit()
         self.rbw_display.setReadOnly(True)
         lyt.addWidget(self.rbw_display)
 
         # --- FILE INFORMATION ---
         self._add_section_header(lyt, "File Information")
+
+        lyt.addWidget(QLabel("File Name"))
+        self.filename_display = QLineEdit("N/A")
+        self.filename_display.setReadOnly(True)
+        lyt.addWidget(self.filename_display)
 
         lyt.addWidget(QLabel("File Type"))
         self.type_display = QLineEdit("N/A")
@@ -406,14 +505,14 @@ class SidePanel(QFrame):
         lyt.addWidget(self.size_display)
 
         lyt.addStretch()
-        self.tab_widget.addTab(tab, "Main")
+        self.tab_widget.addTab(self._wrap_tab_scroll(tab), "Main")
 
     # -- Tab 2 --
 
     def _build_multirow_tab(self):
         tab = QWidget()
         lyt = QVBoxLayout(tab)
-        lyt.setContentsMargins(0, 4, 0, 0)
+        lyt.setContentsMargins(0, 4, 4, 4)
         lyt.setSpacing(2)
         lyt.setAlignment(Qt.AlignmentFlag.AlignTop)
 
@@ -427,26 +526,26 @@ class SidePanel(QFrame):
 
         lyt.addWidget(QLabel("Number of Rows"))
         self.num_rows_edit = QLineEdit("1")
-        self.num_rows_edit.editingFinished.connect(self.on_multirow_edit_finished)
+        self.num_rows_edit.returnPressed.connect(self.on_multirow_edit_finished)
         lyt.addWidget(self.num_rows_edit)
 
         lyt.addWidget(QLabel("Start Sample"))
-        self.start_sample_edit = QLineEdit("0")
-        self.start_sample_edit.editingFinished.connect(
+        self.start_sample_edit = FormattedLineEdit("0")
+        self.start_sample_edit.returnPressed.connect(
             self.on_multirow_edit_finished
         )
         lyt.addWidget(self.start_sample_edit)
 
         lyt.addWidget(QLabel("Samples Per Row"))
-        self.samples_per_row_edit = QLineEdit("0")
-        self.samples_per_row_edit.editingFinished.connect(
+        self.samples_per_row_edit = FormattedLineEdit("0")
+        self.samples_per_row_edit.returnPressed.connect(
             self.on_multirow_edit_finished
         )
         lyt.addWidget(self.samples_per_row_edit)
 
         lyt.addWidget(QLabel("Row Period (samples)"))
-        self.period_edit = QLineEdit("0")
-        self.period_edit.editingFinished.connect(self.on_multirow_edit_finished)
+        self.period_edit = FormattedLineEdit("0")
+        self.period_edit.returnPressed.connect(self.on_multirow_edit_finished)
         lyt.addWidget(self.period_edit)
 
         # --- FREQUENCY RANGE ---
@@ -456,14 +555,14 @@ class SidePanel(QFrame):
         self.freq_max_edit = FocusLineEdit(
             default_hz=self.fc + self.fs / 2.0
         )
-        self.freq_max_edit.editingFinished.connect(self.on_multirow_edit_finished)
+        self.freq_max_edit.returnPressed.connect(self.on_multirow_edit_finished)
         lyt.addWidget(self.freq_max_edit)
 
         lyt.addWidget(QLabel("Freq Min"))
         self.freq_min_edit = FocusLineEdit(
             default_hz=self.fc - self.fs / 2.0
         )
-        self.freq_min_edit.editingFinished.connect(self.on_multirow_edit_finished)
+        self.freq_min_edit.returnPressed.connect(self.on_multirow_edit_finished)
         lyt.addWidget(self.freq_min_edit)
 
         tip = QLabel(
@@ -475,7 +574,7 @@ class SidePanel(QFrame):
         lyt.addWidget(tip)
 
         lyt.addStretch()
-        self.tab_widget.addTab(tab, "Spectrogram\nSettings")
+        self.tab_widget.addTab(self._wrap_tab_scroll(tab), "Spectrogram\nSettings")
 
     # ------------------------------------------------------------------
     # Settings dialog
@@ -500,7 +599,15 @@ class SidePanel(QFrame):
     # File info
     # ------------------------------------------------------------------
 
-    def set_file_info(self, file_type, size_bytes):
+    def set_file_info(self, file_type, size_bytes, file_name=None, full_path=None):
+        if hasattr(self, 'filename_display'):
+            if file_name:
+                self.filename_display.setText(str(file_name))
+                self.filename_display.setCursorPosition(0)
+                self.filename_display.setToolTip(str(full_path or file_name))
+            else:
+                self.filename_display.setText("N/A")
+                self.filename_display.setToolTip("")
         self.type_display.setText(str(file_type))
         if size_bytes is None:
             self.size_display.setText("N/A")
@@ -528,7 +635,7 @@ class SidePanel(QFrame):
             self.rbw_display.setText(f"{rbw:.2f} Hz")
         
         # dt = step_size / Fs
-        if self.overlap_percent >= 100.0:
+        if not np.isfinite(self.overlap_percent) or self.overlap_percent >= 100.0:
             step_size = 1
         else:
             step_size = int(self.window_size * (1.0 - self.overlap_percent / 100.0))
@@ -576,39 +683,88 @@ class SidePanel(QFrame):
         self.on_edit_finished()
         
     def on_overlap_edited(self):
+        def _fmt_overlap(v: float) -> str:
+            if v >= 100.0:
+                return "MAX"
+            return f"{v:.2f}" if v > 99.9 else f"{v:.1f}"
+
         text = self.overlap_edit.text().strip()
-        if text.upper() == "MAX" or text in ("100", "100.0", "100%") or text.startswith("100"):
+        if text.upper() == "MAX":
             self.overlap_percent = 100.0
             self.overlap_edit.setText("MAX")
             self.on_edit_finished()
             return
 
         try:
-            val = float(text.replace("%", "").strip())
+            clean = text[:-1].strip() if text.endswith("%") else text
+            val = float(clean)
+            if not np.isfinite(val):
+                raise ValueError("Non-finite overlap")
             if val >= 100.0:
                 self.overlap_percent = 100.0
                 self.overlap_edit.setText("MAX")
             else:
                 self.overlap_percent = float(np.clip(val, 0.0, 99.99))
-                self.overlap_edit.setText(f"{self.overlap_percent:.1f}")
+                self.overlap_edit.setText(_fmt_overlap(self.overlap_percent))
             self.on_edit_finished()
         except ValueError:
-            if self.overlap_percent >= 100.0:
-                self.overlap_edit.setText("MAX")
-            else:
-                self.overlap_edit.setText(f"{self.overlap_percent:.1f}")
+            self.overlap_edit.setText(_fmt_overlap(self.overlap_percent))
             self.update_derived_values()
 
     def on_edit_finished(self):
         try:
-            self.fs = float(self.fs_edit.text())
-            self.fc = float(self.fc_edit.text())
+            new_fs = FocusLineEdit._parse_hz(self.fs_edit.text().replace(",", ""))
+            if not np.isfinite(new_fs) or new_fs <= 0.0:
+                self.fs_edit.blockSignals(True)
+                self.fs_edit.setText(self._fmt_num(self.fs))
+                self.fs_edit.blockSignals(False)
+                return
+
+            new_fc = FocusLineEdit._parse_hz(self.fc_edit.text().replace(",", ""))
+            if not np.isfinite(new_fc):
+                self.fc_edit.blockSignals(True)
+                self.fc_edit.setText(self._fmt_num(self.fc))
+                self.fc_edit.blockSignals(False)
+                return
+
+            old_fs, old_fc = self.fs, self.fc
+            self.fs = new_fs
+            self.fc = new_fc
+            self.fs_edit.blockSignals(True)
+            self.fs_edit.setText(self._fmt_num(self.fs))
+            self.fs_edit.blockSignals(False)
+            self.fc_edit.blockSignals(True)
+            self.fc_edit.setText(self._fmt_num(self.fc))
+            self.fc_edit.blockSignals(False)
+
+            # Keep Tab 2 Freq Min / Freq Max synchronized when Fs or Fc changes in Main tab
+            if (new_fs != old_fs or new_fc != old_fc) and hasattr(self, 'freq_min_edit') and hasattr(self, 'freq_max_edit'):
+                new_lo = new_fc - new_fs / 2.0
+                if old_fs > 0:
+                    old_lo = old_fc - old_fs / 2.0
+                    rel_lo = float(np.clip((self.freq_min_edit.get_hz() - old_lo) / old_fs, 0.0, 1.0))
+                    rel_hi = float(np.clip((self.freq_max_edit.get_hz() - old_lo) / old_fs, 0.0, 1.0))
+                    if rel_hi <= rel_lo:
+                        rel_lo, rel_hi = 0.0, 1.0
+                    self.freq_min_edit.set_hz(new_lo + rel_lo * new_fs)
+                    self.freq_max_edit.set_hz(new_lo + rel_hi * new_fs)
+                else:
+                    self.freq_min_edit.set_hz(new_lo)
+                    self.freq_max_edit.set_hz(new_fc + new_fs / 2.0)
             if hasattr(self, 'norm_edit'):
                 try:
-                    self.norm_db = float(self.norm_edit.text())
+                    new_norm = float(self.norm_edit.text())
+                    if not np.isfinite(new_norm):
+                        raise ValueError("Non-finite norm_db")
+                    new_norm = float(np.clip(new_norm, -600.0, 600.0))
+                    self.norm_db = new_norm
+                    self.norm_edit.blockSignals(True)
+                    self.norm_edit.setText(f"{self.norm_db:g}")
+                    self.norm_edit.blockSignals(False)
                 except ValueError:
-                    self.norm_db = 0.0
-                    self.norm_edit.setText("0")
+                    self.norm_edit.blockSignals(True)
+                    self.norm_edit.setText(f"{self.norm_db:g}")
+                    self.norm_edit.blockSignals(False)
             
             self.update_derived_values()
             
@@ -623,7 +779,12 @@ class SidePanel(QFrame):
             }
             self.parametersChanged.emit(params)
         except ValueError:
-            pass
+            self.fs_edit.blockSignals(True)
+            self.fs_edit.setText(self._fmt_num(self.fs))
+            self.fs_edit.blockSignals(False)
+            self.fc_edit.blockSignals(True)
+            self.fc_edit.setText(self._fmt_num(self.fc))
+            self.fc_edit.blockSignals(False)
 
     # ------------------------------------------------------------------
     # Multi-row slots (Multi-Row tab)
@@ -631,26 +792,30 @@ class SidePanel(QFrame):
 
     def on_multirow_edit_finished(self):
         """Collect multi-row parameters and emit multirowChanged."""
-        try:
-            num_rows = max(1, int(float(self.num_rows_edit.text())))
-            self.num_rows_edit.setText(str(num_rows))
-        except ValueError:
+        def _parse_int_field(edit, min_val, fallback):
+            try:
+                raw = float(edit.text().strip())
+                if not np.isfinite(raw):
+                    raise ValueError("Non-finite value")
+                val = max(min_val, int(raw))
+                edit.setText(str(val))
+                return val, True
+            except (ValueError, OverflowError):
+                edit.setText(str(fallback))
+                return fallback, False
+
+        prev_rows = getattr(self.parent_window, '_multirow_num_rows', 1) if self.parent_window else 1
+        num_rows, ok_rows = _parse_int_field(self.num_rows_edit, 1, max(1, int(prev_rows)))
+        if not ok_rows:
             return
 
-        try:
-            start_sample = max(0, int(float(self.start_sample_edit.text())))
-        except ValueError:
-            start_sample = 0
+        prev_start = getattr(self.parent_window, '_multirow_start_sample', 0) if self.parent_window else 0
+        prev_spr   = getattr(self.parent_window, '_multirow_samples_per_row', 0) if self.parent_window else 0
+        prev_per   = getattr(self.parent_window, '_multirow_period', 0) if self.parent_window else 0
 
-        try:
-            spr = max(0, int(float(self.samples_per_row_edit.text())))
-        except ValueError:
-            spr = 0
-
-        try:
-            period = max(0, int(float(self.period_edit.text())))
-        except ValueError:
-            period = 0
+        start_sample, _ = _parse_int_field(self.start_sample_edit, 0, max(0, int(prev_start)))
+        spr, _          = _parse_int_field(self.samples_per_row_edit, 0, max(0, int(prev_spr)))
+        period, _       = _parse_int_field(self.period_edit, 0, max(0, int(prev_per)))
 
         self.multirowChanged.emit({
             'num_rows':        num_rows,
@@ -669,12 +834,17 @@ class SidePanel(QFrame):
         """Called by the main window when fs/fc are detected from filename or new file is loaded."""
         if fs is not None:
             self.fs = fs
-            self.fs_edit.setText(str(fs))
+            self.fs_edit.setText(self._fmt_num(fs))
         if fc is not None:
             self.fc = fc
-            self.fc_edit.setText(str(fc))
+            self.fc_edit.setText(self._fmt_num(fc))
         if norm_db is not None:
-            self.norm_db = float(norm_db)
+            try:
+                nv = float(norm_db)
+                if np.isfinite(nv):
+                    self.norm_db = float(np.clip(nv, -600.0, 600.0))
+            except (TypeError, ValueError):
+                pass
             if hasattr(self, 'norm_edit'):
                 self.norm_edit.setText(f"{self.norm_db:g}")
         if hasattr(self, 'freq_min_edit') and hasattr(self, 'freq_max_edit'):
@@ -708,5 +878,6 @@ class SidePanel(QFrame):
 
     def on_version_checked(self, latest_version):
         if latest_version:
-            self.update_lbl.setText(f"Update available: v{latest_version}")
+            self._latest_version = str(latest_version)
+            self._render_update_banner(self._latest_version)
             self.update_lbl.setVisible(True)

@@ -86,40 +86,47 @@ PLUGIN_PARAMS = {
 
 
 def _generate_pn9() -> bytes:
-    """Generate the standard 511-byte PN9 de-whitening sequence (x^9 + x^5 + 1)."""
+    """Generate the standard 511-byte TI CC1101/CC2500 (DN509) PN9 sequence (x^9 + x^5 + 1)."""
     lfsr = 0x1FF
     out_bytes = bytearray()
     for _ in range(511):
-        b = 0
+        # TI DN509: each whitening byte is the lower 8 bits of the 9-bit LFSR
+        # (bit 0 = LSB, bit 7 = MSB), then the LFSR clocks 8 times.
+        out_bytes.append(lfsr & 0xFF)
         for _ in range(8):
-            # Output bit is bit 0
-            bit = lfsr & 1
-            # Feedback: bit 0 ^ bit 5
             fb = ((lfsr >> 0) ^ (lfsr >> 5)) & 1
             lfsr = (lfsr >> 1) | (fb << 8)
-            b = (b << 1) | bit
-        out_bytes.append(b)
     return bytes(out_bytes)
 
 
 def _hex_to_mask_bits(hex_str: str, bit_order: str = "msb_first") -> np.ndarray:
-    """Convert hex string to 1D uint8 bit mask array."""
+    """Convert a hex string to a 1D uint8 bit mask array.
+
+    Returns an empty array if the input is empty or contains non-hex characters.
+    Preserves exact 4-bit nibble length for odd-length hex strings (no leading 0-pad).
+    """
     s = str(hex_str).strip()
     s = re.sub(r"^0[xX]", "", s)
-    cleaned = re.sub(r"[^0-9a-fA-F]", "", s)
-    if not cleaned:
-        return np.array([0], dtype=np.uint8)
+    # Strip benign visual separators only; reject invalid non-hex characters
+    cleaned = re.sub(r"[\s_\-:]", "", s)
+    if not cleaned or not re.fullmatch(r"[0-9a-fA-F]+", cleaned):
+        return np.empty(0, dtype=np.uint8)
+
+    bits: list[int] = []
+    # Unpack full 8-bit bytes first
+    full_chars = (len(cleaned) // 2) * 2
+    if full_chars > 0:
+        raw_bytes = bytes.fromhex(cleaned[:full_chars])
+        bit_indices = range(8) if bit_order == "lsb_first" else range(7, -1, -1)
+        for b in raw_bytes:
+            for s_idx in bit_indices:
+                bits.append((b >> s_idx) & 1)
+    # Unpack trailing odd 4-bit nibble without prepending 4 zero bits
     if len(cleaned) % 2 != 0:
-        cleaned = "0" + cleaned
-    raw_bytes = bytes.fromhex(cleaned)
-    bits = []
-    for b in raw_bytes:
-        if bit_order == "lsb_first":
-            for s_idx in range(8):
-                bits.append((b >> s_idx) & 1)
-        else:
-            for s_idx in range(7, -1, -1):
-                bits.append((b >> s_idx) & 1)
+        nib = int(cleaned[-1], 16)
+        nib_indices = range(4) if bit_order == "lsb_first" else range(3, -1, -1)
+        for s_idx in nib_indices:
+            bits.append((nib >> s_idx) & 1)
     return np.asarray(bits, dtype=np.uint8)
 
 
@@ -177,10 +184,7 @@ def _bits_to_hex(bits: np.ndarray) -> str:
 def run(samples: np.ndarray, info: PluginContext) -> PluginResult:
     result = PluginResult()
 
-    target_overlays = [
-        o for o in info.overlays
-        if o.shape == OverlayShape.RECT or (hasattr(o, "_shape_name") and o._shape_name() == "RECT")
-    ]
+    target_overlays = info.overlays_in_scope(shapes=("RECT",))
     if not target_overlays:
         result.log("No Rect overlays found in active scope.")
         result.warning("No Rect overlays found in active scope.", title="XOR Mask / De-Whitening")
@@ -195,19 +199,20 @@ def run(samples: np.ndarray, info: PluginContext) -> PluginResult:
     if "PN9" in preset or "CC2500" in preset or "CC1101" in preset:
         pn9_bytes = _generate_pn9()
         mask_bits = []
+        bit_indices = range(8) if bit_order == "lsb_first" else range(7, -1, -1)
         for b in pn9_bytes:
-            for s in range(7, -1, -1):
+            for s in bit_indices:
                 mask_bits.append((b >> s) & 1)
         mask_arr = np.asarray(mask_bits, dtype=np.uint8)
         mask_label = "CC1101-PN9"
     elif "Invert" in preset or "0xFF" in preset:
-        mask_arr = np.array([1, 1, 1, 1, 1, 1, 1, 1], dtype=np.uint8)
+        mask_arr = _hex_to_mask_bits("FF", bit_order=bit_order)
         mask_label = "0xFF (Invert)"
     elif "0x55" in preset:
-        mask_arr = np.array([0, 1, 0, 1, 0, 1, 0, 1], dtype=np.uint8)
+        mask_arr = _hex_to_mask_bits("55", bit_order=bit_order)
         mask_label = "0x55"
     elif "0xAA" in preset:
-        mask_arr = np.array([1, 0, 1, 0, 1, 0, 1, 0], dtype=np.uint8)
+        mask_arr = _hex_to_mask_bits("AA", bit_order=bit_order)
         mask_label = "0xAA"
     else:
         mask_arr = _hex_to_mask_bits(mask_hex, bit_order=bit_order)

@@ -103,8 +103,6 @@ def run(samples: np.ndarray, info: PluginContext) -> PluginResult:
 
 ### 4.1 Overlay Classes ([`iqview/overlays/`](file:///d:/Projects/IQView/iqview/overlays/__init__.py))
 - `Rect(t_start, t_end, f_min, f_max, label="...", color="#00ff00", locked=True)`
-- `Polygon([(t1, f1), (t2, f2), (t3, f3)], label="...")`
-- `Ellipse(t_center, f_center, r_t, r_f, label="...")`
 - `XRegion(t_start, t_end, label="...")`
 - `YRegion(f_min, f_max, label="...")`
 - `Line(t1, f1, t2, f2, label="...")`

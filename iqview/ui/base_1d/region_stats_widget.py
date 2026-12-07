@@ -4,7 +4,32 @@ from PyQt6.QtWidgets import (
 )
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtGui import QFont
+import math
 from ..widgets import FormattedLineEdit
+
+
+def format_stat_value(val: float, *, is_db: bool = False) -> str:
+    """Format a 1D region statistic consistently across Time, Freq, and Plugin views.
+
+    - dB / PSD values: fixed 2 decimal places (e.g. ``-42.57``).
+    - Linear / general values: 3 decimal places in normal range (avoiding a
+      dangling 4th space-grouped fractional digit), falling back to compact
+      scientific notation for very small or very large magnitudes.
+    """
+    try:
+        v = float(val)
+    except (TypeError, ValueError):
+        return str(val)
+    if not math.isfinite(v):
+        return str(v)
+    if is_db:
+        return f"{v:.2f}"
+    av = abs(v)
+    if av == 0.0:
+        return "0.000"
+    if av < 1e-3 or av >= 1e6:
+        return f"{v:.3e}"
+    return f"{v:.3f}"
 
 
 class RegionStatsWidget(QWidget):
@@ -79,8 +104,8 @@ class RegionStatsWidget(QWidget):
 
         self.st_widgets = []
         for i in range(2):
-            v2 = FormattedLineEdit(); v2.setFixedWidth(110); v2.setAlignment(Qt.AlignmentFlag.AlignCenter); v2.setObjectName(f"st_m{i}_v2")
-            v1 = FormattedLineEdit(); v1.setFixedWidth(110); v1.setAlignment(Qt.AlignmentFlag.AlignCenter); v1.setObjectName(f"st_m{i}_v1")
+            v2 = FormattedLineEdit(); v2.setMinimumWidth(134); v2.setMaximumWidth(168); v2.setAlignment(Qt.AlignmentFlag.AlignCenter); v2.setObjectName(f"st_m{i}_v2")
+            v1 = FormattedLineEdit(); v1.setMinimumWidth(134); v1.setMaximumWidth(168); v1.setAlignment(Qt.AlignmentFlag.AlignCenter); v1.setObjectName(f"st_m{i}_v1")
             for w in [v1, v2]:
                 w.returnPressed.connect(self.controller.marker_edit_finished)
             if self.is_freq:
@@ -88,16 +113,16 @@ class RegionStatsWidget(QWidget):
                 self.st_layout.addWidget(v2, 2, i + 1)
                 self.st_widgets.append({'v1': v1, 'v2': v2})
             else:
-                v3 = FormattedLineEdit(); v3.setFixedWidth(110); v3.setAlignment(Qt.AlignmentFlag.AlignCenter); v3.setObjectName(f"st_m{i}_v3"); v3.setReadOnly(True)
+                v3 = FormattedLineEdit(); v3.setMinimumWidth(134); v3.setMaximumWidth(168); v3.setAlignment(Qt.AlignmentFlag.AlignCenter); v3.setObjectName(f"st_m{i}_v3"); v3.setReadOnly(True)
                 self.st_layout.addWidget(v2, 1, i + 1)
                 self.st_layout.addWidget(v1, 2, i + 1)
                 self.st_layout.addWidget(v3, 3, i + 1)
                 self.st_widgets.append({'v1': v1, 'v2': v2, 'v3': v3})
 
-        self.st_delta_v2 = FormattedLineEdit(); self.st_delta_v2.setFixedWidth(110); self.st_delta_v2.setAlignment(Qt.AlignmentFlag.AlignCenter); self.st_delta_v2.setObjectName("st_delta_v2")
-        self.st_delta_v1 = FormattedLineEdit(); self.st_delta_v1.setFixedWidth(110); self.st_delta_v1.setAlignment(Qt.AlignmentFlag.AlignCenter); self.st_delta_v1.setObjectName("st_delta_v1")
-        self.st_center_v2 = FormattedLineEdit(); self.st_center_v2.setFixedWidth(110); self.st_center_v2.setAlignment(Qt.AlignmentFlag.AlignCenter); self.st_center_v2.setObjectName("st_center_v2")
-        self.st_center_v1 = FormattedLineEdit(); self.st_center_v1.setFixedWidth(110); self.st_center_v1.setAlignment(Qt.AlignmentFlag.AlignCenter); self.st_center_v1.setObjectName("st_center_v1")
+        self.st_delta_v2 = FormattedLineEdit(); self.st_delta_v2.setMinimumWidth(134); self.st_delta_v2.setMaximumWidth(168); self.st_delta_v2.setAlignment(Qt.AlignmentFlag.AlignCenter); self.st_delta_v2.setObjectName("st_delta_v2")
+        self.st_delta_v1 = FormattedLineEdit(); self.st_delta_v1.setMinimumWidth(134); self.st_delta_v1.setMaximumWidth(168); self.st_delta_v1.setAlignment(Qt.AlignmentFlag.AlignCenter); self.st_delta_v1.setObjectName("st_delta_v1")
+        self.st_center_v2 = FormattedLineEdit(); self.st_center_v2.setMinimumWidth(134); self.st_center_v2.setMaximumWidth(168); self.st_center_v2.setAlignment(Qt.AlignmentFlag.AlignCenter); self.st_center_v2.setObjectName("st_center_v2")
+        self.st_center_v1 = FormattedLineEdit(); self.st_center_v1.setMinimumWidth(134); self.st_center_v1.setMaximumWidth(168); self.st_center_v1.setAlignment(Qt.AlignmentFlag.AlignCenter); self.st_center_v1.setObjectName("st_center_v1")
 
         if self.is_freq:
             self.st_delta_v2.setReadOnly(True)
@@ -112,8 +137,8 @@ class RegionStatsWidget(QWidget):
             self.st_layout.addWidget(self.st_row_v1_lbl, 1, 0, Qt.AlignmentFlag.AlignRight)
             self.st_layout.addWidget(self.st_row_v2_lbl, 2, 0, Qt.AlignmentFlag.AlignRight)
         else:
-            self.st_delta_v3 = FormattedLineEdit(); self.st_delta_v3.setFixedWidth(110); self.st_delta_v3.setAlignment(Qt.AlignmentFlag.AlignCenter); self.st_delta_v3.setObjectName("st_delta_v3"); self.st_delta_v3.setReadOnly(True)
-            self.st_center_v3 = FormattedLineEdit(); self.st_center_v3.setFixedWidth(110); self.st_center_v3.setAlignment(Qt.AlignmentFlag.AlignCenter); self.st_center_v3.setObjectName("st_center_v3"); self.st_center_v3.setReadOnly(True)
+            self.st_delta_v3 = FormattedLineEdit(); self.st_delta_v3.setMinimumWidth(134); self.st_delta_v3.setMaximumWidth(168); self.st_delta_v3.setAlignment(Qt.AlignmentFlag.AlignCenter); self.st_delta_v3.setObjectName("st_delta_v3"); self.st_delta_v3.setReadOnly(True)
+            self.st_center_v3 = FormattedLineEdit(); self.st_center_v3.setMinimumWidth(134); self.st_center_v3.setMaximumWidth(168); self.st_center_v3.setAlignment(Qt.AlignmentFlag.AlignCenter); self.st_center_v3.setObjectName("st_center_v3"); self.st_center_v3.setReadOnly(True)
             for w in [self.st_delta_v1, self.st_delta_v2, self.st_center_v1, self.st_center_v2]:
                 w.returnPressed.connect(self.controller.marker_edit_finished)
             self.st_layout.addWidget(self.st_delta_v2, 1, 3); self.st_layout.addWidget(self.st_delta_v1, 2, 3); self.st_layout.addWidget(self.st_delta_v3, 3, 3)
@@ -125,6 +150,10 @@ class RegionStatsWidget(QWidget):
             self.st_layout.addWidget(self.st_row_v1_lbl, 1, 0, Qt.AlignmentFlag.AlignRight)
             self.st_layout.addWidget(self.st_row_v2_lbl, 2, 0, Qt.AlignmentFlag.AlignRight)
             self.st_layout.addWidget(self.st_row_v3_lbl, 3, 0, Qt.AlignmentFlag.AlignRight)
+
+        for col in (1, 2, 3, 4):
+            self.st_layout.setColumnStretch(col, 4)
+        self.st_layout.setColumnStretch(5, 1)
 
         # Sub-Page 2: Measurement Results
         self.st_res_widget = QWidget()
@@ -149,10 +178,10 @@ class RegionStatsWidget(QWidget):
         self.res_layout.addWidget(self.st_res_lbl_val, 1, 0, Qt.AlignmentFlag.AlignRight)
         self.res_layout.addWidget(self.st_res_lbl_idx, 2, 0, Qt.AlignmentFlag.AlignRight)
 
-        self.stats_max_val = FormattedLineEdit(); self.stats_max_val.setFixedWidth(110); self.stats_max_val.setReadOnly(True); self.stats_max_val.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.stats_min_val = FormattedLineEdit(); self.stats_min_val.setFixedWidth(110); self.stats_min_val.setReadOnly(True); self.stats_min_val.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.stats_max_idx = FormattedLineEdit(); self.stats_max_idx.setFixedWidth(110); self.stats_max_idx.setReadOnly(True); self.stats_max_idx.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.stats_min_idx = FormattedLineEdit(); self.stats_min_idx.setFixedWidth(110); self.stats_min_idx.setReadOnly(True); self.stats_min_idx.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.stats_max_val = FormattedLineEdit(); self.stats_max_val.setMinimumWidth(134); self.stats_max_val.setMaximumWidth(156); self.stats_max_val.setReadOnly(True); self.stats_max_val.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.stats_min_val = FormattedLineEdit(); self.stats_min_val.setMinimumWidth(134); self.stats_min_val.setMaximumWidth(156); self.stats_min_val.setReadOnly(True); self.stats_min_val.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.stats_max_idx = FormattedLineEdit(); self.stats_max_idx.setMinimumWidth(134); self.stats_max_idx.setMaximumWidth(156); self.stats_max_idx.setReadOnly(True); self.stats_max_idx.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.stats_min_idx = FormattedLineEdit(); self.stats_min_idx.setMinimumWidth(134); self.stats_min_idx.setMaximumWidth(156); self.stats_min_idx.setReadOnly(True); self.stats_min_idx.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
         self.res_layout.addWidget(self.stats_max_val, 1, 1); self.res_layout.addWidget(self.stats_min_val, 1, 2)
         self.res_layout.addWidget(self.stats_max_idx, 2, 1); self.res_layout.addWidget(self.stats_min_idx, 2, 2)
@@ -160,14 +189,14 @@ class RegionStatsWidget(QWidget):
         if self.is_freq:
             self.st_res_lbl_freq = QLabel("Freq (Hz)"); self.st_res_lbl_freq.setObjectName("header_label")
             self.res_layout.addWidget(self.st_res_lbl_freq, 3, 0, Qt.AlignmentFlag.AlignRight)
-            self.stats_max_freq = FormattedLineEdit(); self.stats_max_freq.setFixedWidth(110); self.stats_max_freq.setReadOnly(True); self.stats_max_freq.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            self.stats_min_freq = FormattedLineEdit(); self.stats_min_freq.setFixedWidth(110); self.stats_min_freq.setReadOnly(True); self.stats_min_freq.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            self.stats_max_freq = FormattedLineEdit(); self.stats_max_freq.setMinimumWidth(134); self.stats_max_freq.setMaximumWidth(156); self.stats_max_freq.setReadOnly(True); self.stats_max_freq.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            self.stats_min_freq = FormattedLineEdit(); self.stats_min_freq.setMinimumWidth(134); self.stats_min_freq.setMaximumWidth(156); self.stats_min_freq.setReadOnly(True); self.stats_min_freq.setAlignment(Qt.AlignmentFlag.AlignCenter)
             self.res_layout.addWidget(self.stats_max_freq, 3, 1); self.res_layout.addWidget(self.stats_min_freq, 3, 2)
         else:
             self.st_res_lbl_time = QLabel("Time (sec)"); self.st_res_lbl_time.setObjectName("header_label")
             self.res_layout.addWidget(self.st_res_lbl_time, 3, 0, Qt.AlignmentFlag.AlignRight)
-            self.stats_max_time = FormattedLineEdit(); self.stats_max_time.setFixedWidth(110); self.stats_max_time.setReadOnly(True); self.stats_max_time.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            self.stats_min_time = FormattedLineEdit(); self.stats_min_time.setFixedWidth(110); self.stats_min_time.setReadOnly(True); self.stats_min_time.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            self.stats_max_time = FormattedLineEdit(); self.stats_max_time.setMinimumWidth(134); self.stats_max_time.setMaximumWidth(156); self.stats_max_time.setReadOnly(True); self.stats_max_time.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            self.stats_min_time = FormattedLineEdit(); self.stats_min_time.setMinimumWidth(134); self.stats_min_time.setMaximumWidth(156); self.stats_min_time.setReadOnly(True); self.stats_min_time.setAlignment(Qt.AlignmentFlag.AlignCenter)
             self.res_layout.addWidget(self.stats_max_time, 3, 1); self.res_layout.addWidget(self.stats_min_time, 3, 2)
 
         # Mean / Median / Optional Integrated (Cols 3-4)
@@ -187,7 +216,7 @@ class RegionStatsWidget(QWidget):
             self.stats_total_power = FormattedLineEdit(); self.stats_total_power.setFixedWidth(110); self.stats_total_power.setReadOnly(True); self.stats_total_power.setAlignment(Qt.AlignmentFlag.AlignCenter)
             self.res_layout.addWidget(self.stats_total_power, 3, 4)
 
-        # Percentiles (Cols 5-6)
+        # Percentiles (Cols 5-6) with matching red/green line-preview legend
         w_90 = QWidget()
         l_90 = QHBoxLayout(w_90)
         l_90.setContentsMargins(0, 0, 0, 0)
@@ -196,8 +225,13 @@ class RegionStatsWidget(QWidget):
         self.cb_p90 = QCheckBox()
         self.cb_p90.setChecked(True)
         self.cb_p90.setToolTip("Toggle 90th percentile indicator line (red)")
+        swatch_90 = QLabel()
+        swatch_90.setFixedSize(14, 4)
+        swatch_90.setStyleSheet("background: transparent; border-bottom: 2px dotted #ff3232;")
+        swatch_90.setToolTip("Red dotted line on plot")
         self.st_res_lbl_90th = QLabel(f"90th % ({default_unit})"); self.st_res_lbl_90th.setObjectName("header_label")
         l_90.addWidget(self.cb_p90)
+        l_90.addWidget(swatch_90)
         l_90.addWidget(self.st_res_lbl_90th)
 
         w_10 = QWidget()
@@ -208,8 +242,13 @@ class RegionStatsWidget(QWidget):
         self.cb_p10 = QCheckBox()
         self.cb_p10.setChecked(True)
         self.cb_p10.setToolTip("Toggle 10th percentile indicator line (green)")
+        swatch_10 = QLabel()
+        swatch_10.setFixedSize(14, 4)
+        swatch_10.setStyleSheet("background: transparent; border-bottom: 2px dotted #2ecc71;")
+        swatch_10.setToolTip("Green dotted line on plot")
         self.st_res_lbl_10th = QLabel(f"10th % ({default_unit})"); self.st_res_lbl_10th.setObjectName("header_label")
         l_10.addWidget(self.cb_p10)
+        l_10.addWidget(swatch_10)
         l_10.addWidget(self.st_res_lbl_10th)
 
         self.cb_p90.toggled.connect(self._on_percentile_toggled)
@@ -226,6 +265,7 @@ class RegionStatsWidget(QWidget):
         self.res_layout.addWidget(self.stats_90th_val, 1, 6)
         self.res_layout.addWidget(self.stats_10th_val, 2, 6)
         self.res_layout.addWidget(self.stats_diff_val, 3, 6)
+        self.res_layout.setColumnStretch(7, 1)
 
         self.stats_sub_stack.setCurrentIndex(1)
 

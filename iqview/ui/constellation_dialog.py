@@ -46,7 +46,7 @@ def _process_constellation(samples: np.ndarray, rate: float,
         return np.empty(0, dtype=np.complex64)
 
     # 1. Frequency Offset Correction: e^(-j 2pi f_offset t)
-    if abs(freq_hz) > 1e-9:
+    if abs(freq_hz) > 1e-9 and rate > 0:
         t = np.arange(n, dtype=np.float64) / rate
         cfo_corr = np.exp(-1j * 2.0 * np.pi * freq_hz * t).astype(np.complex64)
         samples = samples * cfo_corr
@@ -137,17 +137,17 @@ class ConstellationView(QWidget):
         self._cross_h = pg.InfiniteLine(pos=0, angle=0, pen=pg.mkPen('#555555', width=1, style=Qt.PenStyle.DashLine))
         self._cross_v.setVisible(self._show_crosshairs)
         self._cross_h.setVisible(self._show_crosshairs)
-        self._plot_item.addItem(self._cross_v)
-        self._plot_item.addItem(self._cross_h)
+        self._plot_item.addItem(self._cross_v, ignoreBounds=True)
+        self._plot_item.addItem(self._cross_h, ignoreBounds=True)
 
-        # Unit Circle reference
+        # Unit Circle reference (ignoreBounds=True so autoRange fits low-amplitude constellations)
         t_circle = np.linspace(0, 2 * np.pi, 200)
         self._unit_circle = pg.PlotDataItem(
             np.cos(t_circle), np.sin(t_circle),
             pen=pg.mkPen('#444444', width=1, style=Qt.PenStyle.DotLine)
         )
         self._unit_circle.setVisible(self._show_crosshairs)
-        self._plot_item.addItem(self._unit_circle)
+        self._plot_item.addItem(self._unit_circle, ignoreBounds=True)
 
         # Constellation data item
         self._scatter_item = pg.PlotDataItem(
@@ -209,7 +209,7 @@ class ConstellationView(QWidget):
         tl.addWidget(self._chk_trajectory)
 
         # Crosshairs & Circle
-        self._chk_crosshairs = QCheckBox("Grid & Crosshairs")
+        self._chk_crosshairs = QCheckBox("Grid && Crosshairs")
         self._chk_crosshairs.setChecked(self._show_crosshairs)
         self._chk_crosshairs.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self._chk_crosshairs.toggled.connect(self._on_crosshairs_toggled)
@@ -236,8 +236,8 @@ class ConstellationView(QWidget):
         self._mini_item.setMenuEnabled(False)
         self._mini_item.hideButtons()
         self._mini_item.setMouseEnabled(x=False, y=False)
-        self._mini_item.getAxis('left').setStyle(showValues=False)
-        self._mini_item.getAxis('left').setWidth(10)
+        self._mini_item.getAxis('left').setStyle(showValues=False, tickLength=0)
+        self._mini_item.getAxis('left').setWidth(4)
         self._mini_item.setLabel('bottom', 'Sample Index')
 
         n = len(self._raw_samples)
@@ -255,11 +255,13 @@ class ConstellationView(QWidget):
         self._mini_item.setXRange(0, n, padding=0)
         self._mini_item.setYRange(0, 1.05, padding=0)
 
-        # Draggable handles
+        # Draggable handles (theme-adaptive so they stay visible in Light Mode)
+        theme = self.settings_mgr.get("ui/theme", "Dark") if self.settings_mgr else "Dark"
+        handle_pen = pg.mkPen(get_palette(theme).text_main, width=2)
         self._handle1 = pg.InfiniteLine(pos=0, angle=90, movable=True,
-                                        pen=pg.mkPen('#ffffff', width=2))
+                                        pen=handle_pen)
         self._handle2 = pg.InfiniteLine(pos=n, angle=90, movable=True,
-                                        pen=pg.mkPen('#ffffff', width=2))
+                                        pen=handle_pen)
         self._handle1.setBounds([0, n])
         self._handle2.setBounds([0, n])
         self._mini_item.addItem(self._handle1)
@@ -322,7 +324,7 @@ class ConstellationView(QWidget):
             return s, _get, _set
 
         # ── 1. Downsampling & Timing Group ──────────────────────────────────
-        grp_timing = QGroupBox("Downsampling & Timing")
+        grp_timing = QGroupBox("Downsampling && Timing")
         fl_timing = QFormLayout(grp_timing)
         fl_timing.setSpacing(4)
 
@@ -866,8 +868,13 @@ class ConstellationView(QWidget):
         if self._show_trajectory:
             self._scatter_item.setPen(pg.mkPen('#0072BD', width=0.5))
 
-        # Mini curve colour
+        # Mini curve colour & handles
         self._mini_curve.setPen(pg.mkPen('#0072BD', width=0.5))
+        handle_pen = pg.mkPen(p.text_main, width=2)
+        if hasattr(self, '_handle1') and self._handle1 is not None:
+            self._handle1.setPen(handle_pen)
+        if hasattr(self, '_handle2') and self._handle2 is not None:
+            self._handle2.setPen(handle_pen)
 
         # Axis pens
         for pi in (self._plot_item, self._mini_item):
@@ -876,7 +883,11 @@ class ConstellationView(QWidget):
                 pi.getAxis(ax).setTextPen(p.text_dim)
 
         # High-contrast theme stylesheet with fully functional spinbox subcontrols
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         style = f"""
+            ConstellationView {{
+                background-color: {p.bg_main};
+            }}
             QWidget {{
                 color: {p.text_main};
                 font-family: 'Inter', 'Segoe UI', system-ui, sans-serif;
@@ -886,6 +897,7 @@ class ConstellationView(QWidget):
                 border-bottom: 1px solid {p.border};
             }}
             QGroupBox {{
+                background-color: {p.bg_main};
                 font-weight: bold;
                 border: 1px solid {p.border};
                 border-radius: 4px;
@@ -896,47 +908,13 @@ class ConstellationView(QWidget):
             QGroupBox::title {{
                 subcontrol-origin: margin;
                 subcontrol-position: top left;
+                left: 8px;
                 padding: 0 4px;
                 color: {p.text_header};
             }}
             QLabel {{
+                background-color: transparent;
                 color: {p.text_main};
-            }}
-            QSpinBox, QDoubleSpinBox {{
-                background-color: {p.bg_input};
-                color: {p.text_main};
-                border: 1px solid {p.border};
-                border-radius: 3px;
-                padding: 2px 18px 2px 4px;
-            }}
-            QSpinBox::up-button, QDoubleSpinBox::up-button {{
-                subcontrol-origin: border;
-                subcontrol-position: top right;
-                width: 16px;
-                border-left: 1px solid {p.border};
-                border-bottom: 1px solid {p.border};
-                background-color: {p.bg_widget};
-            }}
-            QSpinBox::up-button:hover, QDoubleSpinBox::up-button:hover {{
-                background-color: {p.accent_dim};
-            }}
-            QSpinBox::down-button, QDoubleSpinBox::down-button {{
-                subcontrol-origin: border;
-                subcontrol-position: bottom right;
-                width: 16px;
-                border-left: 1px solid {p.border};
-                background-color: {p.bg_widget};
-            }}
-            QSpinBox::down-button:hover, QDoubleSpinBox::down-button:hover {{
-                background-color: {p.accent_dim};
-            }}
-            QSpinBox::up-arrow, QDoubleSpinBox::up-arrow {{
-                width: 7px;
-                height: 7px;
-            }}
-            QSpinBox::down-arrow, QDoubleSpinBox::down-arrow {{
-                width: 7px;
-                height: 7px;
             }}
             QPushButton {{
                 background-color: {p.bg_widget};

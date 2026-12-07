@@ -58,6 +58,7 @@ class PluginResult:
         self._adds:           List[Any]                    = []
         self._updates:        List[Tuple[str, Dict]]       = []
         self._removes:        List[str]                    = []
+        self._force_removes:  set[str]                     = set()
         self._replaces:       List[Tuple[str, Any]]        = []
         self._plots:          List[Dict[str, Any]]         = []
         self._plot_tab_title: Optional[str]                = None
@@ -103,20 +104,48 @@ class PluginResult:
                     "shape", "points", "center", "radii", "color", "alpha",
                     "border_width", "border_color", "border_style",
                     "display_str", "hover_str", "tag_pos", "visible",
-                    "locked", "z_order", "metadata", "iq", "fs",
+                    "locked", "z_order", "metadata",
                 ):
                     if hasattr(ov, attr):
                         fields[attr] = getattr(ov, attr)
+                # Only include iq/fs when explicitly attached or modified relative to the
+                # read-only thread snapshot, so untouched snapshot views never overwrite
+                # main-thread writable IQ or defeat update_overlay()'s geom_changed check.
+                ov_iq = getattr(ov, "iq", None)
+                ov_fs = getattr(ov, "fs", None)
+                has_snap = hasattr(ov, "_snapshot_iq_id")
+                if has_snap:
+                    snap_id = getattr(ov, "_snapshot_iq_id", None)
+                    iq_changed = (
+                        (ov_iq is None and snap_id is not None)
+                        or (ov_iq is not None and id(ov_iq) != snap_id)
+                    )
+                    if iq_changed:
+                        fields["iq"] = ov_iq
+                        fields["fs"] = ov_fs
+                    elif ov_fs != getattr(ov, "_snapshot_fs", None) and ov_fs is not None:
+                        fields["fs"] = ov_fs
+                elif ov_iq is not None:
+                    fields["iq"] = ov_iq
+                    fields["fs"] = ov_fs
         self._updates.append((str(overlay_id), fields))
         return self
 
-    def remove(self, overlay_id: Any) -> "PluginResult":
+    def remove(self, overlay_id: Any, *, force: bool = False) -> "PluginResult":
         """
         Queue removal of an overlay by *overlay_id* (or ``Overlay`` instance).
+
+        By default (``force=False``), removal is restricted to overlays owned by
+        the running plugin (``source == "plugin:<name>"``). Post-processing
+        plugins that intentionally merge or prune overlays from other sources
+        may pass ``force=True``.
         """
         if not isinstance(overlay_id, str) and hasattr(overlay_id, "id"):
             overlay_id = str(overlay_id.id)
-        self._removes.append(str(overlay_id))
+        oid = str(overlay_id)
+        self._removes.append(oid)
+        if force:
+            self._force_removes.add(oid)
         return self
 
     def replace(self, overlay_id: Any, new_overlay) -> "PluginResult":

@@ -89,6 +89,7 @@ class PluginStudioDialog(QDialog):
         theme = "Dark"
         if hasattr(self.parent_window, "settings_mgr"):
             theme = self.parent_window.settings_mgr.get("ui/theme", "Dark")
+        self._theme = theme
         self.palette_obj = get_palette(theme)
 
         self._selected_manage_plugin: Optional[str] = None
@@ -173,6 +174,22 @@ class PluginStudioDialog(QDialog):
         btn_box.accepted.connect(self.accept)
         root_layout.addWidget(btn_box)
 
+    def reject(self) -> None:
+        if not self._confirm_discard_source():
+            return
+        super().reject()
+
+    def accept(self) -> None:
+        if not self._confirm_discard_source():
+            return
+        super().accept()
+
+    def closeEvent(self, event) -> None:
+        if not self._confirm_discard_source():
+            event.ignore()
+            return
+        super().closeEvent(event)
+
     # ==================================================================
     # TAB 1: Manage & Run
     # ==================================================================
@@ -195,12 +212,15 @@ class PluginStudioDialog(QDialog):
         self.ed_search.setPlaceholderText("Search plugins…")
         self.ed_search.textChanged.connect(lambda _: self._populate_manage_list())
 
+        from .widgets import make_monochrome_svg_icon
+        star_gold = "#d49000" if self._theme == "Light" else "#f5b800"
         self.cb_filter_type = QComboBox()
+        self.cb_filter_type.setIconSize(QSize(13, 13))
         self.cb_filter_type.addItem("All Types", userData="all")
         self.cb_filter_type.addItem("Built-In", userData="builtin")
         self.cb_filter_type.addItem("Chains", userData="chain")
         self.cb_filter_type.addItem("Custom (.py)", userData="custom")
-        self.cb_filter_type.addItem("Favorites (★)", userData="pinned")
+        self.cb_filter_type.addItem(make_monochrome_svg_icon("star", star_gold, 13), "Favorites", userData="pinned")
         self.cb_filter_type.currentIndexChanged.connect(lambda _: self._populate_manage_list())
 
         filter_row.addWidget(self.ed_search, 1)
@@ -240,20 +260,25 @@ class PluginStudioDialog(QDialog):
 
         # Header Card
         hdr_frame = QFrame()
+        hdr_frame.setObjectName("studio_hdr_card")
         hdr_frame.setStyleSheet(
-            f"QFrame {{ background-color: {p.bg_widget}; border: 1px solid {p.border}; border-radius: 6px; padding: 6px; }}"
+            f"QFrame#studio_hdr_card {{ background-color: {p.bg_widget}; border: 1px solid {p.border}; border-radius: 6px; }}"
         )
         hdr_layout = QVBoxLayout(hdr_frame)
         hdr_layout.setContentsMargins(8, 6, 8, 6)
         hdr_layout.setSpacing(4)
 
         title_row = QHBoxLayout()
+        title_row.setSpacing(4)
         self.lbl_manage_title = QLabel("Select a plugin")
         self.lbl_manage_title.setStyleSheet(f"font-size: 15px; font-weight: bold; color: {p.text_header}; border: none;")
         title_row.addWidget(self.lbl_manage_title, 1)
 
-        self.btn_pin_plugin = QPushButton("☆ Favorite")
-        ensure_button_fits(self.btn_pin_plugin, alt_texts=("☆ Favorite", "★ Favorited"))
+        from .widgets import make_monochrome_svg_icon
+        self.btn_pin_plugin = QPushButton("Favorite")
+        self.btn_pin_plugin.setIconSize(QSize(14, 14))
+        self.btn_pin_plugin.setIcon(make_monochrome_svg_icon("star_outline", p.text_dim, 14))
+        ensure_button_fits(self.btn_pin_plugin, alt_texts=("Favorite", "Favorited"), extra_horizontal_px=24)
         self.btn_pin_plugin.setToolTip("Mark/unmark this plugin as a Favorite on the main Plugins tab")
         self.btn_pin_plugin.clicked.connect(self._on_toggle_pin_selected)
         title_row.addWidget(self.btn_pin_plugin)
@@ -289,6 +314,7 @@ class PluginStudioDialog(QDialog):
 
         # Execution Row inside Header
         exec_row = QHBoxLayout()
+        exec_row.setSpacing(4)
         exec_row.addWidget(QLabel("Scope:"))
         self.cb_studio_scope = QComboBox()
         self.cb_studio_scope.addItem("Current View", userData="view")
@@ -305,7 +331,7 @@ class PluginStudioDialog(QDialog):
 
         self.btn_studio_run = QPushButton("Run Plugin")
         self.btn_studio_run.setStyleSheet(
-            f"QPushButton {{ background-color: {p.accent_dim}; color: {p.text_header}; font-weight: bold; padding: 6px 14px; }}"
+            f"QPushButton {{ background-color: {p.accent_dim}; color: {p.text_header}; font-weight: bold; padding: 3px 10px; }}"
             f"QPushButton:hover {{ border-color: {p.accent}; }}"
         )
         self.btn_studio_run.clicked.connect(self._on_studio_run_selected)
@@ -313,11 +339,13 @@ class PluginStudioDialog(QDialog):
 
         exec_row.addStretch(1)
 
-        self.btn_toggle_plugin_ov = QPushButton("Show/Hide Overlays")
+        self.btn_toggle_plugin_ov = QPushButton("Show/Hide")
+        self.btn_toggle_plugin_ov.setToolTip("Show or hide overlays created by this plugin")
         self.btn_toggle_plugin_ov.clicked.connect(self._on_toggle_selected_plugin_overlays)
         exec_row.addWidget(self.btn_toggle_plugin_ov)
 
-        self.btn_clear_plugin_ov = QPushButton("Clear Overlays")
+        self.btn_clear_plugin_ov = QPushButton("Clear")
+        self.btn_clear_plugin_ov.setToolTip("Clear overlays created by this plugin")
         self.btn_clear_plugin_ov.clicked.connect(self._on_clear_selected_plugin_overlays)
         exec_row.addWidget(self.btn_clear_plugin_ov)
 
@@ -325,7 +353,7 @@ class PluginStudioDialog(QDialog):
 
         # Resizable vertical splitter on right pane: Header Card vs Sub-tabs
         self.manage_right_splitter = QSplitter(Qt.Orientation.Vertical, right_widget)
-        hdr_frame.setMinimumHeight(96)
+        hdr_frame.setMinimumHeight(148)
         self.manage_right_splitter.addWidget(hdr_frame)
 
         # Sub-tabs for Parameters vs Documentation
@@ -407,11 +435,11 @@ class PluginStudioDialog(QDialog):
         self.manage_subtabs.addTab(self.source_page, "Source (.py)")
         self.manage_subtabs.setMinimumHeight(160)
         self.manage_right_splitter.addWidget(self.manage_subtabs)
-        configure_splitter(self.manage_right_splitter, sizes=[120, 410], stretch_factors=[0, 1])
+        configure_splitter(self.manage_right_splitter, sizes=[164, 380], stretch_factors=[0, 1])
         right_layout.addWidget(self.manage_right_splitter, 1)
 
-        left_widget.setMinimumWidth(210)
-        right_widget.setMinimumWidth(440)
+        left_widget.setMinimumWidth(185)
+        right_widget.setMinimumWidth(420)
         splitter.addWidget(right_widget)
         self.manage_splitter = splitter
         configure_splitter(splitter, sizes=[245, 690], stretch_factors=[2, 5])
@@ -428,7 +456,7 @@ class PluginStudioDialog(QDialog):
         layout.setSpacing(8)
 
         # Top Metadata & Pipeline Editing Bar
-        meta_group = QGroupBox("Chain Pipeline Metadata & Editing")
+        meta_group = QGroupBox("Chain Pipeline Metadata && Editing")
         meta_vbox = QVBoxLayout(meta_group)
         meta_vbox.setContentsMargins(8, 8, 8, 8)
         meta_vbox.setSpacing(6)
@@ -651,15 +679,16 @@ class PluginStudioDialog(QDialog):
         top_form.setColumnStretch(3, 3)
 
         self.create_v_splitter = QSplitter(Qt.Orientation.Vertical, self.tab_create)
-        top_group.setMinimumHeight(80)
+        top_group.setMinimumHeight(92)
         self.create_v_splitter.addWidget(top_group)
 
         # 3-Pane Splitter: Parameters Table | Python Code Preview (Editable) | Live Doc Preview
         mid_splitter = QSplitter(Qt.Orientation.Horizontal, self.tab_create)
 
         # Left: Visual Parameter Table
-        param_group = QGroupBox("1. Parameters (PLUGIN_PARAMS)")
-        param_group.setMinimumWidth(200)
+        param_group = QGroupBox("1. Parameters")
+        param_group.setToolTip("PLUGIN_PARAMS schema definition")
+        param_group.setMinimumWidth(180)
         param_layout = QVBoxLayout(param_group)
 
         self.tbl_tpl_params = QTableWidget(0, 5)
@@ -670,9 +699,12 @@ class PluginStudioDialog(QDialog):
         param_layout.addWidget(self.tbl_tpl_params, 1)
 
         p_btn_row = QHBoxLayout()
-        btn_add_p = QPushButton("Add Parameter")
+        p_btn_row.setSpacing(4)
+        btn_add_p = QPushButton("+ Add")
+        btn_add_p.setToolTip("Add a new PLUGIN_PARAMS row")
         btn_add_p.clicked.connect(self._on_add_template_param_row)
-        btn_del_p = QPushButton("Remove Selected")
+        btn_del_p = QPushButton("Remove")
+        btn_del_p.setToolTip("Remove the selected parameter row")
         btn_del_p.clicked.connect(self._on_remove_template_param_row)
         p_btn_row.addWidget(btn_add_p)
         p_btn_row.addWidget(btn_del_p)
@@ -683,7 +715,7 @@ class PluginStudioDialog(QDialog):
 
         # Middle: Live Python Code Preview (Editable)
         code_group = QGroupBox("2. Python Code Preview (Editable)")
-        code_group.setMinimumWidth(245)
+        code_group.setMinimumWidth(220)
         code_layout = QVBoxLayout(code_group)
         self.ed_tpl_code = QPlainTextEdit()
         mono = QFont("Consolas", 10)
@@ -693,13 +725,14 @@ class PluginStudioDialog(QDialog):
         code_layout.addWidget(self.ed_tpl_code, 1)
 
         code_btn_row = QHBoxLayout()
-        btn_regen = QPushButton("Regenerate Preview")
+        code_btn_row.setSpacing(4)
+        btn_regen = QPushButton("Regenerate")
         btn_regen.setToolTip("Regenerate Python code preview from the form and parameter table")
         btn_regen.clicked.connect(self._update_template_code_preview)
         btn_save_load = QPushButton("Save && Load .py…")
         btn_save_load.setToolTip("Save the generated plugin to a .py file and load it into IQView")
         btn_save_load.setStyleSheet(
-            f"QPushButton {{ background-color: {p.accent_dim}; color: {p.text_header}; font-weight: bold; padding: 6px 14px; }}"
+            f"QPushButton {{ background-color: {p.accent_dim}; color: {p.text_header}; font-weight: bold; padding: 3px 10px; }}"
             f"QPushButton:hover {{ border-color: {p.accent}; }}"
         )
         btn_save_load.clicked.connect(self._on_save_and_load_template)
@@ -712,7 +745,7 @@ class PluginStudioDialog(QDialog):
 
         # Right: Live Documentation Preview
         doc_group = QGroupBox("3. Live Documentation Preview")
-        doc_group.setMinimumWidth(210)
+        doc_group.setMinimumWidth(170)
         doc_layout = QVBoxLayout(doc_group)
         self.tpl_doc_preview = QTextBrowser()
         self.tpl_doc_preview.setOpenExternalLinks(True)
@@ -731,7 +764,7 @@ class PluginStudioDialog(QDialog):
         configure_splitter(mid_splitter, sizes=[255, 360, 315], stretch_factors=[2, 3, 3])
         mid_splitter.setMinimumHeight(185)
         self.create_v_splitter.addWidget(mid_splitter)
-        configure_splitter(self.create_v_splitter, sizes=[88, 415], stretch_factors=[0, 1])
+        configure_splitter(self.create_v_splitter, sizes=[102, 415], stretch_factors=[0, 1])
         layout.addWidget(self.create_v_splitter, 1)
 
         # Initialize default template preset
@@ -799,12 +832,16 @@ class PluginStudioDialog(QDialog):
             ):
                 continue
 
+            from .widgets import make_monochrome_svg_icon
             badge = "Chain" if is_chain else ("Built-In" if is_builtin else "Custom")
-            pin_prefix = "★ " if is_pin else ""
             cnt = ov_counts.get(name, 0)
             cnt_suffix = f"  ({cnt} overlays)" if cnt > 0 else ""
 
-            item = QListWidgetItem(f"{pin_prefix}{name}  [{badge}]{cnt_suffix}")
+            item = QListWidgetItem(f"{name}  [{badge}]{cnt_suffix}")
+            if is_pin:
+                star_gold = "#d49000" if self._theme == "Light" else "#f5b800"
+                self.list_manage_plugins.setIconSize(QSize(13, 13))
+                item.setIcon(make_monochrome_svg_icon("star", star_gold, 13))
             item.setData(Qt.ItemDataRole.UserRole, name)
             tip_parts = [part for part in (desc, str(info.get("path") or "")) if part]
             if tip_parts:
@@ -856,8 +893,15 @@ class PluginStudioDialog(QDialog):
         cat = str(info.get("category", "General"))
         desc = str(info.get("description", ""))
 
+        from .widgets import make_monochrome_svg_icon
         pinned = name in self._get_pinned_set()
-        self.btn_pin_plugin.setText("★ Favorite" if pinned else "☆ Favorite")
+        star_gold = "#d49000" if self._theme == "Light" else "#f5b800"
+        self.btn_pin_plugin.setText("Favorite")
+        self.btn_pin_plugin.setIcon(make_monochrome_svg_icon(
+            "star" if pinned else "star_outline",
+            star_gold if pinned else self.palette_obj.text_dim,
+            14,
+        ))
 
         self.lbl_manage_title.setText(name)
         t_label = "PluginChain" if is_chain else ("Built-In Plugin" if is_builtin else "Custom .py Plugin")
@@ -1020,6 +1064,29 @@ class PluginStudioDialog(QDialog):
             name = self._source_plugin_name
             self.refresh_all(select_plugin=name)
 
+    def _evict_renamed_plugin(self, old_name: Optional[str], new_name: str, saved_path: str) -> None:
+        """Remove a stale registry entry when a plugin/chain file's PLUGIN_NAME changed on save."""
+        if not old_name or old_name == new_name:
+            return
+        loaded = getattr(self.parent_window, "_loaded_plugins", None)
+        if not isinstance(loaded, dict) or old_name not in loaded:
+            return
+        old_info = loaded.get(old_name) or {}
+        old_path = old_info.get("path")
+        norm_saved = os.path.normpath(os.path.abspath(saved_path)) if saved_path else ""
+        norm_old = os.path.normpath(os.path.abspath(old_path)) if old_path else ""
+        # Evict if it pointed to the same file or was an unsaved session-only chain
+        if not norm_old or norm_old == norm_saved:
+            import sys
+            old_mod = old_info.get("module")
+            if old_mod is not None:
+                sys.modules.pop(getattr(old_mod, "__name__", ""), None)
+            del loaded[old_name]
+            if hasattr(self.parent_window, "_remove_plugin_from_history"):
+                self.parent_window._remove_plugin_from_history(old_name)
+            if hasattr(self.parent_window, "_rebuild_plugins_menu"):
+                self.parent_window._rebuild_plugins_menu()
+
     def _save_plugin_source(self) -> bool:
         """Write the source editor to disk and reload that plugin. Returns True on success."""
         path = self._source_path
@@ -1054,6 +1121,7 @@ class PluginStudioDialog(QDialog):
                 _builtin=is_builtin,
             )
         if loaded_name:
+            self._evict_renamed_plugin(name, loaded_name, path)
             self._set_source_clean()
             self._source_plugin_name = loaded_name
             return True
@@ -1062,6 +1130,27 @@ class PluginStudioDialog(QDialog):
         self._set_source_clean()
         return True
 
+    @staticmethod
+    def _parse_bool(val: Any) -> bool:
+        if isinstance(val, bool):
+            return val
+        if isinstance(val, str):
+            return val.strip().lower() in ("1", "true", "yes", "on")
+        return bool(val)
+
+    @staticmethod
+    def _parse_num(val: Any, is_int: bool) -> Any:
+        if val is None or val == "":
+            return 0 if is_int else 0.0
+        try:
+            import math
+            f = float(val)
+            if not math.isfinite(f):
+                return 0 if is_int else 0.0
+            return int(round(f)) if is_int else f
+        except (ValueError, TypeError, OverflowError):
+            return 0 if is_int else 0.0
+
     def _create_param_editor_widget(self, key: str, spec: Any, val: Any) -> QWidget:
         if not isinstance(spec, dict):
             spec = {"type": type(spec).__name__, "default": spec, "label": key}
@@ -1069,33 +1158,55 @@ class PluginStudioDialog(QDialog):
         if val is None:
             val = spec.get("default")
         tooltip = spec.get("tooltip", "")
+        has_choices = ("choices" in spec) or ("options" in spec) or ptype in ("choice", "dropdown", "select", "enum")
 
-        if ptype == "int":
+        if has_choices:
+            w = QComboBox()
+            raw_choices = spec.get("choices") if "choices" in spec else spec.get("options", [])
+            typed_choices = []
+            for c in raw_choices:
+                if ptype == "int" and not isinstance(c, bool):
+                    tc = self._parse_num(c, is_int=True)
+                elif ptype == "float" and not isinstance(c, bool):
+                    tc = self._parse_num(c, is_int=False)
+                elif ptype == "bool":
+                    tc = self._parse_bool(c)
+                else:
+                    tc = c
+                typed_choices.append(tc)
+                w.addItem(str(c), userData=tc)
+            matched = False
+            if val is not None:
+                for idx, tc in enumerate(typed_choices):
+                    if tc == val and type(tc) is type(val):
+                        w.setCurrentIndex(idx)
+                        matched = True
+                        break
+                if not matched:
+                    for idx, tc in enumerate(typed_choices):
+                        if str(tc) == str(val):
+                            w.setCurrentIndex(idx)
+                            matched = True
+                            break
+            if not matched and typed_choices:
+                w.setCurrentIndex(0)
+        elif ptype == "int":
             w = ScientificNumberEdit(
-                value=int(val or 0),
+                value=self._parse_num(val, is_int=True),
                 is_int=True,
                 min_val=spec.get("min"),
                 max_val=spec.get("max"),
             )
         elif ptype == "float":
             w = ScientificNumberEdit(
-                value=float(val or 0.0),
+                value=self._parse_num(val, is_int=False),
                 is_int=False,
                 min_val=spec.get("min"),
                 max_val=spec.get("max"),
             )
         elif ptype == "bool":
             w = QCheckBox()
-            w.setChecked(bool(val))
-        elif ptype in ("choice", "dropdown", "select", "enum") or ("choices" in spec) or ("options" in spec):
-            w = QComboBox()
-            raw_choices = spec.get("choices") if "choices" in spec else spec.get("options", [])
-            choices = [str(c) for c in raw_choices]
-            w.addItems(choices)
-            if val is not None and str(val) in choices:
-                w.setCurrentText(str(val))
-            elif choices:
-                w.setCurrentIndex(0)
+            w.setChecked(self._parse_bool(val))
         elif ptype in ("file", "filepath", "path"):
             container = QWidget()
             h_lay = QHBoxLayout(container)
@@ -1133,7 +1244,8 @@ class PluginStudioDialog(QDialog):
         if isinstance(w, QCheckBox):
             return w.isChecked()
         if isinstance(w, QComboBox):
-            return w.currentText()
+            data = w.currentData()
+            return data if data is not None else w.currentText()
         if isinstance(w, QLineEdit):
             return w.text()
         return None
@@ -1146,8 +1258,13 @@ class PluginStudioDialog(QDialog):
         elif isinstance(w, ScientificNumberEdit):
             w.setValue(val)
         elif isinstance(w, QCheckBox):
-            w.setChecked(bool(val))
+            w.setChecked(self._parse_bool(val))
         elif isinstance(w, QComboBox):
+            for idx in range(w.count()):
+                d = w.itemData(idx)
+                if d is not None and d == val and type(d) is type(val):
+                    w.setCurrentIndex(idx)
+                    return
             w.setCurrentText(str(val))
         elif isinstance(w, QLineEdit):
             w.setText(str(val))
@@ -1491,9 +1608,13 @@ class PluginStudioDialog(QDialog):
                     selected_idx = c_idx
                 c_idx += 1
                 continue
+            from .widgets import make_monochrome_svg_icon
             cat = info.get("category", "General")
-            pin_prefix = "★ " if name in pinned else ""
-            item = QListWidgetItem(f"{pin_prefix}{name}  [{cat}]")
+            item = QListWidgetItem(f"{name}  [{cat}]")
+            if name in pinned:
+                star_gold = "#d49000" if self._theme == "Light" else "#f5b800"
+                self.list_available_for_chain.setIconSize(QSize(13, 13))
+                item.setIcon(make_monochrome_svg_icon("star", star_gold, 13))
             item.setData(Qt.ItemDataRole.UserRole, name)
             if info.get("description"):
                 item.setToolTip(str(info["description"]))
@@ -1539,6 +1660,8 @@ class PluginStudioDialog(QDialog):
         self.ed_chain_category.setText(chain_obj.category or "Chains")
         self.ed_chain_desc.setText(chain_obj.description or "")
 
+        self._active_chain_step_idx = -1
+        self._chain_step_widgets.clear()
         self._chain_steps = []
         for s in chain_obj.steps:
             t = s["target"]
@@ -1867,8 +1990,10 @@ class PluginStudioDialog(QDialog):
         if hasattr(self.parent_window, "save_plugin_params"):
             self.parent_window.save_plugin_params(chain.name, active_params)
 
+        prev_chain_name = self._editing_chain_orig_name
         loaded_name = self.parent_window._load_plugin_from_path(path)
         if loaded_name:
+            self._evict_renamed_plugin(prev_chain_name, loaded_name, path)
             self._editing_chain_orig_name = loaded_name
             self._editing_chain_path = path
             self.refresh_all(select_plugin=loaded_name)

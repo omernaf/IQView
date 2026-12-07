@@ -78,7 +78,7 @@ PLUGIN_PARAMS = {
 
 
 def _trim_active_span(iq: np.ndarray) -> tuple[np.ndarray, int]:
-    """Trim leading/trailing low-energy ramp samples; return (trimmed_iq, start_offset)."""
+    """Trim leading/trailing low-energy noise/ramp samples; return (trimmed_iq, start_offset)."""
     n = len(iq)
     if n < 16:
         return iq, 0
@@ -90,17 +90,46 @@ def _trim_active_span(iq: np.ndarray) -> tuple[np.ndarray, int]:
     else:
         env = mag2
 
-    peak_ref = float(np.percentile(env, 75.0))
-    if peak_ref <= 1e-20:
+    env_max = float(np.max(env))
+    if env_max <= 1e-20:
         return iq, 0
-    active_idx = np.where(env >= 0.20 * peak_ref)[0]
+
+    # Estimate burst plateau power from samples in the upper half of the smoothed envelope
+    # (works for any duty cycle, including <25% bursts where p75 sits in the noise floor).
+    hi_samples = env[env >= 0.5 * env_max]
+    burst_ref = float(np.median(hi_samples)) if len(hi_samples) > 0 else env_max
+    noise_ref = float(np.percentile(env, 10.0))
+
+    if burst_ref > 2.5 * max(noise_ref, 1e-30):
+        thresh = max(0.25 * burst_ref, noise_ref + 0.25 * (burst_ref - noise_ref))
+    else:
+        thresh = 0.20 * burst_ref
+
+    mask = env >= thresh
+    active_idx = np.where(mask)[0]
     if len(active_idx) < 8:
         return iq, 0
-    s0 = int(active_idx[0])
-    s1 = int(active_idx[-1]) + 1
-    if (s1 - s0) < 8:
+
+    # Group contiguous active runs (bridging small gaps <= max(4, win)) and keep the
+    # highest-energy run so isolated noise blips in padded margins do not widen the span.
+    gap_bridge = max(4, win)
+    breaks = np.where(np.diff(active_idx) > gap_bridge)[0]
+    starts = np.concatenate(([active_idx[0]], active_idx[breaks + 1]))
+    ends = np.concatenate((active_idx[breaks] + 1, [active_idx[-1] + 1]))
+
+    best_s0, best_s1 = int(starts[0]), int(ends[0])
+    best_energy = -1.0
+    for rs, re in zip(starts, ends):
+        if (re - rs) < 8:
+            continue
+        e = float(np.sum(env[rs:re]))
+        if e > best_energy:
+            best_energy = e
+            best_s0, best_s1 = int(rs), int(re)
+
+    if best_energy < 0.0 or (best_s1 - best_s0) < 8:
         return iq, 0
-    return iq[s0:s1], s0
+    return iq[best_s0:best_s1], best_s0
 
 
 def _estimate_baud_rate(f_demod: np.ndarray, fs: float) -> float:
@@ -112,39 +141,125 @@ def _estimate_baud_rate(f_demod: np.ndarray, fs: float) -> float:
     if n < 12 or fs <= 0:
         return max(100.0, fs / 8.0)
 
-    # 1. Cyclostationary tone of |df/dt|
-    df = np.abs(np.diff(f_demod))
-    df = df - np.mean(df)
-    nfft = max(256, 1 << int(np.ceil(np.log2(min(len(df) * 4, 16384)))))
-    win = np.hanning(len(df))
-    spec = np.abs(sp_fft.rfft(df * win, n=nfft))
-    freqs = sp_fft.rfftfreq(nfft, d=1.0 / fs)
+    # 1. Multi-scale cyclostationary tone of |df/dt|
+    # Search octave block-averaged scales so effective sps falls in [2.1, 32]
+    # and high-frequency FM discriminator noise is suppressed on wide channels (sps > 64).
+    best_score = -1.0
+    baud_fft = fs / 4.0
+    best_m = 1
 
-    f_min = max(fs / max(n * 0.5, 4.0), fs / 64.0)
-    f_max = fs / 2.1
-    valid = (freqs >= f_min) & (freqs <= f_max)
-    if np.any(valid):
+    for m in (1, 4, 16, 64, 256):
+        n_m = n // m
+        if n_m < 16:
+            break
+        if m == 1:
+            f_m = f_demod
+        else:
+            f_m = f_demod[: n_m * m].reshape(n_m, m).mean(axis=1)
+        fs_m = fs / m
+
+        df = np.abs(np.diff(f_m))
+        max_seg = 65536
+        df_seg = df[:max_seg]
+        df_seg = df_seg - np.mean(df_seg)
+        nfft = max(256, min(max_seg * 2, 1 << int(np.ceil(np.log2(max(1, len(df_seg)) * 4)))))
+        win = np.hanning(len(df_seg))
+        spec = np.abs(sp_fft.rfft(df_seg * win, n=nfft))
+        freqs = sp_fft.rfftfreq(nfft, d=1.0 / fs_m)
+
+        f_min = max(fs_m / max(len(df_seg) * 0.5, 4.0), 3.0 * fs_m / nfft, fs_m / 32.0)
+        f_max = fs_m / 2.1
+        valid = (freqs >= f_min) & (freqs <= f_max)
+        if not np.any(valid):
+            continue
         sub_spec = spec[valid]
         sub_freqs = freqs[valid]
+        med = float(np.median(sub_spec))
+        if med <= 1e-20:
+            continue
         peak_idx = int(np.argmax(sub_spec))
-        baud_fft = float(sub_freqs[peak_idx])
-    else:
-        baud_fft = fs / 4.0
+        score = float(sub_spec[peak_idx]) / med
+        if score > best_score:
+            best_score = score
+            baud_fft = float(sub_freqs[peak_idx])
+            best_m = m
 
-    # 2. Zero-crossing interval check to avoid harmonic lock
-    signs = f_demod >= 0.0
-    zc = np.where( signs[1:] != signs[:-1] )[0]
+    # 2. Zero-crossing interval check at the winning scale to avoid harmonic lock
+    n_ref = n // best_m
+    f_ref = f_demod if best_m == 1 else f_demod[: n_ref * best_m].reshape(n_ref, best_m).mean(axis=1)
+    fs_ref = fs / best_m
+    signs = f_ref >= 0.0
+    zc = np.where(signs[1:] != signs[:-1])[0]
     if len(zc) >= 3:
         intervals = np.diff(zc).astype(np.float64)
-        # Minimum symbol duration is around the 20th-35th percentile of zero-crossing intervals
-        t_sym_samples = float(np.percentile(intervals, 25.0))
-        if t_sym_samples >= 2.0:
-            baud_zc = fs / t_sym_samples
-            # If FFT picked 2x harmonic of zero-crossing baud, prefer fundamental
-            if 1.75 * baud_zc <= baud_fft <= 2.25 * baud_zc:
-                return baud_zc
+        # Filter out 1-sample noise glitches when estimating symbol period
+        long_intervals = intervals[intervals >= 2.0]
+        if len(long_intervals) >= 3:
+            # Minimum symbol duration is around the 25th percentile of zero-crossing intervals
+            t_sym_samples = float(np.percentile(long_intervals, 25.0))
+            if t_sym_samples >= 2.0:
+                baud_zc = fs_ref / t_sym_samples
+                # If FFT picked 2x harmonic of zero-crossing baud, prefer fundamental
+                if 1.75 * baud_zc <= baud_fft <= 2.25 * baud_zc:
+                    return float(np.clip(baud_zc, max(1.0, fs / 4096.0), fs / 2.0))
 
-    return float(np.clip(baud_fft, fs / 100.0, fs / 2.0))
+    return float(np.clip(baud_fft, max(1.0, fs / 4096.0), fs / 2.0))
+
+
+def _estimate_cfo_and_fdev(
+    core: np.ndarray,
+    fs: float,
+    *,
+    return_bimodal: bool = False,
+):
+    """
+    Estimate CFO and frequency deviation using outlier-trimmed 1D 2-means clustering
+    with Ashman's D unimodality guard so >85% unbalanced and constant-tone bursts
+    do not collapse `cfo_hz` onto the majority tone.
+    """
+    p1, p99 = np.percentile(core, [1.0, 99.0])
+    clipped = core[(core >= p1) & (core <= p99)]
+    if len(clipped) < 4:
+        clipped = core
+
+    c_lo = float(np.percentile(clipped, 2.0))
+    c_hi = float(np.percentile(clipped, 98.0))
+    span = c_hi - c_lo
+
+    # Noiseless / ultra-high-SNR constant tone (e.g. all-1s or all-0s)
+    if span < max(1.0, 1e-4 * fs):
+        res = (0.0, max(1.0, abs(float(np.median(clipped)))))
+        return (*res, False) if return_bimodal else res
+
+    for _ in range(8):
+        mid = 0.5 * (c_lo + c_hi)
+        lo_vals = clipped[clipped <= mid]
+        hi_vals = clipped[clipped > mid]
+        if len(lo_vals) == 0 or len(hi_vals) == 0:
+            res = (0.0, max(1.0, abs(float(np.median(clipped)))))
+            return (*res, False) if return_bimodal else res
+        new_lo = float(np.median(lo_vals))
+        new_hi = float(np.median(hi_vals))
+        if abs(new_lo - c_lo) < 1e-6 and abs(new_hi - c_hi) < 1e-6:
+            c_lo, c_hi = new_lo, new_hi
+            break
+        c_lo, c_hi = new_lo, new_hi
+
+    mid = 0.5 * (c_lo + c_hi)
+    lo_vals = clipped[clipped <= mid]
+    hi_vals = clipped[clipped > mid]
+    std_lo = float(np.std(lo_vals)) if len(lo_vals) > 1 else 0.0
+    std_hi = float(np.std(hi_vals)) if len(hi_vals) > 1 else 0.0
+    denom = float(np.hypot(std_lo, std_hi))
+    ashman_d = (np.sqrt(2.0) * (c_hi - c_lo) / denom) if denom > 1e-9 else float("inf")
+    is_bimodal = bool(ashman_d >= 2.85)
+    if not is_bimodal and abs(mid) > 0.5 * (c_hi - c_lo):
+        # Unimodal shifted tone (all-1s or all-0s in noise): preserve 0 Hz discriminator center
+        res = (0.0, max(1.0, abs(float(np.median(clipped)))))
+        return (*res, False) if return_bimodal else res
+
+    res = (0.5 * (c_lo + c_hi), max(1.0, 0.5 * (c_hi - c_lo)))
+    return (*res, is_bimodal) if return_bimodal else res
 
 
 def _demodulate_fsk_burst(
@@ -178,20 +293,38 @@ def _demodulate_fsk_burst(
     if len(work_iq) < 6 or fs <= 0:
         return None
 
-    # Instantaneous frequency via phase difference: angle(x[n] * conj(x[n-1])) * fs / (2*pi)
-    prod = work_iq[1:] * np.conj(work_iq[:-1])
-    dphi = np.angle(prod).astype(np.float64)
-    f_inst = dphi * (fs / (2.0 * np.pi))
+    # Instantaneous frequency via complex conjugate product: x[n] * conj(x[n-1]).
+    # Pre-center the complex phase difference by its circular mean BEFORE np.angle()
+    # so |CFO| + f_dev > fs/2 never wraps across ±pi (which would invert mark/space).
+    prod = (work_iq[1:].astype(np.complex128) * np.conj(work_iq[:-1].astype(np.complex128)))
+    core_lo = max(1, len(prod) // 10)
+    core_hi = max(2, len(prod) - len(prod) // 10)
+    prod_core = prod[core_lo:core_hi] if (core_hi - core_lo) >= 4 else prod
 
-    # Robust CFO and frequency deviation estimation using inner percentiles
-    core = f_inst[max(1, len(f_inst) // 10) : max(2, len(f_inst) - len(f_inst) // 10)]
-    if len(core) < 4:
-        core = f_inst
-    p15, p85 = np.percentile(core, [15.0, 85.0])
-    cfo_hz = 0.5 * float(p15 + p85)
-    f_dev_hz = max(1.0, 0.5 * float(p85 - p15))
+    mean_vec = complex(np.mean(prod_core))
+    theta_coarse = float(np.angle(mean_vec)) if abs(mean_vec) > 1e-30 else 0.0
+    cfo_coarse = theta_coarse * (fs / (2.0 * np.pi))
 
-    f_demod = f_inst - cfo_hz
+    prod_rot_core = prod_core * np.exp(-1j * theta_coarse)
+    f_rot_core = np.angle(prod_rot_core).astype(np.float64) * (fs / (2.0 * np.pi))
+    cfo_resid, f_dev_rot, is_bimodal = _estimate_cfo_and_fdev(
+        f_rot_core, fs, return_bimodal=True
+    )
+
+    if is_bimodal:
+        # Combine coarse circular CFO + fine 2-means residual wrapped into (-fs/2, +fs/2],
+        # then derotate `prod` directly to 0 Hz BEFORE np.angle() for full ±fs/2 headroom.
+        cfo_hz = ((cfo_coarse + cfo_resid + 0.5 * fs) % fs) - 0.5 * fs
+        f_dev_hz = f_dev_rot
+        theta_cfo = 2.0 * np.pi * (cfo_hz / fs)
+        f_demod = np.angle(prod * np.exp(-1j * theta_cfo)).astype(np.float64) * (fs / (2.0 * np.pi))
+    else:
+        # Unimodal constant tone (e.g. all-1s or all-0s): keep 0 Hz discriminator center
+        f_inst = np.angle(prod).astype(np.float64) * (fs / (2.0 * np.pi))
+        core = f_inst[core_lo:core_hi] if (core_hi - core_lo) >= 4 else f_inst
+        cfo_hz, f_dev_hz = _estimate_cfo_and_fdev(core, fs)
+        f_demod = f_inst - cfo_hz
+
     if invert_bits:
         f_demod = -f_demod
 
@@ -206,15 +339,15 @@ def _demodulate_fsk_burst(
     else:
         f_filt = f_demod
 
-    # Symbol clock recovery: search fractional sampling phase tau in [0, sps)
+    # Symbol clock recovery: search full fractional sampling phase tau in [0, sps)
     # that maximizes the mean absolute eye opening
     idx_grid = np.arange(len(f_filt), dtype=np.float64)
-    n_phases = 24
+    n_phases = 32
     best_tau = 0.5 * sps
     best_eye = -1.0
 
-    for tau in np.linspace(0.1 * sps, 0.9 * sps, n_phases):
-        sample_pos = np.arange(tau, len(f_filt) - 0.1 * sps, sps)
+    for tau in np.linspace(0.0, sps, n_phases, endpoint=False):
+        sample_pos = np.arange(tau, len(f_filt), sps)
         if len(sample_pos) < 1:
             continue
         vals = np.interp(sample_pos, idx_grid, f_filt)

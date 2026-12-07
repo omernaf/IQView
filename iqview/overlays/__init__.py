@@ -11,8 +11,6 @@ from iqview.ui.overlay import Overlay, OverlayShape, format_hover_bits
 
 __all__ = [
     "Rect",
-    "Polygon",
-    "Ellipse",
     "Point",
     "Dot",
     "VerticalLine",
@@ -93,101 +91,6 @@ class Rect(Overlay):
         super().__init__(
             shape=OverlayShape.RECT,
             points=[(min(t_start, t_end), min(f_start, f_end)), (max(t_start, t_end), max(f_start, f_end))],
-            color=color, alpha=alpha, border_width=border_width,
-            border_color=border_color, border_style=border_style,
-            display_str=label if label is not None else display_str,
-            hover_str=hover if hover is not None else hover_str,
-            tag_pos=tag_pos,
-            visible=visible, locked=locked, z_order=z_order,
-            source="plugin", metadata=metadata or {},
-            iq=iq, fs=fs
-        )
-
-
-class Polygon(Overlay):
-    """
-    A polygonal overlay defined by a series of vertices.
-    Requires at least 3 vertices. The shape is automatically closed.
-    """
-    def __init__(self,
-                 vertices: List[Tuple[float, float]],
-                 color: str = "#00aaff",
-                 alpha: float = 0.25,
-                 border_width: int = 2,
-                 border_color: str = "",
-                 border_style: str = "solid",
-                 display_str: str = "",
-                 hover_str: str = "",
-                 tag_pos: str = "center",
-                 visible: bool = True,
-                 locked: bool = True,
-                 z_order: int = 8,
-                 metadata: Optional[Dict[str, Any]] = None,
-                 iq: Optional[Any] = None,
-                 fs: Optional[float] = None,
-                 label: Optional[str] = None,
-                 hover: Optional[str] = None):
-        """
-        Parameters
-        ----------
-        vertices : List[Tuple[float, float]]
-            List of (time, frequency) tuples. Must contain at least 3 points.
-        """
-        super().__init__(
-            shape=OverlayShape.POLYGON,
-            points=vertices,
-            color=color, alpha=alpha, border_width=border_width,
-            border_color=border_color, border_style=border_style,
-            display_str=label if label is not None else display_str,
-            hover_str=hover if hover is not None else hover_str,
-            tag_pos=tag_pos,
-            visible=visible, locked=locked, z_order=z_order,
-            source="plugin", metadata=metadata or {},
-            iq=iq, fs=fs
-        )
-
-
-class Ellipse(Overlay):
-    """
-    An elliptical overlay defined by a center point and radii.
-    """
-    def __init__(self,
-                 t_center: float,
-                 f_center: float,
-                 t_radius: float,
-                 f_radius: float,
-                 color: str = "#00aaff",
-                 alpha: float = 0.25,
-                 border_width: int = 2,
-                 border_color: str = "",
-                 border_style: str = "solid",
-                 display_str: str = "",
-                 hover_str: str = "",
-                 tag_pos: str = "center",
-                 visible: bool = True,
-                 locked: bool = True,
-                 z_order: int = 8,
-                 metadata: Optional[Dict[str, Any]] = None,
-                 iq: Optional[Any] = None,
-                 fs: Optional[float] = None,
-                 label: Optional[str] = None,
-                 hover: Optional[str] = None):
-        """
-        Parameters
-        ----------
-        t_center : float
-            Center time in seconds.
-        f_center : float
-            Center frequency in Hz.
-        t_radius : float
-            Radius along the time axis in seconds.
-        f_radius : float
-            Radius along the frequency axis in Hz.
-        """
-        super().__init__(
-            shape=OverlayShape.ELLIPSE,
-            center=(t_center, f_center),
-            radii=(t_radius, f_radius),
             color=color, alpha=alpha, border_width=border_width,
             border_color=border_color, border_style=border_style,
             display_str=label if label is not None else display_str,

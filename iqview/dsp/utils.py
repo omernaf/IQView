@@ -5,6 +5,25 @@ from PyQt6.QtCore import QThread, pyqtSignal
 from scipy import signal
 from .dsp import preprocess_chunk, postprocess_fft, apply_filter, design_filter, compute_psd_norm_db
 
+def _compute_freq_mask(filter_mode, sample_rate, fft_size, f_min, f_max, **kwargs):
+    """Precompute single-pass frequency-domain BPF/BSF magnitude mask (|H| / 1 - |H|)."""
+    if filter_mode not in ('bpf', 'bsf') or f_min is None or f_max is None:
+        return None
+    filter_data, f_center, is_fir = design_filter(sample_rate, f_min, f_max, **kwargs)
+    if filter_data is None:
+        return None
+    bin_freqs = np.fft.fftshift(np.fft.fftfreq(fft_size, 1.0 / sample_rate))
+    f_eval = bin_freqs - f_center
+    if is_fir:
+        _, h = signal.freqz(filter_data, [1.0], f_eval, fs=sample_rate)
+    else:
+        _, h = signal.sosfreqz(filter_data, f_eval, fs=sample_rate)
+    h_abs = np.abs(h).astype(np.float32)
+    if filter_mode == 'bsf':
+        return (1.0 - h_abs).astype(np.float32)
+    return h_abs
+
+
 class FileReaderThread(QThread):
     """
     Worker thread that reads the entire IQ data source, processes it via DSP module,
@@ -28,33 +47,17 @@ class FileReaderThread(QThread):
         self.fft_size = fft_size
         self.window_size = window_size if window_size is not None else fft_size
         self.sample_rate = sample_rate
-        self.norm_db = float(norm_db)
-        self.norm_factor = np.float32(10.0 ** (-self.norm_db / 20.0))
+        self.norm_db = float(norm_db) if np.isfinite(norm_db) else 0.0
+        self.norm_factor = np.float32(10.0 ** (-np.clip(self.norm_db, -600.0, 600.0) / 20.0))
         self.profile_enabled = profile_enabled
         self.running = True
         
         self.filter_bessel_norm = kwargs.get('filter_bessel_norm', 'phase')
         
         # Precompute frequency-domain BPF/BSF response mask
-        self.freq_mask = None
-        if filter_mode in ['bpf', 'bsf'] and f_min is not None and f_max is not None:
-            filter_data, f_center, is_fir = design_filter(sample_rate, f_min, f_max, **kwargs)
-            if filter_data is not None:
-                bin_freqs = np.fft.fftshift(np.fft.fftfreq(fft_size, 1.0 / sample_rate))
-                f_eval = bin_freqs - f_center
-                
-                if is_fir:
-                    # filter_data contains taps
-                    _, h = signal.freqz(filter_data, [1.0], f_eval, fs=sample_rate)
-                else:
-                    # filter_data contains SOS
-                    _, h = signal.sosfreqz(filter_data, f_eval, fs=sample_rate)
-                    
-                h_abs = np.abs(h).astype(np.float32)
-                if filter_mode == 'bsf':
-                    self.freq_mask = 1.0 - h_abs
-                else:
-                    self.freq_mask = h_abs
+        self.freq_mask = _compute_freq_mask(
+            filter_mode, sample_rate, fft_size, f_min, f_max, **kwargs
+        )
         
         # Select Window Function
         if window_type == "Hanning":
@@ -88,8 +91,10 @@ class FileReaderThread(QThread):
         
         # We want to cover the whole file. 
         # Calculate how many rows would be needed with requested step_size
-        if self.complex_samples > self.window_size:
+        if self.complex_samples >= self.window_size:
             requested_rows = (self.complex_samples - self.window_size) // req_step_size + 1
+        elif self.complex_samples > 0:
+            requested_rows = 1
         else:
             requested_rows = 0
             
@@ -98,12 +103,12 @@ class FileReaderThread(QThread):
         max_rows_limit = 20000 
         
         if requested_rows > max_rows_limit and requested_rows > 0:
-            self.num_rows = max_rows_limit
-            # Ensure the last window (window_size) ends exactly at or before complex_samples
-            # (num_rows - 1) * step_size + window_size <= complex_samples
-            # step_size <= (complex_samples - window_size) / (num_rows - 1)
-            self.step_size = (self.complex_samples - self.window_size) // (self.num_rows - 1)
-            self.step_size = max(req_step_size, self.step_size)
+            # Choose the smallest integer step_size >= req_step_size such that
+            # avail // step_size + 1 <= max_rows_limit, covering the full file
+            # without truncating up to half the recording.
+            avail = self.complex_samples - self.window_size
+            self.step_size = max(req_step_size, avail // max_rows_limit + 1)
+            self.num_rows = avail // self.step_size + 1
         else:
             self.num_rows = requested_rows
             self.step_size = req_step_size
@@ -171,9 +176,6 @@ class FileReaderThread(QThread):
                     if self.dtype == np.int16:
                         raw_array /= 32768.0
 
-                    if self.norm_factor != 1.0:
-                        raw_array *= self.norm_factor
-
                     if self.is_complex:
                         # Real/Imag de-interleave
                         full_complex = raw_array[0::2] + 1j * raw_array[1::2]
@@ -218,7 +220,7 @@ class FileReaderThread(QThread):
                     mag_batch = np.abs(shifted_batch)
                     epsilon = np.float32(1e-12)
                     mag_batch = np.maximum(mag_batch, epsilon)
-                    db_batch = 20.0 * np.log10(mag_batch) - self.psd_norm_db
+                    db_batch = 20.0 * np.log10(mag_batch) - self.psd_norm_db - self.norm_db
                     
                     self.spectrogram[row_idx : row_idx + rows_to_process, :] = db_batch
                     dsp_time += (time.time() - t_dsp_start)
@@ -234,11 +236,15 @@ class FileReaderThread(QThread):
                 total_time = time.time() - start_time
                 if self.running:
                     actual_rows = row_idx
-                    actual_t_start = (self.window_size / 2 - self.step_size / 2) / self.sample_rate
-                    if actual_rows > 0:
-                        actual_t_end = (self.window_size / 2 - self.step_size / 2 + actual_rows * self.step_size) / self.sample_rate
+                    if self.complex_samples < self.window_size and actual_rows > 0:
+                        actual_t_start = 0.0
+                        actual_t_end = self.complex_samples / self.sample_rate
                     else:
-                        actual_t_end = actual_t_start
+                        actual_t_start = (self.window_size / 2 - self.step_size / 2) / self.sample_rate
+                        if actual_rows > 0:
+                            actual_t_end = (self.window_size / 2 - self.step_size / 2 + actual_rows * self.step_size) / self.sample_rate
+                        else:
+                            actual_t_end = actual_t_start
                     
                     io_time = seek_time + read_time
                     other_time = total_time - (io_time + dsp_time + overhead_time)
@@ -261,8 +267,15 @@ class FileReaderThread(QThread):
             print(f"Error reading IQ source: {e}")
             
     def stop(self):
+        self.blockSignals(True)
         self.running = False
+        self.requestInterruption()
         self.wait()
+        for sig in (self.progress, self.finished_processing):
+            try:
+                sig.disconnect()
+            except (TypeError, RuntimeError):
+                pass
 
 
 class ViewportAwareReader(QThread):
@@ -313,8 +326,8 @@ class ViewportAwareReader(QThread):
         self.t_end         = t_end
         self.pixel_width   = max(1, int(pixel_width))
         self.is_complex    = is_complex
-        self.norm_db       = float(norm_db)
-        self.norm_factor   = np.float32(10.0 ** (-self.norm_db / 20.0))
+        self.norm_db       = float(norm_db) if np.isfinite(norm_db) else 0.0
+        self.norm_factor   = np.float32(10.0 ** (-np.clip(self.norm_db, -600.0, 600.0) / 20.0))
         self.running       = True
 
         # Filter settings
@@ -351,9 +364,21 @@ class ViewportAwareReader(QThread):
         num_items = file_size // item_size
         total_samples = num_items // read_multiplier
 
-        # Clamp requested range to file bounds
-        self.s_start = max(0, int(round(t_start * sample_rate)))
-        self.s_end   = min(total_samples, int(round(t_end   * sample_rate)))
+        # Clamp requested range to file bounds, then pad by ±window_size//2 so that
+        # FFT window centers (located at s_start + window_size/2) span the entire
+        # requested viewport even when zoomed tighter than window_size samples.
+        req_s_start = max(0, int(round(t_start * sample_rate)))
+        req_s_end   = min(total_samples, int(round(t_end   * sample_rate)))
+
+        if req_s_end <= req_s_start:
+            self.s_start = req_s_start
+            self.s_end = req_s_end
+            self.num_rows = 0
+            return
+
+        half_win = self.window_size // 2
+        self.s_start = max(0, req_s_start - half_win)
+        self.s_end   = min(total_samples, req_s_end + half_win)
 
         view_samples = self.s_end - self.s_start
         if view_samples <= 0:
@@ -373,35 +398,22 @@ class ViewportAwareReader(QThread):
             req_step = 1
         else:
             req_step = max(1, int(self.window_size * (1.0 - overlap_percent / 100.0)))
-        natural_step = max(1, (view_samples - self.window_size) // max(target_rows - 1, 1))
+        avail_view = max(0, view_samples - self.window_size)
+        avail_file = max(0, total_samples - self.s_start - self.window_size)
+        if target_rows > 1:
+            natural_step = avail_view // target_rows + 1
+        else:
+            natural_step = max(1, avail_view)
         self.step_size = max(req_step, natural_step)
 
-        max_possible_rows = max(1, (view_samples - self.window_size) // self.step_size + 1)
-        self.num_rows = min(max_possible_rows, target_rows)
+        desired_rows = (avail_view + self.step_size - 1) // self.step_size + 1 if avail_view > 0 else 1
+        max_file_rows = avail_file // self.step_size + 1
+        self.num_rows = min(desired_rows, max_file_rows, target_rows)
 
-        # Precompute frequency-domain BPF response
-        self.freq_mask = None
-        if filter_mode in ['bpf', 'bsf'] and f_min is not None and f_max is not None:
-            filter_data, f_center, is_fir = design_filter(sample_rate, f_min, f_max, **kwargs)
-            if filter_data is not None:
-                # Get bins relative to fc (baseband)
-                bin_freqs = np.fft.fftshift(np.fft.fftfreq(fft_size, 1.0 / sample_rate))
-                # Evaluate at (bin_freq - f_center) because the filter is designed as a low-pass 
-                # on a signals that was shifted by -f_center in the time domain.
-                f_eval = bin_freqs - f_center
-                
-                if is_fir:
-                    # filter_data contains taps
-                    _, h = signal.freqz(filter_data, [1.0], f_eval, fs=sample_rate)
-                else:
-                    # filter_data contains SOS
-                    _, h = signal.sosfreqz(filter_data, f_eval, fs=sample_rate)
-                    
-                h_abs = np.abs(h).astype(np.float32)
-                if filter_mode == 'bsf':
-                    self.freq_mask = 1.0 - h_abs
-                else:
-                    self.freq_mask = h_abs
+        # Precompute frequency-domain BPF/BSF response mask
+        self.freq_mask = _compute_freq_mask(
+            filter_mode, sample_rate, fft_size, f_min, f_max, **kwargs
+        )
 
         # No guard region needed — we no longer filter in time-domain
         self.s_read_start = self.s_start
@@ -449,16 +461,20 @@ class ViewportAwareReader(QThread):
                     
                     f.seek(offset_bytes)
                     raw_bytes = f.read(samples_to_read * read_mult * item_size)
-                    
-                    if not raw_bytes or len(raw_bytes) < (samples_to_read * read_mult * item_size):
-                        if not raw_bytes: break
+
+                    if not raw_bytes:
+                        break
+
+                    elem_mult = read_mult * item_size
+                    if len(raw_bytes) % elem_mult != 0:
+                        usable_len = (len(raw_bytes) // elem_mult) * elem_mult
+                        raw_bytes = raw_bytes[:usable_len]
+                        if not raw_bytes:
+                            break
 
                     raw_array = np.frombuffer(raw_bytes, dtype=self.dtype).astype(np.float32)
                     if self.dtype == np.int16:
                         raw_array /= 32768.0
-
-                    if self.norm_factor != 1.0:
-                        raw_array *= self.norm_factor
 
                     if self.is_complex:
                         valid_complex = raw_array[0::2] + 1j * raw_array[1::2]
@@ -481,7 +497,7 @@ class ViewportAwareReader(QThread):
                             shifted *= self.freq_mask
                         mag       = np.abs(shifted)
                         mag       = np.maximum(mag, np.float32(1e-12))
-                        db        = 20.0 * np.log10(mag) - self.psd_norm_db
+                        db        = 20.0 * np.log10(mag) - self.psd_norm_db - self.norm_db
                         spectrogram[row_idx] = db[0]
                     else:
                         # Batch rows using as_strided
@@ -508,7 +524,7 @@ class ViewportAwareReader(QThread):
                             shifted *= self.freq_mask  # broadcast across rows, zero-cost
                         mag       = np.abs(shifted)
                         mag       = np.maximum(mag, np.float32(1e-12))
-                        db        = 20.0 * np.log10(mag) - self.psd_norm_db
+                        db        = 20.0 * np.log10(mag) - self.psd_norm_db - self.norm_db
                         spectrogram[row_idx:row_idx + batch_now] = db
 
                     row_idx += batch_now
@@ -531,8 +547,15 @@ class ViewportAwareReader(QThread):
             print(f"[ViewportAwareReader] Error: {e}")
 
     def stop(self):
+        self.blockSignals(True)
         self.running = False
+        self.requestInterruption()
         self.wait()
+        for sig in (self.progress, self.finished_processing):
+            try:
+                sig.disconnect()
+            except (TypeError, RuntimeError):
+                pass
 
 
 class MultiRowProcessor(QThread):
@@ -570,8 +593,8 @@ class MultiRowProcessor(QThread):
         self.period         = int(max(1, period))
         self.is_complex     = is_complex
         self.window_size    = window_size if window_size is not None else fft_size
-        self.norm_db        = float(norm_db)
-        self.norm_factor    = np.float32(10.0 ** (-self.norm_db / 20.0))
+        self.norm_db        = float(norm_db) if np.isfinite(norm_db) else 0.0
+        self.norm_factor    = np.float32(10.0 ** (-np.clip(self.norm_db, -600.0, 600.0) / 20.0))
         self.running        = True
 
         # Window function
@@ -598,32 +621,23 @@ class MultiRowProcessor(QThread):
             natural_cols = 1
 
         if natural_cols > self.MAX_COLS:
-            # Scale step up so we get at most MAX_COLS columns
-            self.step_size = max(
-                req_step,
-                (self.samples_per_row - self.window_size) // (self.MAX_COLS - 1)
-            )
-            self.num_cols = min(
-                self.MAX_COLS,
-                max(1, (self.samples_per_row - self.window_size) // self.step_size + 1)
-            )
+            # Scale step up so we get at most MAX_COLS columns while covering the full row
+            avail = self.samples_per_row - self.window_size
+            self.step_size = max(req_step, avail // self.MAX_COLS + 1)
+            self.num_cols = max(1, avail // self.step_size + 1)
         else:
             self.step_size = req_step
             self.num_cols  = max(1, natural_cols)
 
+        # DSP window-center coordinate alignment offset (AGENTS.md Section 1.4):
+        # column 0's pixel spans [s_start + W/2 - H/2, s_start + W/2 + H/2]
+        self.time_offset_s = (self.window_size / 2.0 - self.step_size / 2.0) / max(float(self.sample_rate), 1e-12)
+        self.row_span_s    = (self.num_cols * self.step_size) / max(float(self.sample_rate), 1e-12)
+
         # Precompute frequency-domain BPF/BSF mask
-        self.freq_mask = None
-        if filter_mode in ['bpf', 'bsf'] and f_min is not None and f_max is not None:
-            filter_data, f_center, is_fir = design_filter(sample_rate, f_min, f_max, **kwargs)
-            if filter_data is not None:
-                bin_freqs = np.fft.fftshift(np.fft.fftfreq(fft_size, 1.0 / sample_rate))
-                f_eval    = bin_freqs - f_center
-                if is_fir:
-                    _, h = signal.freqz(filter_data, [1.0], f_eval, fs=sample_rate)
-                else:
-                    _, h = signal.sosfreqz(filter_data, f_eval, fs=sample_rate)
-                h_abs = np.abs(h).astype(np.float32)
-                self.freq_mask = (1.0 - h_abs) if filter_mode == 'bsf' else h_abs
+        self.freq_mask = _compute_freq_mask(
+            filter_mode, sample_rate, fft_size, f_min, f_max, **kwargs
+        )
 
     # ------------------------------------------------------------------
     def run(self):
@@ -656,9 +670,10 @@ class MultiRowProcessor(QThread):
                     actual_start = max(0, seg_start)
                     actual_end   = min(total_samples, seg_end)
 
+                    empty_floor_db = np.float32(-240.0 - self.psd_norm_db - self.norm_db)
                     if actual_end <= actual_start or self.num_cols <= 0:
                         results.append(
-                            np.full((self.fft_size, 1), -100.0 - self.psd_norm_db - self.norm_db, dtype=np.float32)
+                            np.full((self.fft_size, 1), empty_floor_db, dtype=np.float32)
                         )
                         self.progress.emit(row_i + 1, self.num_rows)
                         continue
@@ -668,13 +683,14 @@ class MultiRowProcessor(QThread):
                     f.seek(offset_bytes)
                     raw_bytes = f.read((actual_end - actual_start) * read_mult * item_size)
 
-                    # Truncate to a whole number of samples
-                    usable    = (len(raw_bytes) // item_size) * item_size
+                    # Truncate to a whole number of complete samples (including I/Q pairs)
+                    elem_mult = read_mult * item_size
+                    usable    = (len(raw_bytes) // elem_mult) * elem_mult
                     raw_bytes = raw_bytes[:usable]
 
                     if len(raw_bytes) == 0:
                         results.append(
-                            np.full((self.fft_size, 1), -100.0 - self.psd_norm_db - self.norm_db, dtype=np.float32)
+                            np.full((self.fft_size, 1), empty_floor_db, dtype=np.float32)
                         )
                         self.progress.emit(row_i + 1, self.num_rows)
                         continue
@@ -682,9 +698,6 @@ class MultiRowProcessor(QThread):
                     raw_array = np.frombuffer(raw_bytes, dtype=self.dtype).astype(np.float32)
                     if self.dtype == np.int16:
                         raw_array /= 32768.0
-
-                    if self.norm_factor != 1.0:
-                        raw_array *= self.norm_factor
 
                     if self.is_complex:
                         complex_data = raw_array[0::2] + 1j * raw_array[1::2]
@@ -718,7 +731,7 @@ class MultiRowProcessor(QThread):
                             shifted *= self.freq_mask
                         mag       = np.abs(shifted)
                         mag       = np.maximum(mag, np.float32(1e-12))
-                        spec[col_i] = 20.0 * np.log10(mag) - self.psd_norm_db
+                        spec[col_i] = 20.0 * np.log10(mag) - self.psd_norm_db - self.norm_db
 
                     # Transpose to (fft_size, num_cols) — matches SpectrogramView convention
                     results.append(spec.T)
@@ -733,5 +746,12 @@ class MultiRowProcessor(QThread):
             traceback.print_exc()
 
     def stop(self):
+        self.blockSignals(True)
         self.running = False
+        self.requestInterruption()
         self.wait()
+        for sig in (self.progress, self.finished):
+            try:
+                sig.disconnect()
+            except (TypeError, RuntimeError):
+                pass

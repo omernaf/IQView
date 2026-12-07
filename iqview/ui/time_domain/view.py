@@ -60,6 +60,7 @@ class TimeDomainView(Base1DPlotView):
         
         # Mode-specific Y-zoom states (yMin, yMax)
         self.zoom_y_dict = {}
+        self._first_plot = True
         
         # Grid variables (added for Shadow Markers)
         self.grid_time_enabled = False
@@ -163,8 +164,8 @@ class TimeDomainView(Base1DPlotView):
         self.stats_marker_order = []
         self.stats_line = None
         
-        self.stats_region = pg.LinearRegionItem(orientation='vertical')
-        self.stats_region.setZValue(9) # Below markers but above plot
+        self.stats_region = pg.LinearRegionItem(orientation='vertical', movable=False)
+        self._style_stats_region()
         self.stats_region.hide() # Hidden by default
         self.plot_item.addItem(self.stats_region)
         self.stats_region.sigRegionChanged.connect(self.update_statistics)
@@ -185,8 +186,9 @@ class TimeDomainView(Base1DPlotView):
         self.stats_p90_line.hide()
         self.plot_item.addItem(self.stats_p90_line)
         
-        self.time_axis = np.linspace(start_time, end_time, len(samples))
-        self.stats_region.setBounds([self.time_axis[0], self.time_axis[-1]])
+        self.time_axis = start_time + np.arange(len(samples), dtype=np.float64) / sample_rate
+        if len(self.time_axis) > 0:
+            self.stats_region.setBounds([self.time_axis[0], self.time_axis[-1]])
         # Add buttons and trigger the first plot
         self.rebuild_plot_buttons()
             
@@ -204,6 +206,8 @@ class TimeDomainView(Base1DPlotView):
         for btn in self.plot_buttons:
             self.mode_group.removeButton(btn)
             self.plot_buttons_layout.removeWidget(btn)
+            btn.hide()
+            btn.setParent(None)
             btn.deleteLater()
         self.plot_buttons.clear()
         
@@ -216,9 +220,20 @@ class TimeDomainView(Base1DPlotView):
         if not active_plots:
             active_plots = ["magnitude [dB]", "Real", "Imaginary", "instant frequency"]
             
+        # Display labels (keeps internal settings/available_modes keys backward-compatible)
+        self._display_labels = {
+            "Unwrapped phase": "Unwrapped Phase",
+            "instant frequency": "Instant Frequency",
+            "magnitude": "Magnitude",
+            "magnitude [dB]": "Magnitude [dB]",
+            "magnitude^2": "Magnitude²",
+            "magnitude^2 [dB]": "Magnitude² [dB]",
+        }
+
         for i, name in enumerate(active_plots):
             if name in self.available_modes:
-                btn = QPushButton(name)
+                btn = QPushButton(self._display_labels.get(name, name))
+                btn.setProperty("mode_key", name)
                 btn.setCheckable(True)
                 btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
                 self.mode_group.addButton(btn, i)
@@ -231,7 +246,7 @@ class TimeDomainView(Base1DPlotView):
 
         # Immediately re-trigger the first selected mode to update the plot view
         if len(self.plot_buttons) > 0:
-            first_plot_name = self.plot_buttons[0].text()
+            first_plot_name = self.plot_buttons[0].property("mode_key") or self.plot_buttons[0].text()
             self.available_modes[first_plot_name]()
 
     def set_interaction_mode(self, mode):
@@ -240,6 +255,8 @@ class TimeDomainView(Base1DPlotView):
         self.zoom_mode = (mode == 'ZOOM')
         if mode not in ('ZOOM', 'MOVE'):
             self._prev_interaction_mode = mode
+            self._zoom_key_held = False
+            self._move_key_held = False
         
         # Toggle Region visibility
         if mode == 'STATS':
@@ -280,14 +297,15 @@ class TimeDomainView(Base1DPlotView):
         self.samples = samples
         self.rate = float(sample_rate)
         end_time = self.start_time + len(samples) / self.rate
-        self.time_axis = np.linspace(self.start_time, end_time, len(samples))
-        if hasattr(self, 'stats_region'):
+        self.time_axis = self.start_time + np.arange(len(samples), dtype=np.float64) / self.rate
+        if hasattr(self, 'stats_region') and len(self.time_axis) > 0:
             self.stats_region.setBounds([self.time_axis[0], self.time_axis[-1]])
         if hasattr(self, 'range_label'):
             self.range_label.setText(f"Range: {self.start_time:,.6f} to {end_time:,.6f} s  |  Fs: {self.rate:g} Hz")
         self.zoom_y_dict.clear()
         checked_btn = self.mode_group.checkedButton()
-        mode_name = checked_btn.text() if checked_btn else (self.plot_buttons[0].text() if self.plot_buttons else "Real")
+        target_btn = checked_btn or (self.plot_buttons[0] if self.plot_buttons else None)
+        mode_name = (target_btn.property("mode_key") or target_btn.text()) if target_btn else "Real"
         if mode_name in self.available_modes:
             self.available_modes[mode_name]()
 
@@ -414,13 +432,15 @@ class TimeDomainView(Base1DPlotView):
         if hasattr(panel, 'st_res_lbl_diff'):
             panel.st_res_lbl_diff.setText(f"90-10 Diff ({diff_unit_str})" if diff_unit_str else "90-10 Diff")
 
-        self.marker_panel.stats_max_val.setText(f"{stats.p_max:.6g}")
-        self.marker_panel.stats_min_val.setText(f"{stats.p_min:.6g}")
-        self.marker_panel.stats_mean_val.setText(f"{stats.p_mean:.6g}")
-        self.marker_panel.stats_median_val.setText(f"{stats.p_median:.6g}")
-        self.marker_panel.stats_90th_val.setText(f"{stats.p_90:.6g}")
-        self.marker_panel.stats_10th_val.setText(f"{stats.p_10:.6g}")
-        self.marker_panel.stats_diff_val.setText(f"{stats.p_diff:.6g}")
+        from ..base_1d.region_stats_widget import format_stat_value
+        use_db = bool(getattr(stats, 'is_db', False) or getattr(stats, 'is_psd', False))
+        self.marker_panel.stats_max_val.setText(format_stat_value(stats.p_max, is_db=use_db))
+        self.marker_panel.stats_min_val.setText(format_stat_value(stats.p_min, is_db=use_db))
+        self.marker_panel.stats_mean_val.setText(format_stat_value(stats.p_mean, is_db=use_db))
+        self.marker_panel.stats_median_val.setText(format_stat_value(stats.p_median, is_db=use_db))
+        self.marker_panel.stats_90th_val.setText(format_stat_value(stats.p_90, is_db=use_db))
+        self.marker_panel.stats_10th_val.setText(format_stat_value(stats.p_10, is_db=use_db))
+        self.marker_panel.stats_diff_val.setText(format_stat_value(stats.p_diff, is_db=use_db))
 
         self.marker_panel.stats_max_time.setText(f"{t_max:.6f}")
         self.marker_panel.stats_min_time.setText(f"{t_min:.6f}")
@@ -447,7 +467,7 @@ class TimeDomainView(Base1DPlotView):
     def _update_plot(self, data, y_label):
         # 1. Save current view ranges (if not first run)
         old_x_range = None
-        if hasattr(self, 'view_box') and self.view_box.viewRect() is not None:
+        if not self._first_plot and hasattr(self, 'view_box') and self.view_box.viewRect() is not None:
             old_x_range, old_y_range = self.view_box.viewRange()
             self.zoom_y_dict[self.y_label_text] = old_y_range
 
@@ -479,7 +499,7 @@ class TimeDomainView(Base1DPlotView):
         theme = self.parent_window.settings_mgr.get("ui/theme", "Dark")
         p = get_palette(theme)
         pen = pg.mkPen('#0072BD', width=0.5)
-        self.plot_item.plot(self.time_axis, data, pen=pen)
+        self.plot_item.plot(self.time_axis, data, pen=pen, connect='finite')
         
         # 4. Restore markers
         for m in self.markers_time: 
@@ -505,13 +525,21 @@ class TimeDomainView(Base1DPlotView):
             m.setZValue(100)
         
         # 5. Constraints
-        t_start, t_end = self.time_axis[0], self.time_axis[-1]
-        t_total = t_end - t_start
+        if len(self.time_axis) > 0:
+            t_start, t_end = float(self.time_axis[0]), float(self.time_axis[-1])
+        else:
+            t_start, t_end = 0.0, 1.0
+        t_total = max(t_end - t_start, 1e-12)
         t_pad = t_total * 0.01
-        
-        y_min_data, y_max_data = np.min(data), np.max(data)
+
+        finite_data = data[np.isfinite(data)] if len(data) > 0 else np.array([], dtype=np.float64)
+        if len(finite_data) > 0:
+            y_min_data, y_max_data = float(np.min(finite_data)), float(np.max(finite_data))
+        else:
+            y_min_data, y_max_data = -1.0, 1.0
         y_range_val = y_max_data - y_min_data
-        if y_range_val == 0: y_range_val = 1.0 
+        if not np.isfinite(y_range_val) or y_range_val == 0:
+            y_range_val = 1.0
         y_pad = y_range_val * 0.05
         
         # IMPORTANT: unset limits temporarily to allow restoring old zoom if it was outside data bounds
@@ -535,9 +563,14 @@ class TimeDomainView(Base1DPlotView):
         # 7. Finalize limits
         self.view_box.setLimits(xMin=t_start - t_pad, xMax=t_end + t_pad,
                                 yMin=y_min_data - y_pad, yMax=y_max_data + y_pad)
+        self._first_plot = False
         
         if hasattr(self, 'stats_region') and self.stats_region.isVisible():
             self.update_statistics()
+
+        # Rebuild any enabled shadow grids cleared by plot_item.clear()
+        self.update_grid('TIME', force=True)
+        self.update_grid('MAG', force=True)
 
         # Explicitly update scrollbars
         self.update_scrollbars()
@@ -571,8 +604,6 @@ class TimeDomainView(Base1DPlotView):
         for w in [self.marker_panel.delta_v1, self.marker_panel.delta_v2, self.marker_panel.delta_v3,
                   self.marker_panel.center_v1, self.marker_panel.center_v2, self.marker_panel.center_v3]:
             w.blockSignals(True); w.clear(); w.blockSignals(False)
-
-        if not sorted_m: return
 
         # Update columns
         for i in range(2):
@@ -674,5 +705,8 @@ class TimeDomainView(Base1DPlotView):
         
         self.plot_item.getAxis('left').setPen(p.text_dim)
         self.plot_item.getAxis('bottom').setPen(p.text_dim)
+        self.plot_item.getAxis('left').setTextPen(p.text_dim)
+        self.plot_item.getAxis('bottom').setTextPen(p.text_dim)
         if hasattr(self, 'view_box') and hasattr(self.view_box, 'refresh_theme'):
             self.view_box.refresh_theme()
+        self._style_stats_region()

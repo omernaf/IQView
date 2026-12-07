@@ -8,6 +8,7 @@ from PyQt6 import QtGui
 import numpy as np
 import copy
 from .themes import get_palette, get_scrollbar_stylesheet
+from .widgets import PeakImageItem
 
 class ColorbarAxisItem(pg.AxisItem):
     """Vertical AxisItem aligned to the top and bottom of a GradientEditorItem's color bar."""
@@ -158,9 +159,31 @@ class SpectrogramView(QWidget):
         self.plot_item.setMouseEnabled(x=True, y=True)
         self.plot_item.hideButtons()
         
-        self.img = pg.ImageItem()
+        self.img = PeakImageItem(axisOrder='row-major')
         self.img.setZValue(-100) # Ensure image is always behind markers and grid
         self.plot_item.addItem(self.img)
+
+        # Initialize sensible empty-state axes (avoid -400..400 ms / mHz defaults)
+        init_fc = float(getattr(parent_window, 'fc', 0.0) or 0.0)
+        init_rate = float(getattr(parent_window, 'rate', 1e6) or 1e6)
+        if init_rate <= 0:
+            init_rate = 1e6
+        self.plot_item.setXRange(0.0, 1.0, padding=0)
+        self.plot_item.setYRange(init_fc - init_rate / 2.0, init_fc + init_rate / 2.0, padding=0)
+
+        # Centered onboarding prompt inside the plot scene (works with software & OpenGL)
+        self._empty_text_item = pg.TextItem(anchor=(0.5, 0.5))
+        self._empty_text_item.setZValue(50)
+        self.plot_item.addItem(self._empty_text_item, ignoreBounds=True)
+        has_initial_data = bool(
+            parent_window is not None and (
+                getattr(parent_window, 'data_source', None) is not None
+                or getattr(parent_window, 'file_path', None)
+            )
+        )
+        self._empty_text_item.setVisible(not has_initial_data)
+        self._empty_text_item.setPos(0.5, init_fc)
+        self.plot_item.sigRangeChanged.connect(self._recenter_empty_prompt)
         
         # Initialize Colormap
         self.apply_colormap(
@@ -260,6 +283,16 @@ class SpectrogramView(QWidget):
 
         self._applied_waterfall = current_waterfall
 
+        # Transpose cached zoom_history QRectF entries when X/Y axes swap so Ctrl+Z
+        # undo zoom continues restoring valid (time, freq) regions after toggling Waterfall.
+        if prev_was_waterfall != current_waterfall and self.parent_window is not None:
+            hist = getattr(self.parent_window, 'zoom_history', None)
+            if isinstance(hist, list) and hist:
+                self.parent_window.zoom_history = [
+                    QRectF(r.y(), r.x(), r.height(), r.width()) if isinstance(r, QRectF) else r
+                    for r in hist
+                ]
+
         self.view_box.setLimits(xMin=None, xMax=None, yMin=None, yMax=None)
         self._apply_axis_labels()
 
@@ -305,7 +338,11 @@ class SpectrogramView(QWidget):
         # Update angles of any already-placed markers
         if hasattr(self.parent_window, 'refresh_spectrogram_markers'):
             self.parent_window.refresh_spectrogram_markers()
-        # Update filter region and filter line orientation
+        # Rebuild shadow continuation grid lines with the new orientation
+        if hasattr(self.parent_window, 'update_grid'):
+            self.parent_window.update_grid('TIME', force=True)
+            self.parent_window.update_grid('FREQ', force=True)
+        # Update filter region and filter line orientation (preserving visibility)
         if hasattr(self.parent_window, 'restore_1row_filter_ui'):
             self.parent_window.restore_1row_filter_ui()
         # Update custom overlays for the new orientation
@@ -403,43 +440,12 @@ class SpectrogramView(QWidget):
         ev.accept()
 
     def keyPressEvent(self, ev):
-        if ev.isAutoRepeat(): return
-        from PyQt6.QtWidgets import QApplication, QLineEdit
-        if isinstance(QApplication.focusWidget(), QLineEdit):
-            super().keyPressEvent(ev)
-            return
-        s = self.parent_window.settings_mgr
-        key_name = QKeySequence(ev.key()).toString()
-        if key_name == "Control": key_name = "Ctrl"
-        
-        time_seq = s.get('keybinds/time_markers', 'T')
-        freq_seq = s.get('keybinds/mag_markers', 'F')
-        zoom_seq = s.get('keybinds/zoom_mode', 'Ctrl')
-        
-        if key_name == time_seq:
-            self.parent_window.set_interaction_mode('TIME')
-        elif key_name == freq_seq:
-            self.parent_window.set_interaction_mode('FREQ')
-        elif key_name == zoom_seq:
-            # Tell parent to enter zoom mode
-            self.parent_window._prev_interaction_mode = getattr(self.parent_window, 'interaction_mode', 'TIME')
-            self.parent_window.set_interaction_mode('ZOOM')
+        # Defer to SpectrogramWindow.keyPressEvent via normal Qt event propagation
+        # so shortcuts, modifier-aware keybinds, and Space/Ctrl mode stacks run once.
         super().keyPressEvent(ev)
 
     def keyReleaseEvent(self, ev):
-        if ev.isAutoRepeat(): return
-        from PyQt6.QtWidgets import QApplication, QLineEdit
-        if isinstance(QApplication.focusWidget(), QLineEdit):
-            super().keyReleaseEvent(ev)
-            return
-        s = self.parent_window.settings_mgr
-        key_name = QKeySequence(ev.key()).toString()
-        if key_name == "Control": key_name = "Ctrl"
-        zoom_seq = s.get('keybinds/zoom_mode', 'Ctrl')
-
-        if key_name == zoom_seq:
-            prev = getattr(self.parent_window, '_prev_interaction_mode', 'TIME')
-            self.parent_window.set_interaction_mode(prev)
+        # Defer to SpectrogramWindow.keyReleaseEvent via normal Qt event propagation.
         super().keyReleaseEvent(ev)
 
     # ---- Lazy render helpers ----
@@ -546,6 +552,39 @@ class SpectrogramView(QWidget):
             self.spectrum_plot.setYRange(env_lo, env_hi, padding=0.1)
             self.level_region.setBounds([env_lo - pad, env_hi + pad])
 
+    def shift_level_scale(self, delta_db: float):
+        """Shift level_region, spectrum_plot Y-axis, envelope curves, and colorbar by delta_db."""
+        if not delta_db or not np.isfinite(delta_db):
+            return
+        low, high = self.level_region.getRegion()
+        new_low = low + delta_db
+        new_high = high + delta_db
+
+        # Shift existing envelope curves so the visual reference moves with level_region
+        for curve in (self.min_env_curve, self.max_env_curve):
+            x_d, y_d = curve.getData()
+            if x_d is not None and y_d is not None and len(y_d) > 0:
+                curve.setData(x_d, np.asarray(y_d, dtype=np.float64) + delta_db)
+
+        # Shift level_region bounds and spectrum_plot Y-range so handles never move off-screen
+        new_bounds = None
+        if hasattr(self.level_region, 'lines') and len(self.level_region.lines) > 0:
+            bounds = self.level_region.lines[0].bounds()
+            if bounds and bounds[0] is not None and bounds[1] is not None:
+                new_bounds = [bounds[0] + delta_db, bounds[1] + delta_db]
+                self.level_region.setBounds(new_bounds)
+
+        yr = self.spectrum_plot.viewRange()[1]
+        y0 = min(yr[0] + delta_db, new_low)
+        y1 = max(yr[1] + delta_db, new_high)
+        if new_bounds is not None:
+            y0 = min(y0, new_bounds[0])
+            y1 = max(y1, new_bounds[1])
+        self.spectrum_plot.setYRange(y0, y1, padding=0)
+        self.level_region.setRegion([new_low, new_high])
+        if hasattr(self, 'colorbar_axis'):
+            self.colorbar_axis.setRange(new_low, new_high)
+
     # ---- Public update methods ----
 
     def update_lazy_tile(self, spectrogram, fc, rate, t_start, t_end,
@@ -558,12 +597,16 @@ class SpectrogramView(QWidget):
         if duration <= 0:
             return
 
+        if hasattr(self, '_empty_text_item'):
+            self._empty_text_item.setVisible(False)
         min_v, max_v = self._compute_auto_levels(spectrogram)
 
         if not auto_range:
             levels = self.img.levels if self.img.levels is not None else [min_v, max_v]
         else:
             levels = [min_v, max_v]
+            pad = max((max_v - min_v) * 0.1, 1.0)
+            self.level_region.setBounds([min_v - pad, max_v + pad])
             self.level_region.setRegion([min_v, max_v])
 
         if hasattr(self, 'colorbar_axis') and levels is not None:
@@ -596,10 +639,12 @@ class SpectrogramView(QWidget):
 
         self._update_spectrum_envelope(spectrogram, fc, rate, min_v, max_v, auto_range)
 
-    def update_spectrogram(self, full_spectrogram, fc, rate, t_start, t_end=None, auto_range=True):
+    def update_spectrogram(self, full_spectrogram, fc, rate, t_start, t_end=None, auto_range=True, total_duration=None):
         if t_end is None:
             t_end = t_start
             t_start = 0.0
+        if hasattr(self, '_empty_text_item'):
+            self._empty_text_item.setVisible(False)
         min_v, max_v = self._compute_auto_levels(full_spectrogram)
         
         # Current levels
@@ -607,6 +652,8 @@ class SpectrogramView(QWidget):
             levels = self.img.levels if self.img.levels is not None else [min_v, max_v]
         else:
             levels = [min_v, max_v]
+            pad = max((max_v - min_v) * 0.1, 1.0)
+            self.level_region.setBounds([min_v - pad, max_v + pad])
             self.level_region.setRegion([min_v, max_v])
 
         if hasattr(self, 'colorbar_axis') and levels is not None:
@@ -621,8 +668,15 @@ class SpectrogramView(QWidget):
 
         self.view_box.setLimits(xMin=None, xMax=None, yMin=None, yMax=None)
         self._set_image_and_rect(full_spectrogram, fc, rate, t_start, t_end, levels)
-        
-        self.full_t_range = (0.0, t_end)
+
+        parent_dur = getattr(self.parent_window, 'time_duration', 0.0) if self.parent_window is not None else 0.0
+        if total_duration is not None and total_duration > 0:
+            full_t_end = max(float(total_duration), float(t_end))
+        elif parent_dur and parent_dur > 0:
+            full_t_end = max(float(parent_dur), float(t_end))
+        else:
+            full_t_end = float(t_end)
+        self.full_t_range = (0.0, full_t_end)
         self.full_f_range = (fc - rate/2, fc + rate/2)
         
         if auto_range:
@@ -645,6 +699,14 @@ class SpectrogramView(QWidget):
 
     def update_scrollbars(self):
         if self._block_signals: return
+        if (
+            self.parent_window is not None
+            and hasattr(self.parent_window, 'spectrogram_stack')
+            and self.parent_window.spectrogram_stack.currentIndex() == 1
+        ):
+            self.x_scroll.hide()
+            self.y_scroll.hide()
+            return
         self._block_signals = True
         
         xr, yr = self.view_box.viewRange()
@@ -812,25 +874,60 @@ class SpectrogramView(QWidget):
         # Update scrollbars
         sb_style = get_scrollbar_stylesheet(p)
         self.x_scroll.setStyleSheet(sb_style)
-        sb_style = get_scrollbar_stylesheet(p)
         self.y_scroll.setStyleSheet(sb_style)
 
+        if hasattr(self, '_empty_text_item'):
+            self._empty_text_item.fill = pg.mkBrush(p.bg_widget)
+            self._empty_text_item.border = pg.mkPen(p.border, width=1)
+            self._empty_text_item.setHtml(
+                f"<div style='text-align:center; padding:10px 16px; font-family:Segoe UI, sans-serif;'>"
+                f"<div style='font-size:15px; font-weight:bold; color:{p.text_header}; margin-bottom:4px;'>"
+                f"No IQ File Loaded</div>"
+                f"<div style='font-size:11px; color:{p.text_dim};'>"
+                f"Drop an IQ, WAV, MAT, or R3F file here &mdash; or press <b style='color:{p.text_main};'>Ctrl+O</b> to open"
+                f"</div></div>"
+            )
+            self._recenter_empty_prompt()
+
+    def _recenter_empty_prompt(self, *_args):
+        if not hasattr(self, '_empty_text_item') or not self._empty_text_item.isVisible():
+            return
+        try:
+            vr = self.plot_item.viewRange()
+            cx = 0.5 * (vr[0][0] + vr[0][1])
+            cy = 0.5 * (vr[1][0] + vr[1][1])
+            self._empty_text_item.setPos(cx, cy)
+        except Exception:
+            pass
+
     def capture_raw_image(self):
-        """Captures only the spectrogram image data as a QImage, scaled to preserve visual aspect ratio."""
+        """Captures only the spectrogram image data as a QImage, matching on-screen orientation and aspect ratio."""
         pix = self.img.getPixmap()
         if pix.isNull():
             return QtGui.QImage()
             
         raw_img = pix.toImage()
+
+        # With imageAxisOrder='row-major', QImage pixel y=0 corresponds to array row=0.
+        # In Standard mode (invertY=False), row=0 (f_min) renders at the bottom of the screen,
+        # so flip vertically to match what the user sees. In Waterfall mode (invertY=True),
+        # row=0 (t=0) renders at the top, so no vertical flip is needed.
+        flip_x = bool(self.view_box.xInverted())
+        flip_y = not bool(self.view_box.yInverted())
+        if flip_x or flip_y:
+            raw_img = raw_img.mirrored(flip_x, flip_y)
         
         # Get the visual size of the ViewBox (the actual screen area)
         # This determines the aspect ratio the user sees.
         view_size = self.view_box.size()
+        w, h = int(view_size.width()), int(view_size.height())
+        if w <= 0 or h <= 0:
+            return raw_img
         
         # Rescale the raw image to match the visual proportions
         return raw_img.scaled(
-            int(view_size.width()), 
-            int(view_size.height()), 
+            w,
+            h,
             Qt.AspectRatioMode.IgnoreAspectRatio, 
             Qt.TransformationMode.SmoothTransformation
         )

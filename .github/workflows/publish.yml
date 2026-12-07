@@ -36,6 +36,7 @@ jobs:
       - name: Build Python sdist and wheel
         run: |
           python -m build --outdir dist_pypi/
+          mkdir -p dist
           cp -f dist_pypi/* dist/
 
       - name: Publish to PyPI

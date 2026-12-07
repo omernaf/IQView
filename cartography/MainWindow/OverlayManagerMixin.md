@@ -12,7 +12,7 @@ Coordinates user-drawn and plugin-generated geometric overlays rendered atop the
 
 ```mermaid
 graph TD
-    OM["[[OverlayManagerMixin]]"] --> Overlays["[[Overlays Hierarchy]] (Rect, Poly, Ellipse)"]
+    OM["[[OverlayManagerMixin]]"] --> Overlays["[[Overlays Hierarchy]] (Rect, Region, Line, Point)"]
     OM --> Table["Overlays Table Widget"]
     OM --> JSON["JSON Export / Import"]
     OM --> Sidecars[".mat.overlays Sidecar Handling"]
@@ -23,7 +23,7 @@ graph TD
 ## ⚡ Core Capabilities
 
 - **Interactive Manipulation**:
-  - Dragging, resizing, and vertex editing for arbitrary polygons.
+  - Dragging and resizing rectangles, regions, and lines.
   - Locking individual overlays to prevent accidental movement.
 - **Serialization**:
   - Exports overlays to JSON with capture metadata (`fs`, `fc`, FFT size, window type).

@@ -81,34 +81,41 @@ class DetachableTabBar(QTabBar):
         super().mouseMoveEvent(event)
 
     def mouseReleaseEvent(self, event):
+        if event.button() != Qt.MouseButton.LeftButton:
+            super().mouseReleaseEvent(event)
+            return
+
         if self._is_dragging_out and self._drag_tab_index > 0:
             self._hide_ghost()
-            global_pos = self.mapToGlobal(event.pos())
-
-            # The parent chain: DetachableTabBar → QTabWidget → central_widget → SpectrogramWindow
-            # self.window() is the reliable shortcut to the top-level QMainWindow.
-            main_window = self.window()
-            if hasattr(main_window, 'undock_tab'):
-                tab_idx = self._drag_tab_index
-
-                # Find which screen the cursor is on — handles multi-monitor
-                # setups where secondary screens may have negative coordinates
-                # (screen to the left of primary) or large positive coordinates
-                # (screen to the right).  max(0, ...) would be wrong for both cases.
-                from PyQt6.QtGui import QGuiApplication
-                screen = QGuiApplication.screenAt(global_pos) or QGuiApplication.primaryScreen()
-                sg = screen.geometry()
-
-                win_w, win_h = 1200, 800
-                x = global_pos.x() - win_w // 2           # centre under cursor
-                y = global_pos.y() - 30                   # just below release point
-                # Clamp so the window doesn't overshoot any edge of this screen
-                x = max(sg.left(), min(x, sg.right()  - win_w))
-                y = max(sg.top(),  min(y, sg.bottom() - win_h))
-
-                main_window.undock_tab(tab_idx, initial_pos=QPoint(x, y))
-
+            # Let QTabBar finalize its internal press/reorder state before undocking removes the tab
+            super().mouseReleaseEvent(event)
+            tab_idx = self._drag_tab_index
             self._reset_drag_state()
+
+            if tab_idx > 0:
+                global_pos = self.mapToGlobal(event.pos())
+
+                # The parent chain: DetachableTabBar → QTabWidget → central_widget → SpectrogramWindow
+                # self.window() is the reliable shortcut to the top-level QMainWindow.
+                main_window = self.window()
+                if hasattr(main_window, 'undock_tab'):
+                    # Find which screen the cursor is on — handles multi-monitor
+                    # setups where secondary screens may have negative coordinates
+                    # (screen to the left of primary) or large positive coordinates
+                    # (screen to the right).  max(0, ...) would be wrong for both cases.
+                    from PyQt6.QtGui import QGuiApplication
+                    screen = QGuiApplication.screenAt(global_pos) or QGuiApplication.primaryScreen()
+                    win_w, win_h = 1200, 800
+                    x = global_pos.x() - win_w // 2           # centre under cursor
+                    y = global_pos.y() - 30                   # just below release point
+                    if screen is not None:
+                        sg = screen.geometry()
+                        # Clamp so the window doesn't overshoot any edge of this screen
+                        x = max(sg.left(), min(x, sg.right()  - win_w))
+                        y = max(sg.top(),  min(y, sg.bottom() - win_h))
+
+                    main_window.undock_tab(tab_idx, initial_pos=QPoint(x, y))
+
             event.accept()
             return
 
@@ -192,7 +199,14 @@ class DetachableTabBar(QTabBar):
     # ------------------------------------------------------------------ #
 
     def _on_tab_moved(self, from_idx, to_idx):
-        """If any move would displace the Spectrogram tab from index 0, revert it."""
+        """Keep _drag_tab_index in sync during horizontal reorder and pin Spectrogram at 0."""
+        if self._drag_tab_index >= 0:
+            if self._drag_tab_index == from_idx:
+                self._drag_tab_index = to_idx
+            elif from_idx < self._drag_tab_index <= to_idx:
+                self._drag_tab_index -= 1
+            elif to_idx <= self._drag_tab_index < from_idx:
+                self._drag_tab_index += 1
         if to_idx == 0 or from_idx == 0:
             QTimer.singleShot(0, self._enforce_spectrogram_at_zero)
 
@@ -314,6 +328,7 @@ class UIComponentsMixin:
         self.spectrogram_stack = QStackedWidget()
         self.spectrogram_stack.addWidget(self.spectrogram_view.glw_plot)  # index 0
         self.spectrogram_stack.addWidget(self.multi_row_view)              # index 1
+        self.spectrogram_stack.currentChanged.connect(self._on_spectrogram_stack_changed)
         self.spectrogram_view.layout.addWidget(self.spectrogram_stack, 0, 1)
 
         self.spec_v_splitter.addWidget(self.spectrogram_view)
@@ -324,6 +339,8 @@ class UIComponentsMixin:
 
         # Add to tabs
         self.tabs.addTab(self.spec_tab_page, "Spectrogram")
+        if hasattr(self, '_release_all_tab_modifier_modes'):
+            self.tabs.currentChanged.connect(lambda _idx: self._release_all_tab_modifier_modes())
 
         # Hide close button on the first tab
         from PyQt6.QtWidgets import QTabBar
@@ -332,8 +349,20 @@ class UIComponentsMixin:
         self.set_interaction_mode('TIME')
         QTimer.singleShot(250, lambda: self.set_interaction_mode('TIME'))
 
+    def _on_spectrogram_stack_changed(self, index):
+        """Hide 1-Row scrollbars in Multi-Row mode and restore them when returning to 1-Row."""
+        if not hasattr(self, 'spectrogram_view') or self.spectrogram_view is None:
+            return
+        if index == 1:
+            self.spectrogram_view.x_scroll.hide()
+            self.spectrogram_view.y_scroll.hide()
+        else:
+            self.spectrogram_view.update_scrollbars()
+
     def _on_top_bar_splitter_moved(self, pos, index):
         """Refresh waterfall viewport resolution when vertical height changes."""
+        if hasattr(self, 'spectrogram_stack') and self.spectrogram_stack.currentIndex() == 1:
+            return
         if hasattr(self, 'spectrogram_view') and self.spectrogram_view.is_waterfall:
             if hasattr(self, 'on_viewport_changed'):
                 self.on_viewport_changed()
@@ -427,14 +456,46 @@ class UIComponentsMixin:
         return os.path.normpath(os.path.abspath(path))
 
     def _get_recent_files(self):
+        import json
         raw = self.settings_mgr.get("ui/recent_files", "")
-        if not raw: return []
+        if not raw:
+            return []
+
+        # New JSON format: safely preserves paths containing ';;', '|', or spaces
+        if isinstance(raw, str) and raw.lstrip().startswith("["):
+            try:
+                parsed = json.loads(raw)
+                if isinstance(parsed, list):
+                    items = []
+                    for entry in parsed:
+                        if not isinstance(entry, (list, tuple)) or not entry:
+                            continue
+                        raw_path = entry[0]
+                        if not isinstance(raw_path, str) or not raw_path:
+                            continue
+                        abs_path = self._normalize_recent_path(raw_path)
+                        t_str = str(entry[1]) if len(entry) > 1 and entry[1] not in (None, "") else None
+                        try:
+                            fs = float(entry[2]) if len(entry) > 2 and entry[2] not in (None, "") else None
+                        except (TypeError, ValueError):
+                            fs = None
+                        try:
+                            fc = float(entry[3]) if len(entry) > 3 and entry[3] not in (None, "") else None
+                        except (TypeError, ValueError):
+                            fc = None
+                        items.append((abs_path, t_str, fs, fc))
+                    return items
+            except (ValueError, TypeError):
+                pass
+
+        # Backward-compatible fallback for legacy ';;' / '|' serialized strings
         items = []
-        for p in raw.split(";;"):
-            if not p.strip(): continue
+        for p in str(raw).split(";;"):
+            if not p:
+                continue
             parts = p.split("|")
-            path = parts[0].strip()
-            if not path:
+            path = parts[0]
+            if not path or not path.strip():
                 continue
             abs_path = self._normalize_recent_path(path)
             t_str = parts[1] if len(parts) > 1 and parts[1] else None
@@ -450,7 +511,8 @@ class UIComponentsMixin:
         return items
 
     def _serialize_recent_items(self, items):
-        serialized = []
+        import json
+        records = []
         seen = set()
         for item in items:
             if not item or not item[0]:
@@ -461,18 +523,13 @@ class UIComponentsMixin:
                 continue
             seen.add(norm_key)
 
-            t_str = item[1] or ""
-            fs = str(item[2]) if len(item) > 2 and item[2] is not None else ""
-            fc = str(item[3]) if len(item) > 3 and item[3] is not None else ""
-            
-            # Trim trailing empty fields
-            parts = [path, t_str, fs, fc]
-            while len(parts) > 1 and not parts[-1]:
-                parts.pop()
-            serialized.append("|".join(parts))
-            if len(serialized) >= 10:
+            t_str = item[1] if len(item) > 1 and item[1] else None
+            fs = float(item[2]) if len(item) > 2 and item[2] is not None else None
+            fc = float(item[3]) if len(item) > 3 and item[3] is not None else None
+            records.append([path, t_str, fs, fc])
+            if len(records) >= 10:
                 break
-        return ";;".join(serialized)
+        return json.dumps(records, ensure_ascii=False)
 
     def _add_recent_file(self, path, type_str=None, fs=None, fc=None):
         if not path or not isinstance(path, str):
@@ -501,7 +558,10 @@ class UIComponentsMixin:
         if index > 0:  # Don't close Spectrogram
             widget = self.tabs.widget(index)
             self.tabs.removeTab(index)
-            widget.deleteLater()
+            if widget is not None:
+                widget.hide()
+                widget.setParent(None)
+                widget.deleteLater()
             self.update_tab_names()
 
     def update_tab_names(self):

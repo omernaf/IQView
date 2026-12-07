@@ -26,3 +26,8 @@ profile_results.prof
 .obsidian/workspace-mobile.json
 .obsidian/cache/
 .obsidian/indexeddb/
+
+# Local bug audit & fix tracking logs
+BUG_AUDIT_REPORT.md
+BUG_FIX_LOG.md
+UI_AUDIT_REPORT.md

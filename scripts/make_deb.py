@@ -20,7 +20,9 @@ def create_ar_archive(output_path, files):
     Creates a basic 'ar' archive (the format of a .deb file).
     files: list of (filename, bytes)
     """
-    with open(output_path, 'wb') as f:
+    out_p = Path(output_path)
+    out_p.parent.mkdir(parents=True, exist_ok=True)
+    with open(out_p, 'wb') as f:
         # Global header
         f.write(b"!<arch>\n")
         
@@ -123,9 +125,17 @@ exec "/opt/iqview/venv/bin/iqview" "$@"
 EOF
 chmod +x /usr/bin/iqview
 
+# Remove any legacy /usr/local/bin/iqview symlink that would shadow /usr/bin/iqview
+if [ -L /usr/local/bin/iqview ]; then
+    LINK_TARGET=$(readlink /usr/local/bin/iqview || true)
+    case "$LINK_TARGET" in
+        /opt/iqview/*) rm -f /usr/local/bin/iqview ;;
+    esac
+fi
+
 # Trigger desktop integration to set up associations
 echo "Configuring desktop integration and file associations..."
-/usr/bin/iqview --install-desktop
+IQVIEW_LAUNCHER_PATH="/usr/bin/iqview" /usr/bin/iqview --install-desktop
 
 echo "IQView installation complete."
 exit 0
@@ -203,9 +213,17 @@ exec "/opt/iqview/venv/bin/iqview" "$@"
 EOF
 chmod +x /usr/bin/iqview
 
+# Remove any legacy /usr/local/bin/iqview symlink that would shadow /usr/bin/iqview
+if [ -L /usr/local/bin/iqview ]; then
+    LINK_TARGET=$(readlink /usr/local/bin/iqview || true)
+    case "$LINK_TARGET" in
+        /opt/iqview/*) rm -f /usr/local/bin/iqview ;;
+    esac
+fi
+
 # Trigger desktop integration to set up associations
 echo "Configuring desktop integration and file associations..."
-/usr/bin/iqview --install-desktop
+IQVIEW_LAUNCHER_PATH="/usr/bin/iqview" /usr/bin/iqview --install-desktop
 
 echo "IQView installation complete."
 exit 0
@@ -222,14 +240,21 @@ exit 0
         prerm_content = f"""#!/bin/bash
 set -e
 
-# Run uninstall-desktop before removing the files
-if [ -f /usr/bin/iqview ]; then
-    /usr/bin/iqview --uninstall-desktop || true
-    rm -f /usr/bin/iqview
-fi
+case "$1" in
+    remove|purge)
+        # Run uninstall-desktop before removing the files
+        if [ -f /usr/bin/iqview ]; then
+            /usr/bin/iqview --uninstall-desktop || true
+            rm -f /usr/bin/iqview
+        fi
 
-echo "Removing IQView files..."
-rm -rf /opt/iqview
+        echo "Removing IQView files..."
+        rm -rf /opt/iqview
+        ;;
+    upgrade|failed-upgrade|deconfigure)
+        # Preserve /opt/iqview and /usr/bin/iqview during upgrades so dpkg rollback stays intact
+        ;;
+esac
 
 exit 0
 """
@@ -276,7 +301,9 @@ exit 0
         # pip install will populate the venv at install time.
 
     # 3. Create the .deb
-    output_filename = f"dist/{PACKAGE_NAME}_{version}{suffix}_{ARCHITECTURE}.deb"
+    dist_dir = Path("dist")
+    dist_dir.mkdir(parents=True, exist_ok=True)
+    output_filename = str(dist_dir / f"{PACKAGE_NAME}_{version}{suffix}_{ARCHITECTURE}.deb")
     create_ar_archive(output_filename, [
         ("debian-binary", b"2.0\n"),
         ("control.tar.gz", control_buf.getvalue()),

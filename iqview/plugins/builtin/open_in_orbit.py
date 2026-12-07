@@ -119,7 +119,7 @@ def run(samples: np.ndarray, info: PluginContext) -> PluginResult:
     new_window            = bool(info.params.get("new_window", False))
     orbit_cmd             = str(info.params.get("orbit_cmd", "") or "").strip()
 
-    overlays = list(info.overlays or [])
+    overlays = info.overlays_in_scope()
     if not overlays:
         msg = "No overlays found in the active scope."
         result.log(msg)

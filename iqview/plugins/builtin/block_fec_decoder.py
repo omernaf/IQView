@@ -240,11 +240,14 @@ def _decode_golay23(block: np.ndarray) -> Tuple[np.ndarray, int]:
     r24 = np.append(block, p0)
     m, err = _decode_golay24(r24)
     if err != -1 and err <= 3:
-        return m, err
+        # Count corrected bits strictly within the 23 received bits (exclude synthetic 24th bit)
+        c23 = (m @ G_GOLAY24[:, :23]) % 2
+        return m, int(np.sum(block != c23))
     r24[23] = 1 - p0
     m2, err2 = _decode_golay24(r24)
     if err2 != -1 and err2 <= 3:
-        return m2, err2
+        c23 = (m2 @ G_GOLAY24[:, :23]) % 2
+        return m2, int(np.sum(block != c23))
     return block[:12].copy(), -1
 
 
@@ -335,6 +338,11 @@ def _invert_gf2(A: np.ndarray) -> np.ndarray:
 def _right_inverse_gf2(G: np.ndarray, pivots: List[int]) -> np.ndarray:
     """Compute right inverse G_R (n x k) such that G @ G_R % 2 = I_k."""
     k, n = G.shape
+    if k == 0 or n == 0 or k > n or len(pivots) < k:
+        raise ValueError(
+            f"Generator matrix G ({k}x{n}) must have full row rank over GF(2) "
+            f"with k <= n (rank={len(pivots)}, k={k})."
+        )
     G_sub = G[:, pivots]
     G_sub_inv = _invert_gf2(G_sub)
     G_R = np.zeros((n, k), dtype=np.uint8)
@@ -351,23 +359,46 @@ def _build_custom_syndrome_table(G_raw: np.ndarray) -> Tuple[np.ndarray, int, in
     H, pivots = _null_space_gf2(G_raw)
     G_R = _right_inverse_gf2(G_raw, pivots)
 
-    synd_table = {}
+    zero_synd = tuple(0 for _ in range(H.shape[0]))
+    synd_table: Dict[tuple, np.ndarray] = {}
+
+    # Weight-1 coset leaders: only include syndromes with a UNIQUE non-zero weight-1 error
+    # (prevents miscorrecting detectable-only errors in d_min <= 2 codes like SPC [5,4]).
+    level1: Dict[tuple, Optional[np.ndarray]] = {}
     for i in range(n):
         e = np.zeros(n, dtype=np.uint8)
         e[i] = 1
         s = tuple(int(x) for x in ((e @ H.T) % 2))
-        if s not in synd_table:
+        if s == zero_synd:
+            continue
+        if s not in level1:
+            level1[s] = e
+        else:
+            level1[s] = None  # Ambiguous syndrome (multiple weight-1 errors collide)
+    for s, e in level1.items():
+        if e is not None:
             synd_table[s] = e
 
+    # Weight-2 coset leaders: only include syndromes disjoint from weight-1 syndromes
+    # that correspond to a UNIQUE weight-2 error (prevents miscorrecting 2-bit errors
+    # in d_min = 4 SECDED codes like Extended Hamming (8,4)).
     if n <= 16:
+        level2: Dict[tuple, Optional[np.ndarray]] = {}
         for i in range(n):
             for j in range(i + 1, n):
                 e = np.zeros(n, dtype=np.uint8)
                 e[i] = 1
                 e[j] = 1
                 s = tuple(int(x) for x in ((e @ H.T) % 2))
-                if s not in synd_table:
-                    synd_table[s] = e
+                if s == zero_synd or s in level1:
+                    continue
+                if s not in level2:
+                    level2[s] = e
+                else:
+                    level2[s] = None  # Ambiguous syndrome (multiple weight-2 errors collide)
+        for s, e in level2.items():
+            if e is not None:
+                synd_table[s] = e
     return H, k, n, synd_table, G_R
 
 
@@ -435,10 +466,7 @@ def _bits_to_hex(bits: np.ndarray) -> str:
 def run(samples: np.ndarray, info: PluginContext) -> PluginResult:
     result = PluginResult()
 
-    target_overlays = [
-        o for o in info.overlays
-        if o.shape == OverlayShape.RECT or (hasattr(o, "_shape_name") and o._shape_name() == "RECT")
-    ]
+    target_overlays = info.overlays_in_scope(shapes=("RECT",))
     if not target_overlays:
         result.log("No Rect overlays found in active scope.")
         result.warning("No Rect overlays found in active scope.", title="Block FEC Decoder")
@@ -476,7 +504,16 @@ def run(samples: np.ndarray, info: PluginContext) -> PluginResult:
                 title="Block FEC Decoder",
             )
             return result
-        H_cust, k_block, n_block, synd_table, G_R = _build_custom_syndrome_table(g_mat)
+        try:
+            H_cust, k_block, n_block, synd_table, G_R = _build_custom_syndrome_table(g_mat)
+        except ValueError as exc:
+            result.log(f"Block FEC: {exc}")
+            result.error(
+                f"Invalid Custom Generator Matrix:\n{exc}\n\n"
+                "Ensure rows are linearly independent over GF(2) and k <= n.",
+                title="Block FEC Decoder",
+            )
+            return result
         code_name = f"Custom({n_block},{k_block})"
 
         def _custom_dec(block: np.ndarray) -> Tuple[np.ndarray, int]:

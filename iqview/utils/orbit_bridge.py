@@ -89,14 +89,45 @@ def normalize_bits_value(raw: Any) -> Optional[str]:
         if len(raw) == 0:
             return None
         arr = np.frombuffer(raw, dtype=np.uint8)
-        # If bytes are ASCII '0'/'1'/'?' characters, decode as text
-        if np.all(np.isin(arr, [ord("0"), ord("1"), ord("?"), ord(" "), ord("_"), ord("\n"), ord("\r")])):
+        # Treat as an ASCII bitstring only when at least one bit/missing character is present
+        # and every byte belongs to the same ASCII bit/missing/separator alphabet as the str branch
+        # (so pure-separator binary payloads like b"\x20" or b"\x0a\x0d" unpack as raw bytes).
+        arr_check = arr[2:] if (len(arr) > 2 and bytes(arr[:2]) in (b"0b", b"0B")) else arr
+        ascii_data = [ord(c) for c in (_BIT_CHARS | _MISSING_CHARS)]
+        ascii_allowed = ascii_data + [ord(c) for c in " _\t\r\n,-"]
+        if (
+            len(arr_check) > 0
+            and np.any(np.isin(arr_check, ascii_data))
+            and np.all(np.isin(arr_check, ascii_allowed))
+        ):
             return normalize_bits_value(raw.decode("ascii", errors="ignore"))
         bits = np.unpackbits(arr)
         return "".join("1" if b else "0" for b in bits)
 
     if isinstance(raw, (list, tuple, np.ndarray)):
-        arr_seq = raw.tolist() if isinstance(raw, np.ndarray) else raw
+        if isinstance(raw, np.ndarray):
+            if raw.size == 0:
+                return None
+            if raw.ndim == 0:
+                scalar = raw.item()
+                if isinstance(scalar, (str, bytes, bytearray)):
+                    return normalize_bits_value(scalar)
+                arr_seq = [scalar]
+            elif raw.ndim == 1:
+                arr_seq = raw.tolist()
+            else:
+                squeezed = np.squeeze(raw)
+                if squeezed.ndim == 0:
+                    scalar = squeezed.item()
+                    if isinstance(scalar, (str, bytes, bytearray)):
+                        return normalize_bits_value(scalar)
+                    arr_seq = [scalar]
+                elif squeezed.ndim == 1:
+                    arr_seq = squeezed.tolist()
+                else:
+                    return None
+        else:
+            arr_seq = raw
         if len(arr_seq) == 0:
             return None
         out = []
@@ -267,18 +298,32 @@ def _build_auto_overlays_for_segment(
         return []
 
     uw_bits_len = 0
-    if isinstance(uw_hex, str):
-        hex_clean = uw_hex.strip().lower().removeprefix("0x").replace(" ", "").replace("_", "")
-        if hex_clean:
-            uw_bits_len = len(hex_clean) * 4
+    explicit_len = meta.get("uw_bit_len")
+    if isinstance(explicit_len, (int, np.integer)) and int(explicit_len) > 0:
+        uw_bits_len = int(explicit_len)
+    else:
+        hex_bits = 0
+        if isinstance(uw_hex, str):
+            hex_clean = uw_hex.strip().lower().removeprefix("0x").replace(" ", "").replace("_", "")
+            if hex_clean:
+                hex_bits = len(hex_clean) * 4
 
-    if uw_bits_len <= 0:
-        # Fallback: infer from pre-sync minus post-sync bit length
+        inferred = 0
         post_bits = normalize_bits_value(meta.get("bits"))
         if post_bits is not None:
-            inferred = bit_len - start - len(post_bits)
-            if inferred > 0:
-                uw_bits_len = inferred
+            diff = bit_len - start - len(post_bits)
+            if diff > 0:
+                inferred = diff
+
+        # uw_hex_received is zero-padded to whole bytes (0..7 padding bits), so when
+        # `inferred` lies in [hex_bits - 7, hex_bits], it gives the exact unpadded bit length
+        # without being fooled by downstream CRC stripping (which inflates `inferred` > hex_bits).
+        if hex_bits > 0 and inferred > 0 and (hex_bits - 7) <= inferred <= hex_bits:
+            uw_bits_len = inferred
+        elif hex_bits > 0:
+            uw_bits_len = hex_bits
+        elif inferred > 0:
+            uw_bits_len = inferred
 
     if uw_bits_len <= 0:
         return []

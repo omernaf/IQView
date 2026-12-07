@@ -22,8 +22,19 @@ from __future__ import annotations
 import copy
 import importlib.util
 import os
+import threading
 import uuid
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
+
+_CHAIN_TLS = threading.local()
+
+
+def _tls_set(attr: str) -> set:
+    s = getattr(_CHAIN_TLS, attr, None)
+    if s is None:
+        s = set()
+        setattr(_CHAIN_TLS, attr, s)
+    return s
 
 import numpy as np
 
@@ -105,6 +116,9 @@ class PluginChain:
 
     def _load_module_from_file(self, path: str) -> Optional[Any]:
         norm = os.path.normpath(os.path.abspath(path))
+        loading_files = _tls_set("loading_files")
+        if norm in loading_files:
+            raise ValueError(f"Circular PluginChain file reference detected: {norm}")
         mtime = os.path.getmtime(norm) if os.path.isfile(norm) else 0.0
         cached = self._file_module_cache.get(norm)
         if cached is not None and cached[0] >= mtime:
@@ -117,11 +131,18 @@ class PluginChain:
         if spec is None or spec.loader is None:
             return None
         mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-        if hasattr(mod, "CHAIN") and isinstance(mod.CHAIN, PluginChain) and not hasattr(mod, "run"):
-            mod.CHAIN.bind_to_module(mod, module_path=norm)
+        loading_files.add(norm)
+        try:
+            spec.loader.exec_module(mod)
+            if hasattr(mod, "CHAIN") and isinstance(mod.CHAIN, PluginChain) and not hasattr(mod, "run"):
+                mod.CHAIN.bind_to_module(mod, module_path=norm)
+        finally:
+            loading_files.discard(norm)
         self._file_module_cache[norm] = (mtime, mod)
         return mod
+
+    def _cycle_key(self) -> Tuple[Any, ...]:
+        return ("chain", id(self), (self.name or "").strip().lower())
 
     def resolve_step(self, step_index: int) -> Dict[str, Any]:
         """
@@ -132,6 +153,16 @@ class PluginChain:
         target = step["target"]
         overrides = step["params"]
 
+        # Direct self-reference guard
+        if target is self:
+            raise ValueError(
+                f"Circular PluginChain reference detected at step {step_index + 1}: chain references itself."
+            )
+        if isinstance(target, str) and self.name and target.strip().lower() == self.name.strip().lower():
+            raise ValueError(
+                f"Circular PluginChain reference detected at step {step_index + 1}: {target!r} references itself."
+            )
+
         # 1. Custom resolver (e.g. PluginManagerMixin._loaded_plugins)
         if self._resolver is not None and isinstance(target, str):
             resolved = self._resolver(target)
@@ -141,6 +172,9 @@ class PluginChain:
                     "func": resolved["func"],
                     "params_spec": copy.deepcopy(resolved.get("params_spec") or {}),
                     "needs_wideband_iq": bool(resolved.get("needs_wideband_iq", True)),
+                    "run_on_main": bool(resolved.get("run_on_main", False)),
+                    "batch_seconds": resolved.get("batch_seconds", None),
+                    "batch_overlap_seconds": float(resolved.get("batch_overlap_seconds", 0.0) or 0.0),
                     "path": resolved.get("path"),
                     "doc": str(resolved.get("doc", "") or ""),
                     "step_overrides": overrides,
@@ -155,6 +189,9 @@ class PluginChain:
                 "func": mod.run,
                 "params_spec": copy.deepcopy(getattr(mod, "PLUGIN_PARAMS", {}) or {}),
                 "needs_wideband_iq": bool(getattr(mod, "PLUGIN_NEEDS_WIDEBAND_IQ", True)),
+                "run_on_main": bool(getattr(mod, "PLUGIN_RUN_ON_MAIN_THREAD", False)),
+                "batch_seconds": getattr(mod, "PLUGIN_BATCH_SECONDS", None),
+                "batch_overlap_seconds": float(getattr(mod, "PLUGIN_BATCH_OVERLAP_SECONDS", 0.0) or 0.0),
                 "path": getattr(mod, "__file__", None),
                 "doc": str(getattr(mod, "PLUGIN_DOC", "") or ""),
                 "step_overrides": overrides,
@@ -168,6 +205,9 @@ class PluginChain:
                 "func": target,
                 "params_spec": copy.deepcopy(getattr(target, "PLUGIN_PARAMS", {}) or {}),
                 "needs_wideband_iq": bool(getattr(target, "PLUGIN_NEEDS_WIDEBAND_IQ", True)),
+                "run_on_main": bool(getattr(target, "PLUGIN_RUN_ON_MAIN_THREAD", False)),
+                "batch_seconds": getattr(target, "PLUGIN_BATCH_SECONDS", None),
+                "batch_overlap_seconds": float(getattr(target, "PLUGIN_BATCH_OVERLAP_SECONDS", 0.0) or 0.0),
                 "path": None,
                 "doc": str(getattr(target, "PLUGIN_DOC", "") or ""),
                 "step_overrides": overrides,
@@ -184,6 +224,9 @@ class PluginChain:
                     "func": builtin_mod.run,
                     "params_spec": copy.deepcopy(getattr(builtin_mod, "PLUGIN_PARAMS", {}) or {}),
                     "needs_wideband_iq": bool(getattr(builtin_mod, "PLUGIN_NEEDS_WIDEBAND_IQ", True)),
+                    "run_on_main": bool(getattr(builtin_mod, "PLUGIN_RUN_ON_MAIN_THREAD", False)),
+                    "batch_seconds": getattr(builtin_mod, "PLUGIN_BATCH_SECONDS", None),
+                    "batch_overlap_seconds": float(getattr(builtin_mod, "PLUGIN_BATCH_OVERLAP_SECONDS", 0.0) or 0.0),
                     "path": getattr(builtin_mod, "__file__", None),
                     "doc": str(getattr(builtin_mod, "PLUGIN_DOC", "") or ""),
                     "step_overrides": overrides,
@@ -214,6 +257,9 @@ class PluginChain:
                             "func": mod.run,
                             "params_spec": copy.deepcopy(getattr(mod, "PLUGIN_PARAMS", {}) or {}),
                             "needs_wideband_iq": bool(getattr(mod, "PLUGIN_NEEDS_WIDEBAND_IQ", True)),
+                            "run_on_main": bool(getattr(mod, "PLUGIN_RUN_ON_MAIN_THREAD", False)),
+                            "batch_seconds": getattr(mod, "PLUGIN_BATCH_SECONDS", None),
+                            "batch_overlap_seconds": float(getattr(mod, "PLUGIN_BATCH_OVERLAP_SECONDS", 0.0) or 0.0),
                             "path": os.path.normpath(os.path.abspath(cp)),
                             "doc": str(getattr(mod, "PLUGIN_DOC", "") or ""),
                             "step_overrides": overrides,
@@ -258,6 +304,20 @@ class PluginChain:
 
                 if raw_key in overrides:
                     spec["default"] = overrides[raw_key]
+
+                if isinstance(spec.get("preset_values"), dict):
+                    prefix = f"step{idx}."
+                    spec["preset_values"] = {
+                        choice: (
+                            {
+                                (tk if str(tk).startswith(prefix) else f"{prefix}{tk}"): tv
+                                for tk, tv in mapping.items()
+                            }
+                            if isinstance(mapping, dict)
+                            else mapping
+                        )
+                        for choice, mapping in spec["preset_values"].items()
+                    }
 
                 spec["step_index"] = idx
                 spec["step_name"] = step_name
@@ -310,8 +370,13 @@ class PluginChain:
         self,
         only_step: Optional[int] = None,
         from_step: int = 0,
+        total_duration: Optional[float] = None,
     ) -> bool:
-        """Return True if any step in the requested execution subset requires wideband IQ."""
+        """
+        Return True if any step in the requested execution subset requires eager
+        wideband IQ upfront (i.e. needs wideband IQ and will not self-stream via
+        `PLUGIN_BATCH_SECONDS` for `total_duration`).
+        """
         indices = (
             [int(only_step)]
             if only_step is not None
@@ -320,10 +385,39 @@ class PluginChain:
         for idx in indices:
             if 0 <= idx < len(self.steps):
                 try:
-                    if self.resolve_step(idx)["needs_wideband_iq"]:
+                    r = self.resolve_step(idx)
+                    if r["needs_wideband_iq"]:
+                        bs = r.get("batch_seconds")
+                        if (
+                            total_duration is not None
+                            and bs is not None
+                            and float(bs) > 0
+                            and float(total_duration) > float(bs) * 1.05
+                        ):
+                            continue
                         return True
                 except Exception:
                     return True
+        return False
+
+    def requires_main_thread(
+        self,
+        only_step: Optional[int] = None,
+        from_step: int = 0,
+    ) -> bool:
+        """Return True if any step in the requested execution subset requires the GUI main thread."""
+        indices = (
+            [int(only_step)]
+            if only_step is not None
+            else list(range(max(0, int(from_step)), len(self.steps)))
+        )
+        for idx in indices:
+            if 0 <= idx < len(self.steps):
+                try:
+                    if self.resolve_step(idx).get("run_on_main", False):
+                        return True
+                except Exception:
+                    pass
         return False
 
     def _build_step_params(self, step_index: int, resolved: Dict[str, Any], chain_params: Any) -> PluginParams:
@@ -382,6 +476,32 @@ class PluginChain:
         if not self.steps:
             return final_result
 
+        running = _tls_set("running_chains")
+        ck = self._cycle_key()
+        name_key = ("chain_name", self.name.strip().lower()) if self.name else None
+        if ck in running or (name_key is not None and name_key in running):
+            raise ValueError(
+                f"Circular PluginChain execution detected involving '{self.name or id(self)}'."
+            )
+        running.add(ck)
+        if name_key is not None:
+            running.add(name_key)
+        try:
+            return self._run_impl(samples, info, only_step=only_step, from_step=from_step)
+        finally:
+            running.discard(ck)
+            if name_key is not None:
+                running.discard(name_key)
+
+    def _run_impl(
+        self,
+        samples: np.ndarray,
+        info: PluginContext,
+        only_step: Optional[int] = None,
+        from_step: int = 0,
+    ) -> PluginResult:
+        final_result = PluginResult()
+
         if only_step is not None:
             step_indices = [int(only_step)]
         else:
@@ -391,10 +511,14 @@ class PluginChain:
         if not step_indices:
             return final_result
 
-        # Prepare working overlay list and track pre-existing vs in-chain-added overlays
+        # Prepare working overlay list and track pre-existing vs in-chain-added/replaced overlays
         working_overlays: List[Any] = []
         preexisting_ids = set()
         chain_added_map: Dict[str, Any] = {}
+        # Maps current working overlay id -> original preexisting overlay id
+        replaced_origin: Dict[str, str] = {}
+        # Maps original preexisting overlay id -> latest replacement overlay object
+        replaced_final: Dict[str, Any] = {}
 
         chain_source = f"plugin:{self.name}" if self.name else None
         is_full_run = (only_step is None and int(from_step) == 0)
@@ -446,12 +570,62 @@ class PluginChain:
             step_info._progress_cb = _step_progress
             _step_progress(0, "Starting…")
 
-            step_res = step_func(samples, step_info)
-            if not isinstance(step_res, PluginResult):
-                raise TypeError(
-                    f"Chain step {step_idx + 1} ('{step_name}') returned "
-                    f"{type(step_res).__name__} instead of PluginResult."
-                )
+            step_batch_s = resolved.get("batch_seconds", None)
+            step_batch_ov = float(resolved.get("batch_overlap_seconds", 0.0) or 0.0)
+            step_total_dur = max(0.0, t_end_scope - t_start_scope)
+            use_step_batch = (
+                step_batch_s is not None
+                and float(step_batch_s) > 0
+                and step_total_dur > float(step_batch_s) * 1.05
+            )
+
+            if use_step_batch:
+                step_res = PluginResult()
+                for b_samples, b_t0, b_t1 in step_info.iter_batches(
+                    duration_s=float(step_batch_s),
+                    overlap_s=step_batch_ov,
+                ):
+                    if info.is_cancelled():
+                        break
+                    b_info = step_info.copy_with(
+                        t_start=b_t0, t_end=b_t1, samples_ref=b_samples
+                    )
+                    b_info._progress_cb = _step_progress
+                    part = step_func(b_samples, b_info)
+                    if not isinstance(part, PluginResult):
+                        raise TypeError(
+                            f"Chain step {step_idx + 1} ('{step_name}') returned "
+                            f"{type(part).__name__} instead of PluginResult."
+                        )
+                    if hasattr(b_info, "_alerts") and b_info._alerts:
+                        for a in b_info._alerts:
+                            if a not in part._alerts:
+                                part._alerts.append(a)
+                    step_res._adds.extend(part._adds)
+                    step_res._updates.extend(part._updates)
+                    step_res._removes.extend(part._removes)
+                    step_res._force_removes.update(getattr(part, "_force_removes", ()))
+                    step_res._replaces.extend(part._replaces)
+                    step_res._plots.extend(part._plots)
+                    if part._plot_tab_title and not step_res._plot_tab_title:
+                        step_res._plot_tab_title = part._plot_tab_title
+                    step_res._native_tabs.extend(part._native_tabs)
+                    step_res._logs.extend(part._logs)
+                    step_res._alerts.extend(getattr(part, "_alerts", []))
+            else:
+                step_samples = samples
+                if resolved.get("needs_wideband_iq", True) and (
+                    step_samples is None or len(step_samples) == 0
+                ):
+                    extracted = step_info.extract_iq(t_start_scope, t_end_scope)
+                    if extracted is not None and len(extracted) > 0:
+                        step_samples = extracted
+                step_res = step_func(step_samples, step_info)
+                if not isinstance(step_res, PluginResult):
+                    raise TypeError(
+                        f"Chain step {step_idx + 1} ('{step_name}') returned "
+                        f"{type(step_res).__name__} instead of PluginResult."
+                    )
 
             # Merge any alerts queued directly on step_info into step_res
             if hasattr(step_info, "_alerts") and step_info._alerts:
@@ -462,34 +636,52 @@ class PluginChain:
             # --- Apply step_res overlay operations to working_overlays in memory ---
 
             # 1. Removes
+            step_force_removes = getattr(step_res, "_force_removes", ())
             for oid in step_res._removes:
                 working_overlays = [w for w in working_overlays if w.id != oid]
                 if oid in chain_added_map:
                     del chain_added_map[oid]
+                elif oid in replaced_origin:
+                    orig_id = replaced_origin.pop(oid)
+                    replaced_final.pop(orig_id, None)
+                    final_result.remove(orig_id, force=(oid in step_force_removes))
                 elif oid in preexisting_ids:
-                    final_result.remove(oid)
+                    final_result.remove(oid, force=(oid in step_force_removes))
 
             # 2. Replaces
             for old_id, new_ov in step_res._replaces:
                 orig = next((w for w in working_overlays if w.id == old_id), None)
-                if orig is not None:
-                    if getattr(new_ov, "iq", None) is None and getattr(orig, "iq", None) is not None:
-                        new_ov.iq = orig.iq
-                        new_ov.fs = getattr(orig, "fs", None)
+                if orig is None:
+                    continue
+                same_geom = (
+                    getattr(new_ov, "shape", None) == getattr(orig, "shape", None)
+                    and getattr(new_ov, "points", None) == getattr(orig, "points", None)
+                    and getattr(new_ov, "center", None) == getattr(orig, "center", None)
+                    and getattr(new_ov, "radii", None) == getattr(orig, "radii", None)
+                )
+                if same_geom and getattr(new_ov, "iq", None) is None and getattr(orig, "iq", None) is not None:
+                    new_ov.iq = orig.iq
+                    new_ov.fs = getattr(orig, "fs", None)
                 if old_id in chain_added_map:
                     new_ov.id = old_id
                     chain_added_map[old_id] = new_ov
                     working_overlays = [new_ov if w.id == old_id else w for w in working_overlays]
                 else:
-                    if not getattr(new_ov, "id", None) or new_ov.id == old_id:
+                    if not getattr(new_ov, "id", None) or new_ov.id == old_id or new_ov.id in preexisting_ids or new_ov.id in chain_added_map or new_ov.id in replaced_origin:
                         new_ov.id = str(uuid.uuid4())
+                    orig_pre_id = replaced_origin.pop(old_id, old_id)
+                    replaced_origin[new_ov.id] = orig_pre_id
+                    replaced_final[orig_pre_id] = new_ov
                     working_overlays = [new_ov if w.id == old_id else w for w in working_overlays]
-                    final_result.replace(old_id, new_ov)
 
             # 3. Updates
             for oid, fields in step_res._updates:
                 target_ov = next((w for w in working_overlays if w.id == oid), None)
                 if target_ov is not None:
+                    geom_changed = any(
+                        k in fields and getattr(target_ov, k, None) != fields[k]
+                        for k in ("points", "center", "radii", "shape")
+                    )
                     new_meta = fields.get("metadata")
                     if isinstance(new_meta, dict) and "bits" in new_meta and "hover_str" not in fields:
                         fields["hover_str"] = format_hover_bits(
@@ -499,7 +691,10 @@ class PluginChain:
                         )
                     for fk, fv in fields.items():
                         setattr(target_ov, fk, fv)
-                if oid not in chain_added_map:
+                    if geom_changed and "iq" not in fields:
+                        target_ov.iq = None
+                        target_ov.fs = None
+                if oid not in chain_added_map and oid not in replaced_origin:
                     final_result.update(oid, **fields)
 
             # 4. Adds
@@ -532,7 +727,9 @@ class PluginChain:
                     alt_copy["source"] = step_name
                 final_result._alerts.append(alt_copy)
 
-        # Emit all surviving chain-added overlays into final_result._adds
+        # Emit all surviving preexisting replacements and chain-added overlays
+        for orig_pre_id, rep_ov in replaced_final.items():
+            final_result.replace(orig_pre_id, rep_ov)
         for ov in working_overlays:
             if ov.id in chain_added_map:
                 final_result.add(ov)
@@ -596,6 +793,8 @@ class PluginChain:
 
         setattr(module, "PLUGIN_PARAMS", self.get_params_spec())
         setattr(module, "PLUGIN_NEEDS_WIDEBAND_IQ", self.needs_wideband_iq())
+        if not hasattr(module, "PLUGIN_RUN_ON_MAIN_THREAD"):
+            setattr(module, "PLUGIN_RUN_ON_MAIN_THREAD", self.requires_main_thread())
 
         if not hasattr(module, "run") or getattr(module, "_iqview_chain_bound", False):
             def _chain_run(samples: np.ndarray, info: PluginContext) -> PluginResult:

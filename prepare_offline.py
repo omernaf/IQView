@@ -5,7 +5,7 @@ Run this script on your development machine (with internet access) to pre-downlo
 all IQView dependency wheels for every supported Python version.
 
 Each Python version gets its own sub-folder under `offline_dist/`, e.g.:
-    offline_dist/py39/
+    offline_dist/py310/
     offline_dist/py311/
     ...
 
@@ -35,7 +35,7 @@ from pathlib import Path
 DEPENDENCIES = [
     "numpy",
     "PyQt6",
-    "pyqtgraph >= 0.13.0",
+    "pyqtgraph>=0.14.0",
     "PyOpenGL",
     "scipy",
     "soundfile",
@@ -45,7 +45,6 @@ DEPENDENCIES = [
 # python_tag  → used for --python-version (e.g. "3.11")
 # folder_name → sub-folder inside offline_dist/
 PYTHON_TARGETS = [
-    {"python_version": "3.9",  "folder": "py39"},
     {"python_version": "3.10", "folder": "py310"},
     {"python_version": "3.11", "folder": "py311"},
     {"python_version": "3.12", "folder": "py312"},
@@ -106,11 +105,13 @@ def download_for_target(target: dict, iqview_wheel: Path, platforms: list, outpu
               "Some wheels may not be available for this version — skipping.\n")
         return False
 
-    # Copy the iqview wheel into this folder
+    # Copy the iqview wheel into this folder (always overwrite rebuilt wheels and prune stale ones)
+    for stale in folder.glob("iqview-*.whl"):
+        if stale.resolve() != iqview_wheel.resolve():
+            stale.unlink()
     dest_wheel = folder / iqview_wheel.name
-    if not dest_wheel.exists():
-        shutil.copy2(iqview_wheel, dest_wheel)
-        print(f"  ✓ Copied {iqview_wheel.name} → {dest_wheel}")
+    shutil.copy2(iqview_wheel, dest_wheel)
+    print(f"  ✓ Copied {iqview_wheel.name} → {dest_wheel}")
 
     if os_name == "windows":
         # Write install + uninstall bats for convenience
@@ -196,7 +197,7 @@ echo
 echo "IQView installed successfully!"
 echo "Run it with: iqview"
 """
-    sh_path.write_text(sh_content, encoding="utf-8")
+    sh_path.write_text(sh_content, encoding="utf-8", newline="\n")
     sh_path.chmod(0o755)
     print(f"  ✓ Wrote {sh_path.name}")
 
@@ -217,7 +218,7 @@ pip uninstall -y iqview numpy pyqtgraph PyOpenGL scipy soundfile PyQt6 PyQt6-Qt6
 echo
 echo "Done. You can now re-install from the offline kit to test it."
 """
-    sh_path.write_text(sh_content, encoding="utf-8")
+    sh_path.write_text(sh_content, encoding="utf-8", newline="\n")
     sh_path.chmod(0o755)
     print(f"  ✓ Wrote {sh_path.name}")
 

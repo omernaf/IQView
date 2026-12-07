@@ -37,6 +37,7 @@ import copy
 import importlib.util
 import json
 import os
+import sys
 import traceback
 import uuid
 from typing import Any, Callable, Dict, List, Optional, Tuple
@@ -70,7 +71,11 @@ def _snapshot_overlay_for_thread(o) -> Any:
         except Exception:
             pass
         clone.iq = view
+        clone._snapshot_iq_id = id(view)
+    else:
+        clone._snapshot_iq_id = None
     clone.fs = saved_fs
+    clone._snapshot_fs = saved_fs
     return clone
 
 
@@ -81,6 +86,7 @@ def _merge_plugin_results(target: PluginResult, part: PluginResult) -> None:
     target._adds.extend(part._adds)
     target._updates.extend(part._updates)
     target._removes.extend(part._removes)
+    target._force_removes.update(getattr(part, "_force_removes", ()))
     target._replaces.extend(part._replaces)
     target._plots.extend(part._plots)
     if part._plot_tab_title:
@@ -237,6 +243,7 @@ class PluginManagerMixin:
         self._plugin_worker: Optional[_PluginWorker] = None
         self._plugin_progress: Optional[QProgressDialog] = None
         self._plugin_launch_mode: Optional[str] = None
+        self._detached_plugin_threads: List[Tuple[QThread, _PluginWorker]] = []
         # Load built-in plugins first, then restore custom plugins saved from previous session
         self._load_builtin_plugins()
         self._load_persisted_plugins()
@@ -252,16 +259,24 @@ class PluginManagerMixin:
                 _builtin=True,
             )
 
+    def _is_on_gui_thread(self) -> bool:
+        """Return True when executing on this QObject's owning GUI thread."""
+        try:
+            return QThread.currentThread() == self.thread()
+        except Exception:
+            return True
+
     def _resolve_plugin_target(self, target: str) -> Optional[dict]:
         """Resolve a plugin step target name against currently loaded plugins."""
         if not target:
             return None
+        on_gui = self._is_on_gui_thread()
         if target in self._loaded_plugins:
-            return self._hot_reload_if_modified(target)
+            return self._hot_reload_if_modified(target) if on_gui else self._loaded_plugins.get(target)
         t_low = str(target).strip().lower()
         for name in list(self._loaded_plugins.keys()):
             if name.lower() == t_low:
-                return self._hot_reload_if_modified(name)
+                return self._hot_reload_if_modified(name) if on_gui else self._loaded_plugins.get(name)
         return None
 
     # ------------------------------------------------------------------
@@ -304,10 +319,11 @@ class PluginManagerMixin:
 
         menu.addSeparator()
 
+        has_custom = any(not v.get("builtin", False) for v in self._loaded_plugins.values())
         unload_action = QAction("Unload &All Custom", self)
         unload_action.setStatusTip("Remove all custom user-loaded plugins")
         unload_action.triggered.connect(self._unload_all_plugins)
-        unload_action.setEnabled(bool(self._loaded_plugins))
+        unload_action.setEnabled(has_custom)
         menu.addAction(unload_action)
 
         # Dynamic: one action per loaded plugin
@@ -528,6 +544,12 @@ class PluginManagerMixin:
         # Chains explicitly define step parameters in their pipeline definition.
         # Save newly configured chain parameters directly without resurrecting stale session params.
         self.save_plugin_params(name, active_params)
+        prev_entry = self._loaded_plugins.get(name)
+        if prev_entry is not None:
+            prev_mod = prev_entry.get("module")
+            if prev_mod is not None and getattr(prev_mod, "__name__", None) != mod_name:
+                sys.modules.pop(getattr(prev_mod, "__name__", ""), None)
+
         self._loaded_plugins[name] = {
             "name":                  name,
             "path":                  path,
@@ -572,7 +594,7 @@ class PluginManagerMixin:
             return
         loaded_names = []
         for path in paths:
-            name = self._load_plugin_from_path(path, _persist=False, _silent=True)
+            name = self._load_plugin_from_path(path, _persist=False, _silent=False)
             if name:
                 loaded_names.append(name)
         if loaded_names:
@@ -600,9 +622,13 @@ class PluginManagerMixin:
 
         try:
             spec   = importlib.util.spec_from_file_location(mod_name, path)
+            if spec is None or spec.loader is None:
+                raise ImportError(f"Could not create module spec for {path}")
             module = importlib.util.module_from_spec(spec)
+            sys.modules[mod_name] = module
             spec.loader.exec_module(module)
         except Exception as exc:
+            sys.modules.pop(mod_name, None)
             debug_print(f"[IQView] Failed to load plugin from {path}")
             if is_debug():
                 traceback.print_exc()
@@ -632,6 +658,7 @@ class PluginManagerMixin:
             )
 
         if not hasattr(module, "run") or not callable(module.run):
+            sys.modules.pop(mod_name, None)
             debug_print(
                 f"[IQView] Failed to load plugin from {path}: "
                 "no callable run() and no PluginChain"
@@ -695,6 +722,12 @@ class PluginManagerMixin:
         except OSError:
             mtime = 0.0
 
+        prev_entry = self._loaded_plugins.get(name)
+        if prev_entry is not None:
+            prev_mod = prev_entry.get("module")
+            if prev_mod is not None and getattr(prev_mod, "__name__", None) != mod_name:
+                sys.modules.pop(getattr(prev_mod, "__name__", ""), None)
+
         self._loaded_plugins[name] = {
             "name":                  name,
             "path":                  path,
@@ -718,9 +751,10 @@ class PluginManagerMixin:
 
         if _persist:
             self._save_plugin_paths()
-        self._rebuild_plugins_menu()
-        if not _silent:
-            self.statusBar().showMessage(f"Plugin loaded: {name}", 3000)
+        if self._is_on_gui_thread():
+            self._rebuild_plugins_menu()
+            if not _silent:
+                self.statusBar().showMessage(f"Plugin loaded: {name}", 3000)
         return name
 
     def _hot_reload_if_modified(self, name: str) -> Optional[dict]:
@@ -740,12 +774,23 @@ class PluginManagerMixin:
             new_name = self._load_plugin_from_path(
                 path,
                 _persist=False,
-                _silent=True,
+                _silent=not self._is_on_gui_thread(),
                 _preserve_params=info.get("params"),
                 _builtin=info.get("builtin", False),
             )
-            if new_name:
-                return self._loaded_plugins.get(new_name)
+            if not new_name:
+                return None
+            if new_name != name and name in self._loaded_plugins:
+                old_info = self._loaded_plugins.get(name)
+                if old_info is not None and old_info.get("path") == path:
+                    old_mod = old_info.get("module")
+                    if old_mod is not None:
+                        sys.modules.pop(getattr(old_mod, "__name__", ""), None)
+                    del self._loaded_plugins[name]
+                    self._remove_plugin_from_history(name)
+                    if self._is_on_gui_thread():
+                        self._rebuild_plugins_menu()
+            return self._loaded_plugins.get(new_name)
         return self._loaded_plugins.get(name)
 
 
@@ -755,6 +800,9 @@ class PluginManagerMixin:
 
     def unload_plugin(self, name: str) -> None:
         if name in self._loaded_plugins:
+            old_mod = self._loaded_plugins[name].get("module")
+            if old_mod is not None:
+                sys.modules.pop(getattr(old_mod, "__name__", ""), None)
             del self._loaded_plugins[name]
             self._save_plugin_paths()
             self._remove_plugin_from_history(name)
@@ -766,11 +814,14 @@ class PluginManagerMixin:
         custom_names = [
             k for k, v in self._loaded_plugins.items() if not v.get("builtin", False)
         ]
-        if custom_names:
-            for k in custom_names:
-                del self._loaded_plugins[k]
-        else:
-            self._loaded_plugins.clear()
+        if not custom_names:
+            self.statusBar().showMessage("No custom plugins to unload.", 3000)
+            return
+        for k in custom_names:
+            old_mod = self._loaded_plugins[k].get("module")
+            if old_mod is not None:
+                sys.modules.pop(getattr(old_mod, "__name__", ""), None)
+            del self._loaded_plugins[k]
         self._save_plugin_paths()
         loaded_set = set(self._loaded_plugins.keys())
         history = [p for p in self.get_plugin_history() if p in loaded_set]
@@ -941,7 +992,16 @@ class PluginManagerMixin:
             if hasattr(self, 'spectrogram_view') and hasattr(self.spectrogram_view, 'img'):
                 img_data = self.spectrogram_view.img.image
                 if img_data is not None:
-                    spec_img = np.asarray(img_data)
+                    arr = np.asarray(img_data)
+                    is_wf = bool(getattr(
+                        self.spectrogram_view,
+                        '_applied_waterfall',
+                        getattr(self.spectrogram_view, 'is_waterfall', False),
+                    ))
+                    if arr.ndim == 2 and is_wf:
+                        spec_img = np.ascontiguousarray(arr.T)
+                    else:
+                        spec_img = np.array(arr, copy=True)
         except Exception:
             spec_img = None
 
@@ -950,6 +1010,11 @@ class PluginManagerMixin:
         ]
 
         params_dict = copy.deepcopy(plugin_info.get("params", {})) if isinstance(plugin_info, dict) else {}
+        filter_snapshot = (
+            self.snapshot_filter_config()
+            if hasattr(self, "snapshot_filter_config")
+            else {"active": False}
+        )
 
         return PluginContext(
             sample_rate=fs,
@@ -968,7 +1033,9 @@ class PluginManagerMixin:
             file_duration=file_dur,
             file_path=getattr(self, 'file_path', None),
             fft_size=int(getattr(self, 'fft_size', 1024) or 1024),
-            extract_iq_cb=lambda t0, t1: self.extract_iq_segment(t0, t1, _prompt_large=False),
+            extract_iq_cb=lambda t0, t1, _fsnap=filter_snapshot: self.extract_iq_segment(
+                t0, t1, _prompt_large=False, _filter_snapshot=_fsnap
+            ),
             samples_ref=samples_ref,
         )
 
@@ -991,6 +1058,7 @@ class PluginManagerMixin:
         info = self._hot_reload_if_modified(name)
         if info is None:
             return
+        name = info.get("name", name)
 
         if not self._has_data():
             QMessageBox.information(
@@ -1011,8 +1079,13 @@ class PluginManagerMixin:
         chain_obj: Optional[PluginChain] = info.get("chain")
         if chain_obj is not None:
             chain_obj.set_resolver(self._resolve_plugin_target)
+            # Pre-hot-reload step targets on the GUI thread before spawning the worker QThread
+            for step_spec in getattr(chain_obj, "steps", []):
+                target = step_spec.get("target")
+                if isinstance(target, str):
+                    self._resolve_plugin_target(target)
             needs_wideband = chain_obj.needs_wideband_iq(
-                only_step=only_step, from_step=from_step
+                only_step=only_step, from_step=from_step, total_duration=(t_end - t_start)
             )
             exec_func = lambda s, ctx, _c=chain_obj, _os=only_step, _fs=from_step: _c.run(
                 s, ctx, only_step=_os, from_step=_fs
@@ -1055,7 +1128,11 @@ class PluginManagerMixin:
         )
 
         # Run synchronously on main thread if requested (for GUI/matplotlib debugging)
-        if info.get("run_on_main", False):
+        run_on_main = bool(info.get("run_on_main", False)) or (
+            chain_obj is not None
+            and chain_obj.requires_main_thread(only_step=only_step, from_step=from_step)
+        )
+        if run_on_main:
             self.record_plugin_use(name)
             try:
                 if will_batch:
@@ -1137,7 +1214,9 @@ class PluginManagerMixin:
 
             if running:
                 if getattr(self._plugin_worker, "_cancelled", False):
-                    # Discard lingering cancelled thread so user is never locked out
+                    # Detach lingering cancelled thread so user is never locked out,
+                    # while still tracking it for safe shutdown in closeEvent.
+                    self._detached_plugin_threads.append((self._plugin_thread, self._plugin_worker))
                     self._plugin_thread = None
                     self._plugin_worker = None
                     running = False
@@ -1171,40 +1250,60 @@ class PluginManagerMixin:
         thread = QThread(self)
         worker.moveToThread(thread)
 
-        def _on_progress(pct: int, msg: str) -> None:
-            if self._plugin_progress is None or getattr(worker, "_cancelled", False):
+        _progress_closed = False
+
+        def _close_progress() -> None:
+            nonlocal _progress_closed
+            if _progress_closed:
                 return
-            if self._plugin_progress.maximum() == 0:
-                self._plugin_progress.setRange(0, 100)
-            self._plugin_progress.setValue(pct)
+            _progress_closed = True
+            if self._plugin_progress is progress_dialog:
+                self._plugin_progress = None
+            try:
+                progress_dialog.canceled.disconnect(_on_cancel_clicked)
+            except Exception:
+                pass
+            try:
+                progress_dialog.blockSignals(True)
+                progress_dialog.hide()
+                progress_dialog.close()
+                progress_dialog.deleteLater()
+            except Exception:
+                pass
+
+        def _on_progress(pct: int, msg: str) -> None:
+            if self._plugin_progress is not progress_dialog or _progress_closed or getattr(worker, "_cancelled", False):
+                return
+            if progress_dialog.maximum() == 0:
+                progress_dialog.setRange(0, 100)
+            progress_dialog.setValue(pct)
             if msg:
-                self._plugin_progress.setLabelText(f"Running {name}: {msg}")
+                progress_dialog.setLabelText(f"Running {name}: {msg}")
 
         def _on_cancel_clicked() -> None:
             worker.request_cancel()
             thread.requestInterruption()
-            if self._plugin_progress is not None:
+            if not _progress_closed and self._plugin_progress is progress_dialog:
                 try:
-                    self._plugin_progress.setLabelText(f"Cancelling {name}…")
+                    progress_dialog.setLabelText(f"Cancelling {name}…")
                 except Exception:
                     pass
             # Wait briefly for thread to exit cleanly
             if not thread.wait(300):
-                if self._plugin_progress is not None:
-                    try:
-                        self._plugin_progress.close()
-                    except Exception:
-                        pass
+                _close_progress()
 
         def _on_finished(result: object) -> None:
+            _close_progress()
             if getattr(worker, "_cancelled", False) or thread.isInterruptionRequested():
                 return
             self._on_plugin_finished(name, result)
 
         def _on_cancelled() -> None:
+            _close_progress()
             self.statusBar().showMessage(f"Plugin '{name}' cancelled.", 3000)
 
         def _on_error(msg: str) -> None:
+            _close_progress()
             if getattr(worker, "_cancelled", False) or thread.isInterruptionRequested():
                 return
             self._on_plugin_error(name, msg)
@@ -1224,22 +1323,59 @@ class PluginManagerMixin:
                 self._plugin_thread = None
                 self._plugin_worker = None
                 self._plugin_launch_mode = None
-            if self._plugin_progress is progress_dialog:
-                try:
-                    progress_dialog.close()
-                except Exception:
-                    pass
-                self._plugin_progress = None
+            self._detached_plugin_threads = [
+                pair for pair in getattr(self, "_detached_plugin_threads", [])
+                if pair[0] is not thread
+            ]
+            _close_progress()
 
         thread.finished.connect(_clear_thread)
         thread.finished.connect(worker.deleteLater)
         thread.finished.connect(thread.deleteLater)
-        thread.finished.connect(progress_dialog.close)
         progress_dialog.canceled.connect(_on_cancel_clicked)
 
         self._plugin_thread = thread
         self._plugin_worker = worker
         thread.start()
+
+    def stop_plugin_threads(self, timeout_ms: int = 3000) -> None:
+        """Cooperatively cancel and wait for any running plugin QThreads before window destruction."""
+        if getattr(self, "_plugin_progress", None) is not None:
+            pd = self._plugin_progress
+            self._plugin_progress = None
+            try:
+                pd.blockSignals(True)
+                pd.hide()
+                pd.close()
+                pd.deleteLater()
+            except Exception:
+                pass
+
+        candidates: List[Tuple[QThread, Optional[_PluginWorker]]] = []
+        if getattr(self, "_plugin_thread", None) is not None:
+            candidates.append((self._plugin_thread, getattr(self, "_plugin_worker", None)))
+        candidates.extend(list(getattr(self, "_detached_plugin_threads", [])))
+
+        self._plugin_thread = None
+        self._plugin_worker = None
+        self._detached_plugin_threads = []
+
+        for thread, worker in candidates:
+            if worker is not None:
+                try:
+                    worker.request_cancel()
+                except RuntimeError:
+                    pass
+            try:
+                if thread.isRunning():
+                    thread.requestInterruption()
+                    thread.quit()
+                    if not thread.wait(timeout_ms):
+                        # Detach from parent QObject so closing/destroying the window
+                        # never triggers fatal "QThread: Destroyed while thread is still running".
+                        thread.setParent(None)
+            except RuntimeError:
+                pass
 
     def _on_plugin_finished(self, name: str, result: object) -> None:
         """Called on the main thread when a plugin completes successfully."""
@@ -1260,13 +1396,14 @@ class PluginManagerMixin:
         plugin_source = f"plugin:{name}"
         n_added = n_updated = n_removed = n_replaced = 0
 
-        # 1. Removes — source-restricted: only overlays this plugin owns
+        # 1. Removes — source-restricted by default; explicit force=True allows cross-source removal
+        force_removes = getattr(result, "_force_removes", ())
         for oid in result._removes:
             existing = self._get_overlay_by_id(oid)
             if existing is None:
                 print(f"[IQView Plugin] remove: overlay {oid!r} not found, skipping.")
                 continue
-            if existing.source != plugin_source:
+            if existing.source != plugin_source and oid not in force_removes:
                 print(
                     f"[IQView Plugin] remove: overlay {oid!r} is owned by "
                     f"{existing.source!r}, not {plugin_source!r} — skipping."
@@ -1275,20 +1412,28 @@ class PluginManagerMixin:
             self.remove_overlay(oid, _refresh_ui=False)
             n_removed += 1
 
-        # 2. Replaces — remove old, add new (inheriting original source & cached IQ if not overwritten)
+        # 2. Replaces — remove old, add new (inheriting original source, and cached IQ only if geometry is unchanged)
         for old_id, new_overlay in result._replaces:
             original = self._get_overlay_by_id(old_id)
-            original_source = original.source if original is not None else plugin_source
-            if original is not None:
-                if getattr(new_overlay, "iq", None) is None and getattr(original, "iq", None) is not None:
-                    new_overlay.iq = original.iq
-                    new_overlay.fs = getattr(original, "fs", None)
-                self.remove_overlay(old_id, _refresh_ui=False)
+            if original is None:
+                print(f"[IQView Plugin] replace: overlay {old_id!r} not found, skipping.")
+                continue
+            original_source = original.source
+            same_geom = (
+                getattr(new_overlay, "shape", None) == getattr(original, "shape", None)
+                and getattr(new_overlay, "points", None) == getattr(original, "points", None)
+                and getattr(new_overlay, "center", None) == getattr(original, "center", None)
+                and getattr(new_overlay, "radii", None) == getattr(original, "radii", None)
+            )
+            if same_geom and getattr(new_overlay, "iq", None) is None and getattr(original, "iq", None) is not None:
+                new_overlay.iq = original.iq
+                new_overlay.fs = getattr(original, "fs", None)
+            self.remove_overlay(old_id, _refresh_ui=False)
             new_overlay.id     = str(uuid.uuid4())
             new_overlay.source = original_source
             if isinstance(new_overlay.metadata, dict) and "bits" in new_overlay.metadata and not new_overlay.hover_str:
                 new_overlay.hover_str = format_hover_bits(
-                    getattr(original, "hover_str", "") if original is not None else "",
+                    getattr(original, "hover_str", ""),
                     new_overlay.metadata["bits"],
                     hex_str=new_overlay.metadata.get("hex"),
                 )

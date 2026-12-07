@@ -2,6 +2,7 @@ from dataclasses import dataclass
 from typing import Optional, Tuple, Union
 import numpy as np
 from scipy.signal import hilbert, butter, sosfiltfilt, medfilt, fftconvolve
+from scipy.ndimage import median_filter
 
 
 @dataclass
@@ -50,10 +51,18 @@ def compute_instantaneous_frequency(
     if is_real_signal:
         real_part = samples.real.astype(np.float64)
         try:
-            analytic = hilbert(real_part)
-            sos = butter(2, 0.005, btype='high', output='sos')
-            analytic = sosfiltfilt(sos, analytic.real) + 1j * sosfiltfilt(sos, analytic.imag)
-            samples = analytic
+            if len(real_part) > 9:
+                analytic = hilbert(real_part)
+                try:
+                    sos = butter(2, 0.005, btype='high', output='sos')
+                    analytic = sosfiltfilt(sos, analytic.real) + 1j * sosfiltfilt(sos, analytic.imag)
+                except ValueError:
+                    analytic = analytic - np.mean(analytic)
+                samples = analytic
+            elif len(real_part) >= 2:
+                # For short real arrays (<=9 samples) where sosfiltfilt's default padlen=9
+                # would fail, remove DC mean first and preserve the Hilbert analytic signal.
+                samples = hilbert(real_part - np.mean(real_part))
         except Exception:
             pass
 
@@ -65,13 +74,16 @@ def compute_instantaneous_frequency(
     freq = wrapped_dphi / (2 * np.pi) * sample_rate
 
     filter_len = int(median_filter_len)
-    if filter_len > 1:
+    if filter_len > 1 and len(freq) >= 3:
         if filter_len % 2 == 0:
             filter_len += 1
-        try:
-            freq = medfilt(freq, kernel_size=filter_len)
-        except Exception:
-            pass
+        max_odd = len(freq) if (len(freq) % 2 == 1) else (len(freq) - 1)
+        filter_len = min(filter_len, max_odd)
+        if filter_len >= 3:
+            try:
+                freq = median_filter(freq, size=filter_len, mode='nearest')
+            except Exception:
+                pass
 
     if len(freq) > 0:
         freq = np.concatenate(([freq[0]], freq))
@@ -131,9 +143,11 @@ def apply_signal_operator(
         return np.array([], dtype=np.complex64)
 
     if operator_name == "2nd Power":
-        return samples ** 2
+        arr = samples.astype(np.complex128 if np.iscomplexobj(samples) else np.float64, copy=False)
+        return arr ** 2
     elif operator_name == "4th Power":
-        return samples ** 4
+        arr = samples.astype(np.complex128 if np.iscomplexobj(samples) else np.float64, copy=False)
+        return arr ** 4
     elif operator_name == "Absolute Value":
         return np.abs(samples)
     elif operator_name in ("FM Demod", "2nd Power FM"):
@@ -142,10 +156,11 @@ def apply_signal_operator(
             return freq ** 2
         return freq
     elif operator_name == "Delay & Multiply":
-        if len(samples) > 1:
-            res = samples[1:] * np.conj(samples[:-1])
+        arr = samples.astype(np.complex128 if np.iscomplexobj(samples) else np.float64, copy=False)
+        if len(arr) > 1:
+            res = arr[1:] * np.conj(arr[:-1])
             return np.concatenate(([res[0]], res))
-        return np.array([], dtype=np.complex64)
+        return np.zeros(len(arr), dtype=arr.dtype)
     return samples
 
 
@@ -224,9 +239,13 @@ def compute_region_statistics(
     """Compute Min, Max, Mean, Median, 10th/90th Percentiles, and Integrated Power over [r_min, r_max]."""
     if len(y_data) == 0 or len(x_axis) == 0:
         return None
+    if not (np.isfinite(r_min) and np.isfinite(r_max)):
+        return None
 
-    i_min = int(np.searchsorted(x_axis, r_min))
-    i_max = int(np.searchsorted(x_axis, r_max))
+    b1, b2 = sorted([float(r_min), float(r_max)])
+
+    i_min = int(np.searchsorted(x_axis, b1, side='left'))
+    i_max = int(np.searchsorted(x_axis, b2, side='right'))
 
     if is_freq_domain:
         i_min = max(0, i_min)
@@ -238,9 +257,15 @@ def compute_region_statistics(
     if i_min >= i_max:
         return None
 
-    slice_data = y_data[i_min:i_max]
-    if len(slice_data) == 0:
+    raw_slice = np.asarray(y_data[i_min:i_max])
+    if len(raw_slice) == 0:
         return None
+
+    finite_mask = np.isfinite(raw_slice)
+    if not np.any(finite_mask):
+        return None
+    valid_offsets = np.flatnonzero(finite_mask)
+    slice_data = raw_slice[valid_offsets]
 
     p_max = float(np.max(slice_data))
     p_min = float(np.min(slice_data))
@@ -250,12 +275,10 @@ def compute_region_statistics(
     p_90 = float(p_90_val)
     p_diff = p_90 - p_10
 
-    idx_max = int(i_min + np.argmax(slice_data))
-    idx_min = int(i_min + np.argmin(slice_data))
+    idx_max = int(i_min + valid_offsets[int(np.argmax(slice_data))])
+    idx_min = int(i_min + valid_offsets[int(np.argmin(slice_data))])
     x_max = float(x_axis[idx_max])
     x_min = float(x_axis[idx_min])
-
-    b1, b2 = sorted([float(r_min), float(r_max)])
 
     y_lower = y_label_text.lower()
     is_psd = ("psd" in y_lower or "db/hz" in y_lower)
@@ -280,34 +303,36 @@ def compute_region_statistics(
     int_unit_str = "dB" if (is_db or is_psd) else unit_str
     diff_unit_str = "dB" if (is_db or is_psd) else unit_str
 
+    def _logsumexp_db(db_vals: np.ndarray, scale: float = 10.0) -> Tuple[float, float]:
+        """Compute exact (mean_db, sum_db) in linear domain via log-sum-exp without epsilon bias."""
+        arr = np.asarray(db_vals, dtype=np.float64)
+        m = float(np.max(arr))
+        shifted = np.power(10.0, (arr - m) / scale)
+        mean_db = m + scale * float(np.log10(max(float(np.mean(shifted)), 1e-300)))
+        sum_db = m + scale * float(np.log10(max(float(np.sum(shifted)), 1e-300)))
+        return mean_db, sum_db
+
     total_power: Optional[float] = None
     if is_freq_domain:
         if is_psd:
-            lin_pow_slice = 10.0 ** (slice_data / 10.0)
-            df = float(x_axis[1] - x_axis[0]) if len(x_axis) > 1 else 1.0
-            total_p_lin = float(np.sum(lin_pow_slice)) * df
-            p_mean_lin = float(np.mean(lin_pow_slice))
-            p_mean = float(10.0 * np.log10(p_mean_lin + 1e-20))
-            total_power = float(10.0 * np.log10(total_p_lin + 1e-20))
+            df = abs(float(x_axis[1] - x_axis[0])) if len(x_axis) > 1 else 1.0
+            p_mean, sum_db = _logsumexp_db(slice_data, scale=10.0)
+            total_power = sum_db + 10.0 * float(np.log10(max(df, 1e-30)))
         elif is_db:
-            lin_pow_slice = 10.0 ** (slice_data / 10.0)
-            p_mean_lin = float(np.mean(lin_pow_slice))
-            total_p_lin = float(np.sum(lin_pow_slice))
-            p_mean = float(10.0 * np.log10(p_mean_lin + 1e-18))
-            total_power = float(10.0 * np.log10(total_p_lin + 1e-15))
+            p_mean, total_power = _logsumexp_db(slice_data, scale=10.0)
         else:
+            p_mean = float(np.mean(slice_data))
             if "magnitude^2" in y_lower:
-                lin_pow_slice = slice_data
+                total_power = float(np.sum(slice_data))
+            elif "magnitude" in y_lower:
+                total_power = float(np.sum(slice_data ** 2))
+                int_unit_str = "Linear²"
             else:
-                lin_pow_slice = slice_data ** 2
-            p_mean = float(np.mean(lin_pow_slice))
-            total_power = float(np.sum(lin_pow_slice))
+                total_power = float(np.sum(slice_data))
     else:
         if "[dB]" in y_label_text:
             factor = 10.0 if "magnitude^2" in y_lower else 20.0
-            lin_data = 10.0 ** (slice_data / factor)
-            lin_mean = float(np.mean(lin_data))
-            p_mean = float(factor * np.log10(lin_mean + 1e-15))
+            p_mean, _ = _logsumexp_db(slice_data, scale=factor)
         else:
             p_mean = float(np.mean(slice_data))
 

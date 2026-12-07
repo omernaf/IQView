@@ -216,8 +216,8 @@ def auto_fit_dialog(
     preferred_size: Optional[Tuple[int, int]] = None,
     min_size: Optional[Tuple[int, int]] = None,
     compact: bool = True,
-    max_screen_ratio: float = 0.78,
-    min_screen_ratio: float = 0.72,
+    max_screen_ratio: float = 0.90,
+    min_screen_ratio: float = 0.84,
 ) -> QSize:
     """
     Apply compact dialog density, measure true button/layout minimums so

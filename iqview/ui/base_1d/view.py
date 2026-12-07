@@ -91,6 +91,25 @@ class Base1DPlotView(QWidget):
             return str(self.parent_window.settings_mgr.get("ui/theme", "Dark"))
         return "Dark"
 
+    def _style_stats_region(self) -> None:
+        """Apply theme-aware high-contrast fill behind the MATLAB-blue trace."""
+        region = getattr(self, "stats_region", None)
+        if region is None:
+            return
+        theme = self._get_theme_name()
+        if theme == "Light":
+            brush = pg.mkBrush(0, 114, 189, 26)
+            edge_pen = pg.mkPen("#0072BD", width=1, style=Qt.PenStyle.DashLine)
+        else:
+            # Warm subtle amber tint contrasts crisply with the #0072BD blue trace
+            brush = pg.mkBrush(255, 195, 60, 28)
+            edge_pen = pg.mkPen("#ffbe3d", width=1, style=Qt.PenStyle.DashLine)
+        region.setBrush(brush)
+        region.setHoverBrush(brush)
+        for line in getattr(region, "lines", ()):
+            line.setPen(edge_pen)
+        region.setZValue(-10)
+
     # ------------------------------------------------------------------
     # Shared Toolbar Style & Oversample Controls
     # ------------------------------------------------------------------
@@ -113,26 +132,50 @@ class Base1DPlotView(QWidget):
             QPushButton:checked {{ background-color: {p.accent_dim}; color: {p.accent}; border: 1px solid {p.accent}; }}
         """)
 
+    MAX_OVERSAMPLE_SAMPLES = 10_000_000
+    MAX_OVERSAMPLE_FACTOR = 64.0
+
+    def _max_oversample_factor_for_length(self, n_samples: int) -> float:
+        """Compute the maximum safe oversampling factor bounded by RAM/UI limits."""
+        if n_samples <= 0:
+            return self.MAX_OVERSAMPLE_FACTOR
+        max_by_mem = self.MAX_OVERSAMPLE_SAMPLES / float(n_samples)
+        return max(1.0, min(self.MAX_OVERSAMPLE_FACTOR, max_by_mem))
+
+    def _update_oversample_spin_bounds(self, n_samples: int) -> float:
+        max_factor = self._max_oversample_factor_for_length(n_samples)
+        if hasattr(self, "oversample_spin"):
+            self.oversample_spin.blockSignals(True)
+            self.oversample_spin.setRange(0.1, max_factor)
+            if self.oversample_spin.value() > max_factor:
+                self.oversample_spin.setValue(max_factor)
+            self.oversample_spin.blockSignals(False)
+            self.oversample_spin.setToolTip(
+                f"Oversampling factor relative to base sample rate ({self._base_rate:g} Hz).\n"
+                f"For example, 5.20 × resamples the signal to {self._base_rate * 5.2:g} Hz.\n"
+                f"Max {max_factor:.2f} × (capped at {self.MAX_OVERSAMPLE_SAMPLES:,} samples)."
+            )
+        return max_factor
+
     def setup_oversample_controls(self, toolbar_layout):
         """Create the shared 'Oversample:' label and spinbox in any 1D plot toolbar."""
         from PyQt6.QtWidgets import QLabel, QDoubleSpinBox
 
         self._base_samples = getattr(self, "samples", None)
         self._base_rate = float(getattr(self, "rate", 1.0) or 1.0)
+        n_base = len(self._base_samples) if self._base_samples is not None else 0
 
         self.oversample_label = QLabel("Oversample:")
         self.oversample_spin = QDoubleSpinBox()
-        self.oversample_spin.setRange(0.1, 1000.0)
         self.oversample_spin.setDecimals(2)
         self.oversample_spin.setSingleStep(0.5)
         self.oversample_spin.setSuffix(" ×")
-        self.oversample_spin.setValue(1.0)
         self.oversample_spin.setKeyboardTracking(False)
         self.oversample_spin.setFixedWidth(92)
-        self.oversample_spin.setToolTip(
-            f"Oversampling factor relative to base sample rate ({self._base_rate:g} Hz).\n"
-            f"For example, 5.20 × resamples the signal to {self._base_rate * 5.2:g} Hz."
-        )
+        self._update_oversample_spin_bounds(n_base)
+        self.oversample_spin.blockSignals(True)
+        self.oversample_spin.setValue(1.0)
+        self.oversample_spin.blockSignals(False)
 
         toolbar_layout.addWidget(self.oversample_label)
         toolbar_layout.addWidget(self.oversample_spin)
@@ -147,13 +190,30 @@ class Base1DPlotView(QWidget):
         if base_samples is None or len(base_samples) == 0 or not hasattr(self, "set_samples"):
             return
 
+        n_base = len(base_samples)
+        max_factor = self._update_oversample_spin_bounds(n_base)
+        if factor > max_factor:
+            factor = max_factor
+            if hasattr(self, "oversample_spin"):
+                self.oversample_spin.blockSignals(True)
+                self.oversample_spin.setValue(factor)
+                self.oversample_spin.blockSignals(False)
+
         if abs(factor - 1.0) < 1e-6:
             self.set_samples(base_samples, base_rate)
         else:
             from scipy import signal as sp_signal
-            num_out = max(2, int(round(len(base_samples) * factor)))
-            resampled = sp_signal.resample(base_samples, num_out).astype(base_samples.dtype, copy=False)
-            self.set_samples(resampled, base_rate * factor)
+            max_samples = max(n_base, self.MAX_OVERSAMPLE_SAMPLES)
+            num_out = max(2, min(max_samples, int(round(n_base * factor))))
+            is_real = (
+                not np.iscomplexobj(base_samples)
+                or not np.any(base_samples.imag)
+            )
+            if is_real:
+                resampled = sp_signal.resample(base_samples.real, num_out).astype(base_samples.dtype, copy=False)
+            else:
+                resampled = sp_signal.resample(base_samples, num_out).astype(base_samples.dtype, copy=False)
+            self.set_samples(resampled, base_rate * (num_out / n_base))
 
     # ------------------------------------------------------------------
     # Keybinds & Tooltips
@@ -220,10 +280,12 @@ class Base1DPlotView(QWidget):
             self.handle_marker_clear(clear_mode)
             return
         elif key_name == self._get_kb("keybinds/open_settings", "I"):
+            self.release_held_modifier_modes()
             if self.parent_window and hasattr(self.parent_window, "sidebar"):
                 self.parent_window.sidebar.open_settings()
             return
         elif key_name == self._get_kb("keybinds/open_logs", "L"):
+            self.release_held_modifier_modes()
             if self.parent_window:
                 if hasattr(self.parent_window, "open_log_viewer"):
                     self.parent_window.open_log_viewer()
@@ -285,11 +347,28 @@ class Base1DPlotView(QWidget):
 
         super().keyPressEvent(event)
 
+    def release_held_modifier_modes(self):
+        """Clear transient Hold-Ctrl (ZOOM) / Hold-Space (MOVE) flags and restore previous mode."""
+        was_held = getattr(self, "_zoom_key_held", False) or getattr(self, "_move_key_held", False)
+        self._zoom_key_held = False
+        self._move_key_held = False
+        if was_held and getattr(self, "interaction_mode", None) in ("ZOOM", "MOVE"):
+            prev = getattr(self, "_prev_interaction_mode", self.primary_mode)
+            if not prev or prev in ("ZOOM", "MOVE"):
+                prev = self.primary_mode
+            self.set_interaction_mode(prev)
+
+    def hideEvent(self, event):
+        self.release_held_modifier_modes()
+        super().hideEvent(event)
+
     def keyReleaseEvent(self, event):
         event._from_subview = True
         if event.isAutoRepeat():
             return
         if isinstance(QApplication.focusWidget(), (QLineEdit, QDoubleSpinBox, QSpinBox)):
+            if getattr(self, "_zoom_key_held", False) or getattr(self, "_move_key_held", False):
+                self.release_held_modifier_modes()
             super().keyReleaseEvent(event)
             return
         key_name = key_event_to_name(event)
@@ -524,9 +603,10 @@ class Base1DPlotView(QWidget):
                 self.stats_bounds[best_idx] = val
                 self.stats_bounds.sort()
                 self.stats_marker_order = list(self.stats_bounds)
-                self.active_drag_stats_bound_idx = (
-                    self.stats_bounds.index(val) if val in self.stats_bounds else 0
-                )
+                if drag_mode:
+                    self.active_drag_stats_bound_idx = (
+                        self.stats_bounds.index(val) if val in self.stats_bounds else 0
+                    )
                 if len(self.stats_bounds) == 1:
                     if self.stats_line:
                         self.stats_line.setPos(val)
@@ -627,17 +707,22 @@ class Base1DPlotView(QWidget):
         if self.interaction_mode in ["ZOOM", "MOVE"]:
             return
 
+        if not is_endless and len(active_markers) == 2 and active_markers[0].value() > active_markers[1].value():
+            active_markers.sort(key=lambda m: m.value())
+
         # 1. Hit-test existing markers
         found_marker = None
         min_dist = float("inf")
         prim_markers = self._get_primary_markers()
         prim_endless_markers = self._get_primary_endless_markers()
         for i, m in enumerate(active_markers):
-            is_m_locked = (i == 0 and self.marker_panel.btn_lock_m1.isChecked()) or (
-                i == 1 and self.marker_panel.btn_lock_m2.isChecked()
-            )
-            if is_m_locked and len(active_markers) == 2:
-                if not (self.marker_panel.btn_lock_delta.isChecked() or self.marker_panel.btn_lock_center.isChecked()):
+            if not is_endless and len(active_markers) == 2:
+                is_m_locked = (i == 0 and self.marker_panel.btn_lock_m1.isChecked()) or (
+                    i == 1 and self.marker_panel.btn_lock_m2.isChecked()
+                )
+                if is_m_locked and not (
+                    self.marker_panel.btn_lock_delta.isChecked() or self.marker_panel.btn_lock_center.isChecked()
+                ):
                     continue
 
             m_is_primary = m in prim_markers or m in prim_endless_markers
@@ -650,24 +735,20 @@ class Base1DPlotView(QWidget):
                 found_marker = m
 
         if found_marker:
-            if len(active_markers) == 2 and (
+            if not is_endless and len(active_markers) == 2 and (
                 self.marker_panel.btn_lock_delta.isChecked() or self.marker_panel.btn_lock_center.isChecked()
             ):
                 old_v = found_marker.value()
-                shift = val - old_v
                 other = active_markers[0] if active_markers[1] == found_marker else active_markers[1]
 
                 if self.marker_panel.btn_lock_delta.isChecked():
-                    new_o = other.value() + shift
-                    if c_min <= val <= c_max and c_min <= new_o <= c_max:
-                        found_marker.setValue(val)
-                        other.setValue(new_o)
+                    new_v, new_o = self._clamp_delta_pair(old_v, other.value(), val, c_min, c_max)
+                    found_marker.setValue(new_v)
+                    other.setValue(new_o)
                 elif self.marker_panel.btn_lock_center.isChecked():
-                    ct = (old_v + other.value()) / 2
-                    new_o = 2 * ct - val
-                    if c_min <= val <= c_max and c_min <= new_o <= c_max:
-                        found_marker.setValue(val)
-                        other.setValue(new_o)
+                    new_v, new_o = self._clamp_center_pair(old_v, other.value(), val, c_min, c_max)
+                    found_marker.setValue(new_v)
+                    other.setValue(new_o)
             else:
                 found_marker.setValue(val)
 
@@ -746,23 +827,19 @@ class Base1DPlotView(QWidget):
                 if not (lock_delta or lock_center):
                     return
 
-            shift = val - target.value()
             if lock_delta:
-                new_t, new_o = val, other.value() + shift
-                if c_min <= new_t <= c_max and c_min <= new_o <= c_max:
-                    target.setValue(new_t)
-                    other.setValue(new_o)
+                new_t, new_o = self._clamp_delta_pair(target.value(), other.value(), val, c_min, c_max)
+                target.setValue(new_t)
+                other.setValue(new_o)
             elif lock_center:
-                ct = (m1_pos + m2_pos) / 2
-                new_o = 2 * ct - val
-                if c_min <= val <= c_max and c_min <= new_o <= c_max:
-                    target.setValue(val)
-                    other.setValue(new_o)
+                new_t, new_o = self._clamp_center_pair(target.value(), other.value(), val, c_min, c_max)
+                target.setValue(new_t)
+                other.setValue(new_o)
             else:
                 target.setValue(val)
                 if (val > other.value() and target_idx == 0) or (val < other.value() and target_idx == 1):
                     active_markers[0], active_markers[1] = active_markers[1], active_markers[0]
-                    self.marker_panel.flip_m_lock(self.interaction_mode)
+                    self.marker_panel.flip_m_lock(self.primary_mode if is_primary else "MAG")
 
             if not drag_mode:
                 self._marker_age[target] = self._marker_age_counter
@@ -808,6 +885,8 @@ class Base1DPlotView(QWidget):
                 new_m.label = pg.InfLineLabel(new_m, text=label_text, position=0.9, color=color)
 
         active_markers.append(new_m)
+        if not is_endless:
+            active_markers.sort(key=lambda m: m.value())
         self.plot_item.addItem(new_m, ignoreBounds=True)
         if drag_mode:
             self.active_drag_marker = new_m
@@ -886,15 +965,15 @@ class Base1DPlotView(QWidget):
 
                     if active_markers[0].value() > active_markers[1].value():
                         active_markers[0], active_markers[1] = active_markers[1], active_markers[0]
-                        self.marker_panel.flip_m_lock(self.interaction_mode)
+                        self.marker_panel.flip_m_lock(self.primary_mode if is_primary else "MAG")
                 except ZeroDivisionError:
                     pass
 
             self.update_marker_info()
             return
 
-        # 2. Handle STATS Region bound dragging
-        if self.interaction_mode == "STATS" or getattr(self, "active_drag_stats_bound_idx", -1) != -1:
+        # 2. Handle STATS Region bound dragging (strictly in STATS mode)
+        if self.interaction_mode == "STATS":
             if getattr(self, "active_drag_stats_bound_idx", -1) != -1:
                 idx = self.active_drag_stats_bound_idx
                 x_axis = self._get_x_axis()
@@ -913,8 +992,7 @@ class Base1DPlotView(QWidget):
                         self.stats_line.setPos(val)
 
                 self.update_statistics()
-            if self.interaction_mode == "STATS":
-                return
+            return
 
         # 3. Handle regular/endless marker dragging
         if not getattr(self, "active_drag_marker", None):
@@ -947,6 +1025,8 @@ class Base1DPlotView(QWidget):
             )
 
         if not is_endless and len(active_markers) == 2:
+            if active_markers[0].value() > active_markers[1].value():
+                active_markers.sort(key=lambda m: m.value())
             other = active_markers[0] if active_markers[1] == self.active_drag_marker else active_markers[1]
             target_idx = 0 if self.active_drag_marker == active_markers[0] else 1
 
@@ -978,7 +1058,7 @@ class Base1DPlotView(QWidget):
                 self.active_drag_marker.setValue(val)
                 if (val > other.value() and target_idx == 0) or (val < other.value() and target_idx == 1):
                     active_markers[0], active_markers[1] = active_markers[1], active_markers[0]
-                    self.marker_panel.flip_m_lock(self.interaction_mode)
+                    self.marker_panel.flip_m_lock(self.primary_mode if is_primary else "MAG")
         else:
             self.active_drag_marker.setValue(val)
         self.update_marker_info()
@@ -989,12 +1069,13 @@ class Base1DPlotView(QWidget):
         eff_mode = self.interaction_mode
         if eff_mode in ["ZOOM", "MOVE"]:
             eff_mode = getattr(self.marker_panel, "last_marker_mode", self.primary_mode)
+        is_filter = eff_mode == "FILTER"
         is_primary = eff_mode in [self.primary_mode, self.primary_endless_mode]
 
         try:
             val = float(sender.text())
             x_axis = self._get_x_axis()
-            if is_primary:
+            if is_primary or is_filter:
                 curr_min, curr_max = float(x_axis[0]), float(x_axis[-1])
             else:
                 curr_min, curr_max = self._get_y_bounds()
@@ -1033,14 +1114,19 @@ class Base1DPlotView(QWidget):
                     if len(self.stats_bounds) != 2:
                         return
                     dv = self._sub_delta_to_primary_delta(val) if "v2" in name else val
-                    ct = sum(self.stats_bounds) / 2
-                    self.stats_bounds = [ct - dv / 2, ct + dv / 2]
+                    dv = max(0.0, float(dv))
+                    ct = sum(self.stats_bounds) / 2.0
+                    max_half = max(0.0, min(ct - x_min, x_max - ct))
+                    half = min(dv / 2.0, max_half)
+                    self.stats_bounds = [ct - half, ct + half]
                 elif "center" in name:
                     if len(self.stats_bounds) != 2:
                         return
                     ct = self._sub_unit_to_primary_val(val) if "v2" in name else val
                     dv = abs(self.stats_bounds[1] - self.stats_bounds[0])
-                    self.stats_bounds = [ct - dv / 2, ct + dv / 2]
+                    half = min(dv / 2.0, max(0.0, (x_max - x_min) / 2.0))
+                    ct = float(np.clip(ct, x_min + half, x_max - half))
+                    self.stats_bounds = [ct - half, ct + half]
 
                 self.stats_bounds.sort()
                 if len(self.stats_bounds) == 1:
@@ -1049,6 +1135,96 @@ class Base1DPlotView(QWidget):
                 else:
                     self.stats_region.setRegion(self.stats_bounds)
                 self.update_statistics()
+                return
+
+            lock_m1 = self.marker_panel.btn_lock_m1.isChecked()
+            lock_m2 = self.marker_panel.btn_lock_m2.isChecked()
+
+            if is_filter:
+                fbounds = getattr(self, "filter_bounds", None)
+                if not fbounds:
+                    self.update_marker_info()
+                    return
+                sorted_fb = sorted(fbounds)
+
+                if name.startswith("m"):
+                    idx = int(name[1])
+                    if idx >= len(sorted_fb):
+                        self.update_marker_info()
+                        return
+                    if (idx == 0 and lock_m1) or (idx == 1 and lock_m2):
+                        self.update_marker_info()
+                        return
+                    new_p = self._sub_unit_to_primary_val(val) if "v2" in name else val
+                    new_p = float(np.clip(new_p, curr_min, curr_max))
+
+                    if len(sorted_fb) == 2:
+                        other_idx = 1 - idx
+                        old_p = sorted_fb[idx]
+                        if self.marker_panel.btn_lock_delta.isChecked():
+                            sorted_fb[idx], sorted_fb[other_idx] = self._clamp_delta_pair(
+                                old_p, sorted_fb[other_idx], new_p, curr_min, curr_max
+                            )
+                        elif self.marker_panel.btn_lock_center.isChecked():
+                            sorted_fb[idx], sorted_fb[other_idx] = self._clamp_center_pair(
+                                old_p, sorted_fb[other_idx], new_p, curr_min, curr_max
+                            )
+                        else:
+                            crossed = (
+                                (lock_m1 and idx == 1 and new_p < sorted_fb[0]) or
+                                (lock_m2 and idx == 0 and new_p > sorted_fb[1])
+                            )
+                            sorted_fb[idx] = new_p
+                            if crossed:
+                                self.marker_panel.flip_m_lock(eff_mode)
+                    else:
+                        sorted_fb[idx] = new_p
+                elif len(sorted_fb) == 2:
+                    p1, p2 = sorted_fb[0], sorted_fb[1]
+                    if "delta" in name:
+                        dv = self._sub_delta_to_primary_delta(val) if "v2" in name else val
+                        dv = max(0.0, float(dv))
+                        if lock_m1:
+                            sorted_fb = [p1, float(np.clip(p1 + dv, curr_min, curr_max))]
+                        elif lock_m2:
+                            sorted_fb = [float(np.clip(p2 - dv, curr_min, curr_max)), p2]
+                        else:
+                            ct = (p1 + p2) / 2.0
+                            max_half = max(0.0, min(ct - curr_min, curr_max - ct))
+                            half = min(dv / 2.0, max_half)
+                            sorted_fb = [ct - half, ct + half]
+                    elif "center" in name:
+                        ct = self._sub_unit_to_primary_val(val) if "v2" in name else val
+                        dv = abs(p2 - p1)
+                        crossed = False
+                        if lock_m1:
+                            m2_new = float(np.clip(2.0 * ct - p1, curr_min, curr_max))
+                            crossed = m2_new < p1
+                            sorted_fb = [p1, m2_new]
+                        elif lock_m2:
+                            m1_new = float(np.clip(2.0 * ct - p2, curr_min, curr_max))
+                            crossed = m1_new > p2
+                            sorted_fb = [m1_new, p2]
+                        else:
+                            half = min(dv / 2.0, max(0.0, (curr_max - curr_min) / 2.0))
+                            ct = float(np.clip(ct, curr_min + half, curr_max - half))
+                            sorted_fb = [ct - half, ct + half]
+                        if crossed:
+                            self.marker_panel.flip_m_lock(eff_mode)
+
+                sorted_fb.sort()
+                self.filter_bounds = list(sorted_fb)
+                if hasattr(self, "filter_marker_order"):
+                    self.filter_marker_order = list(sorted_fb)
+                if len(sorted_fb) == 1:
+                    if getattr(self, "filter_line", None):
+                        self.filter_line.setPos(sorted_fb[0])
+                elif len(sorted_fb) == 2:
+                    if getattr(self, "filter_region", None):
+                        self.filter_region.setRegion(sorted_fb)
+                self.update_marker_info()
+                if len(sorted_fb) == 2 and hasattr(self, "on_filter_region_finished"):
+                    self.on_filter_region_finished()
                 return
 
             active_markers = (
@@ -1062,44 +1238,103 @@ class Base1DPlotView(QWidget):
                 idx = int(name[1])
                 if idx >= len(sorted_markers):
                     return
+                if (idx == 0 and lock_m1) or (idx == 1 and lock_m2):
+                    self.update_marker_info()
+                    return
 
                 new_p = self._sub_unit_to_primary_val(val) if ("v2" in name and is_primary) else val
                 new_p = float(np.clip(new_p, curr_min, curr_max))
 
                 if len(sorted_markers) == 2:
                     other_idx = 1 - idx
-                    shift = new_p - sorted_markers[idx].value()
                     if self.marker_panel.btn_lock_delta.isChecked():
-                        new_o = sorted_markers[other_idx].value() + shift
-                        if curr_min <= new_o <= curr_max:
-                            sorted_markers[idx].setValue(new_p)
-                            sorted_markers[other_idx].setValue(new_o)
+                        new_v_m, new_v_o = self._clamp_delta_pair(
+                            sorted_markers[idx].value(), sorted_markers[other_idx].value(),
+                            new_p, curr_min, curr_max,
+                        )
+                        sorted_markers[idx].setValue(new_v_m)
+                        sorted_markers[other_idx].setValue(new_v_o)
                     elif self.marker_panel.btn_lock_center.isChecked():
-                        ct = (sorted_markers[0].value() + sorted_markers[1].value()) / 2
-                        new_o = 2 * ct - new_p
-                        if curr_min <= new_o <= curr_max:
-                            sorted_markers[idx].setValue(new_p)
-                            sorted_markers[other_idx].setValue(new_o)
+                        new_v_m, new_v_o = self._clamp_center_pair(
+                            sorted_markers[idx].value(), sorted_markers[other_idx].value(),
+                            new_p, curr_min, curr_max,
+                        )
+                        sorted_markers[idx].setValue(new_v_m)
+                        sorted_markers[other_idx].setValue(new_v_o)
                     else:
+                        crossed = (
+                            (lock_m1 and idx == 1 and new_p < sorted_markers[0].value()) or
+                            (lock_m2 and idx == 0 and new_p > sorted_markers[1].value())
+                        )
                         sorted_markers[idx].setValue(new_p)
+                        if crossed:
+                            self.marker_panel.flip_m_lock(eff_mode)
                 else:
                     sorted_markers[idx].setValue(new_p)
+                active_markers.sort(key=lambda m: m.value())
 
             elif len(sorted_markers) == 2:
                 p1, p2 = sorted_markers[0].value(), sorted_markers[1].value()
                 if "delta" in name:
                     dv = self._sub_delta_to_primary_delta(val) if ("v2" in name and is_primary) else val
-                    sorted_markers[0].setValue((p1 + p2) / 2 - dv / 2)
-                    sorted_markers[1].setValue((p1 + p2) / 2 + dv / 2)
+                    dv = max(0.0, float(dv))
+                    if lock_m1:
+                        m1_new = p1
+                        m2_new = float(np.clip(p1 + dv, curr_min, curr_max))
+                    elif lock_m2:
+                        m2_new = p2
+                        m1_new = float(np.clip(p2 - dv, curr_min, curr_max))
+                    else:
+                        ct = (p1 + p2) / 2.0
+                        max_half = max(0.0, min(ct - curr_min, curr_max - ct))
+                        half = min(dv / 2.0, max_half)
+                        m1_new, m2_new = ct - half, ct + half
+                    sorted_markers[0].setValue(m1_new)
+                    sorted_markers[1].setValue(m2_new)
                 elif "center" in name:
                     ct = self._sub_unit_to_primary_val(val) if ("v2" in name and is_primary) else val
                     dv = abs(p2 - p1)
-                    sorted_markers[0].setValue(ct - dv / 2)
-                    sorted_markers[1].setValue(ct + dv / 2)
+                    crossed = False
+                    if lock_m1:
+                        m1_new = p1
+                        m2_new = float(np.clip(2.0 * ct - p1, curr_min, curr_max))
+                        crossed = m2_new < m1_new
+                    elif lock_m2:
+                        m2_new = p2
+                        m1_new = float(np.clip(2.0 * ct - p2, curr_min, curr_max))
+                        crossed = m1_new > m2_new
+                    else:
+                        half = min(dv / 2.0, max(0.0, (curr_max - curr_min) / 2.0))
+                        ct = float(np.clip(ct, curr_min + half, curr_max - half))
+                        m1_new, m2_new = ct - half, ct + half
+                    sorted_markers[0].setValue(m1_new)
+                    sorted_markers[1].setValue(m2_new)
+                    if crossed:
+                        self.marker_panel.flip_m_lock(eff_mode)
+                active_markers.sort(key=lambda m: m.value())
 
             self.update_marker_info()
-        except Exception:
-            pass
+        except ValueError:
+            self.update_marker_info()
+
+    @staticmethod
+    def _clamp_delta_pair(p_move, p_other, target, lo, hi):
+        """Adaptively clamp a Delta-locked marker pair flush against [lo, hi]."""
+        shift = target - p_move
+        shift_min = max(lo - p_move, lo - p_other)
+        shift_max = min(hi - p_move, hi - p_other)
+        if shift_min > shift_max:
+            return p_move, p_other
+        actual = float(np.clip(shift, shift_min, shift_max))
+        return p_move + actual, p_other + actual
+
+    @staticmethod
+    def _clamp_center_pair(p_move, p_other, target, lo, hi):
+        """Adaptively clamp a Center-locked marker pair flush against [lo, hi]."""
+        center = (p_move + p_other) / 2.0
+        max_half = max(0.0, min(center - lo, hi - center))
+        clamped_target = float(np.clip(target, center - max_half, center + max_half))
+        return clamped_target, 2.0 * center - clamped_target
 
     def handle_marker_clear(self, mode):
         if mode == self.primary_mode:
@@ -1241,7 +1476,7 @@ class Base1DPlotView(QWidget):
 
         angle = 90 if is_primary else 0
         s = getattr(self, "settings_mgr", None) or getattr(self.parent_window, "settings_mgr", None)
-        theme = self._get_theme_name()
+        theme = self._get_theme_name().lower()
         color = s.get(f"ui/{theme}/marker_grid_color", "#c8c8ff") if s else "#c8c8ff"
         style_name = s.get(f"ui/{theme}/marker_grid_style", "SolidLine") if s else "SolidLine"
         alpha = int(s.get("ui/marker_grid_alpha", 50)) if s else 50

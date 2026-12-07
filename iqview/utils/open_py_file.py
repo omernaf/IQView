@@ -43,9 +43,17 @@ def command_opens_in_editor(command: str) -> bool:
     if not _stem_is_interpreter(stem):
         return True
     # Interpreter plus another program or script (IDLE, python -m idlelib, …)
-    # still opens an editor. A bare interpreter command only runs the file.
-    for arg in tokens[1:]:
+    # still opens an editor. A bare interpreter command (even with interpreter
+    # flags that take an argument, such as -X utf8 or -W ignore) only runs the file.
+    _INTERPRETER_ARG_FLAGS = {"-W", "-X", "--check-hash-based-pycs"}
+    i = 1
+    while i < len(tokens):
+        arg = tokens[i]
+        if arg in _INTERPRETER_ARG_FLAGS:
+            i += 2
+            continue
         if arg.startswith("-") or arg.startswith("%"):
+            i += 1
             continue
         return True
     return False
@@ -59,7 +67,9 @@ def open_py_file(path: str, parent_hwnd: int = 0) -> OpenPyResult:
     if sys.platform == "win32":
         return _open_windows(path, parent_hwnd)
     if sys.platform == "darwin":
-        return _spawn_or_error(["open", path], "Could not open the file.")
+        # Use `-t` so macOS always opens the .py file in the user's default text editor
+        # instead of executing it via Python Launcher.app.
+        return _spawn_or_error(["open", "-t", path], "Could not open the file.")
     return _open_linux(path)
 
 
@@ -136,6 +146,10 @@ def _windows_open_with_dialog(path: str, parent_hwnd: int) -> OpenPyResult:
 
 def _open_linux(path: str) -> OpenPyResult:
     desktop_id, command = _linux_default_command(path)
+    is_interpreter = bool(
+        (command and not command_opens_in_editor(command))
+        or (desktop_id and _desktop_id_is_interpreter(desktop_id))
+    )
     if command_opens_in_editor(command) or (
         desktop_id and not _desktop_id_is_interpreter(desktop_id) and not command
     ):
@@ -145,6 +159,14 @@ def _open_linux(path: str) -> OpenPyResult:
     res = _linux_open_with_dialog(path)
     if res.ok or res.cancelled:
         return res
+    if is_interpreter:
+        return OpenPyResult(
+            message=(
+                "The default handler for .py files is the Python interpreter "
+                "and the system app chooser could not be opened. "
+                "Please open the file manually in a text editor."
+            )
+        )
     fallback = _spawn_or_error(_linux_open_argv(path), res.message or "Could not open the file.")
     if fallback.ok:
         return fallback
@@ -283,13 +305,18 @@ def _spawn_or_error(argv: List[str], message: str) -> OpenPyResult:
     if not argv:
         return OpenPyResult(message=message)
     try:
-        result = subprocess.run(argv, capture_output=True, text=True, timeout=20)
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        return OpenPyResult(message=str(exc))
-    if result.returncode == 0:
+        # Launch detached with DEVNULL pipes so GUI editors spawned by xdg-open/gio/open
+        # cannot hold stdout/stderr open and freeze IQView's UI thread.
+        subprocess.Popen(
+            argv,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
         return OpenPyResult()
-    detail = (result.stderr or result.stdout or "").strip()
-    return OpenPyResult(message=detail or message)
+    except OSError as exc:
+        return OpenPyResult(message=str(exc))
 
 
 def _split_command(command: str) -> List[str]:
@@ -322,9 +349,35 @@ def _strip_env(tokens: List[str]) -> List[str]:
         return tokens
     if _exe_stem(tokens[0]) != "env":
         return tokens
-    tokens = tokens[1:]
-    while tokens and "=" in tokens[0] and not tokens[0].startswith("-"):
-        tokens = tokens[1:]
+    tokens = list(tokens[1:])
+    _ENV_ARG_FLAGS = {"-u", "--unset", "-C", "--chdir", "-P", "-a", "--argv0"}
+    while tokens:
+        tok = tokens[0]
+        if tok == "--":
+            tokens = tokens[1:]
+            break
+        if tok in ("-S", "--split-string"):
+            if len(tokens) >= 2:
+                tokens = _split_command(tokens[1]) + tokens[2:]
+            else:
+                tokens = tokens[1:]
+            continue
+        if tok.startswith("--split-string="):
+            tokens = _split_command(tok.split("=", 1)[1]) + tokens[1:]
+            continue
+        if tok.startswith("-S") and len(tok) > 2:
+            tokens = _split_command(tok[2:]) + tokens[1:]
+            continue
+        if tok in _ENV_ARG_FLAGS:
+            tokens = tokens[2:]
+            continue
+        if tok.startswith("-"):
+            tokens = tokens[1:]
+            continue
+        if "=" in tok:
+            tokens = tokens[1:]
+            continue
+        break
     return tokens
 
 

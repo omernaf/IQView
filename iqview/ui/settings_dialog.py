@@ -79,8 +79,13 @@ class PlotItemWidget(QWidget):
         self.set_theme(p)
 
     def set_theme(self, p):
-        # Explicit color to override system light-mode default for checkboxes/labels on Windows
-        self.setStyleSheet(f"background: transparent; color: {p.text_main};")
+        # Scope transparency to container/text so QCheckBox::indicator:checked,
+        # QSpinBox, and QComboBox keep their themed backgrounds.
+        self.setStyleSheet(
+            f"PlotItemWidget {{ background: transparent; }} "
+            f"QLabel {{ background: transparent; color: {p.text_main}; }} "
+            f"QCheckBox {{ background: transparent; color: {p.text_main}; }}"
+        )
 
 class SettingsDialog(QDialog):
     settingsApplied = pyqtSignal()
@@ -94,12 +99,13 @@ class SettingsDialog(QDialog):
         self._themed_viewports = []
         self._themed_widgets = []
         self._themed_plot_widgets = []
+        self._reset_buttons = []
         
         self.setup_ui()
         current_theme = self.mgr.get("ui/theme", "Dark")
         self._update_dialog_style(current_theme)
         self._apply_theme_to_subwidgets(current_theme)
-        auto_fit_dialog(self, preferred_size=(680, 500), min_size=(560, 400))
+        auto_fit_dialog(self, preferred_size=(680, 520), min_size=(480, 380))
 
     def _update_dialog_style(self, theme_text):
         from .themes import get_main_stylesheet
@@ -128,23 +134,36 @@ class SettingsDialog(QDialog):
         painter.end()
         return QIcon(pixmap)
 
+    def _make_reset_button(self) -> QPushButton:
+        reset_btn = QPushButton("")
+        reset_btn.setToolTip("Reset to default")
+        reset_btn.setFixedSize(26, 26)
+        reset_btn.setIconSize(QSize(14, 14))
+        reset_btn.setStyleSheet("padding: 0px;")
+        reset_btn.setProperty("is_reset", True)
+        reset_btn.setFlat(True)  # Make it subtly integrate better into the row layout
+        self._reset_buttons.append(reset_btn)
+        return reset_btn
+
     def _add_reset_row(self, form, label, widget, key_or_func):
         """Helper to add a row with a reset button. key_or_func can be a string or a callable."""
         row_layout = QHBoxLayout()
-        row_layout.addWidget(widget)
+        row_layout.setContentsMargins(0, 0, 0, 0)
+        row_layout.setSpacing(6)
+        if isinstance(widget, (ColorButton, QCheckBox)):
+            row_layout.addWidget(widget)
+            row_layout.addStretch(1)
+        else:
+            widget.setMinimumWidth(0)
+            row_layout.addWidget(widget, 1)
         
-        reset_btn = QPushButton("🔄")
-        reset_btn.setToolTip("Reset to default")
-        reset_btn.setFixedWidth(30)
-        reset_btn.setFixedHeight(30)
-        reset_btn.setStyleSheet("padding: 0px;")
-        # Use a property for specific styling if needed, but let it inherit from QPushButton global style
-        reset_btn.setProperty("is_reset", True)
-        reset_btn.setFlat(True) # Make it subtly integrate better into the row layout
+        reset_btn = self._make_reset_button()
         
         def reset_clicked():
             key = key_or_func() if callable(key_or_func) else key_or_func
             default_val = self.mgr.get_default(key)
+            if default_val is None:
+                return
             
             if isinstance(widget, QLineEdit):
                 if key == "core/overlap" and (default_val >= 100.0 or str(default_val).upper() == "MAX"):
@@ -171,11 +190,12 @@ class SettingsDialog(QDialog):
                 widget.setKeySequence(QKeySequence(str(default_val)))
             elif isinstance(widget, QCheckBox):
                 widget.setChecked(bool(default_val))
+            elif isinstance(widget, QSlider):
+                widget.setValue(int(default_val))
             elif isinstance(widget, ColorButton):
                 widget.setColor(str(default_val))
         
         reset_btn.clicked.connect(reset_clicked)
-        row_layout.addSpacing(10)
         row_layout.addWidget(reset_btn)
         
         form.addRow(label, row_layout)
@@ -211,15 +231,18 @@ class SettingsDialog(QDialog):
         # Resizable horizontal splitter: Side Navigation | Settings Content
         self.main_splitter = QSplitter(Qt.Orientation.Horizontal, self)
         self.side_menu = QListWidget()
-        self.side_menu.setMinimumWidth(130)
+        self.side_menu.setFrameShape(QFrame.Shape.NoFrame)
+        self.side_menu.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.side_menu.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self.side_menu.setMinimumWidth(118)
         self.side_menu.setMaximumWidth(280)
 
         self.stacked_widget = QStackedWidget()
         self.stacked_widget.setAutoFillBackground(True)
-        self.stacked_widget.setMinimumWidth(360)
+        self.stacked_widget.setMinimumWidth(240)
         self.main_splitter.addWidget(self.side_menu)
         self.main_splitter.addWidget(self.stacked_widget)
-        configure_splitter(self.main_splitter, sizes=[145, 515], stretch_factors=[0, 1])
+        configure_splitter(self.main_splitter, sizes=[132, 530], stretch_factors=[0, 1])
         self.layout.addWidget(self.main_splitter, 1)
         
         self.side_menu.currentRowChanged.connect(self.stacked_widget.setCurrentIndex)
@@ -275,8 +298,8 @@ class SettingsDialog(QDialog):
             form_layout = QFormLayout(content_widget)
             
             # Compact spacing for clean density without crowding
-            form_layout.setSpacing(10)
-            form_layout.setContentsMargins(16, 14, 16, 14)
+            form_layout.setSpacing(8)
+            form_layout.setContentsMargins(10, 10, 10, 10)
             form_layout.setLabelAlignment(Qt.AlignmentFlag.AlignLeft)
             form_layout.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
             
@@ -285,8 +308,10 @@ class SettingsDialog(QDialog):
             setattr(self, f"{name}_content", content_widget)
 
         # --- General Tab Population ---
-        self.fs_edit = QLineEdit(str(self.mgr.get("core/fs", 1e6)))
-        self.fc_edit = QLineEdit(str(self.mgr.get("core/fc")))
+        fs_raw = self.mgr.get("core/fs", 1e6)
+        fc_raw = self.mgr.get("core/fc", 0.0)
+        self.fs_edit = QLineEdit(str(1e6 if fs_raw is None else fs_raw))
+        self.fc_edit = QLineEdit(str(0.0 if fc_raw is None else fc_raw))
         
         self.type_combo = QComboBox()
         self.type_combo.addItems(["int16", "float32", "float64", "complex64", "complex128"])
@@ -312,15 +337,14 @@ class SettingsDialog(QDialog):
         self._add_reset_row(self.general_form, "Default Window:", self.window_combo, "core/window_type")
         
         self.general_form.addRow(QLabel(" "))
-        self.show_inv_combo = QComboBox()
-        self.show_inv_combo.addItems(["Off", "On"])
-        show_inv_val = self.mgr.get("ui/show_inv_time", False)
-        self.show_inv_combo.setCurrentText("On" if show_inv_val else "Off")
-        self._add_reset_row(self.general_form, "Show 1/T (Hz) Row in Markers:", self.show_inv_combo, "ui/show_inv_time")
+        self.show_inv_cb = QCheckBox("Enabled")
+        self.show_inv_cb.setChecked(bool(self.mgr.get("ui/show_inv_time", False)))
+        self.show_inv_cb.setToolTip("Show the inverse-time 1/T (Hz) row in time marker tables")
+        self._add_reset_row(self.general_form, "Show 1/T (Hz) Row:", self.show_inv_cb, "ui/show_inv_time")
         
         self.general_form.addRow(QLabel(" "))
         self.general_form.addRow(QLabel("<b>Performance</b>"))
-        self.lazy_rendering_cb = QCheckBox("On-demand rendering (lazy mode)")
+        self.lazy_rendering_cb = QCheckBox("On-demand (lazy)")
         self.lazy_rendering_cb.setChecked(bool(self.mgr.get("core/lazy_rendering", True)))
         self.lazy_rendering_cb.setToolTip(
             "When enabled, only the signal data visible in the current viewport is\n"
@@ -348,7 +372,7 @@ class SettingsDialog(QDialog):
         self.cmap_reverse_cb = QCheckBox("Reverse")
         self.cmap_reverse_cb.setChecked(bool(self.mgr.get("ui/colormap_reversed", False)))
 
-        self.waterfall_cb = QCheckBox("Waterfall (Freq → X axis, Time → Y axis)")
+        self.waterfall_cb = QCheckBox("Waterfall (Freq→X, Time→Y)")
         self.waterfall_cb.setChecked(bool(self.mgr.get("ui/waterfall", False)))
         self.waterfall_cb.setToolTip(
             "When enabled the spectrogram is transposed so that frequency runs\n"
@@ -399,17 +423,24 @@ class SettingsDialog(QDialog):
         grid_alpha_layout.addWidget(self.grid_alpha_slider)
         grid_alpha_layout.addWidget(self.grid_alpha_label)
         
-        self.appearance_form.addRow("Grid Visibility:", self.grid_enabled_cb)
+        self._add_reset_row(self.appearance_form, "Grid Visibility:", self.grid_enabled_cb, "ui/grid_enabled")
         self._add_reset_row(self.appearance_form, "Grid Color:", self.grid_color_btn, lambda: f"ui/{self.theme_combo.currentText().lower()}/grid_color")
         self._add_reset_row(self.appearance_form, "Grid Style:", self.grid_style_combo, lambda: f"ui/{self.theme_combo.currentText().lower()}/grid_style")
+        grid_alpha_reset = self._make_reset_button()
+        grid_alpha_reset.clicked.connect(
+            lambda: self.grid_alpha_slider.setValue(int(self.mgr.get_default("ui/grid_alpha") or 30))
+        )
+        grid_alpha_layout.addWidget(grid_alpha_reset)
         self.appearance_form.addRow("Grid Opacity:", grid_alpha_layout)
 
         # ── Marker Grid Section ──────────────────────────────────────────────
         self.appearance_form.addRow(QLabel(" "))
         self.appearance_form.addRow(QLabel("<b>Marker Grid Customization</b>"))
-        self.appearance_form.addRow(QLabel(
+        mg_desc = QLabel(
             "<i>Controls the cyclic continuation lines drawn from your time/frequency markers.</i>"
-        ))
+        )
+        mg_desc.setWordWrap(True)
+        self.appearance_form.addRow(mg_desc)
 
         self.marker_grid_color_btn = ColorButton("#c8c8ff")
         self.marker_grid_style_combo = QComboBox()
@@ -508,7 +539,7 @@ class SettingsDialog(QDialog):
                 ("Stats Results Tab:", "keybinds/stats_res"),
                 ("Toggle BPF Filter:", "keybinds/toggle_bpf"),
                 ("Toggle BSF Filter:", "keybinds/toggle_bsf"),
-                ("Add Overlay / Load Plugin:", "keybinds/panel_action"),
+                ("Panel Primary Action:", "keybinds/panel_action"),
             ]),
             ("Plot Mode Toolbar Buttons", [
                 (f"Plot Mode {i}:", f"keybinds/plot_mode_{i}") for i in range(1, 11)
@@ -522,6 +553,14 @@ class SettingsDialog(QDialog):
             for label_text, setting_key in rows:
                 kb_edit = KeyBindEdit()
                 kb_edit.setText(str(self.mgr.get(setting_key, self.mgr.get_default(setting_key) or "")))
+                if setting_key == "keybinds/panel_action":
+                    kb_edit.setToolTip(
+                        "Context-sensitive primary action for the active panel:\n"
+                        "• Overlays: Add Overlay\n"
+                        "• Plugins: Load .py Plugin\n"
+                        "• Eye Diagram: Toggle SPS / Baud Rate\n"
+                        "• Constellation: Reset Carrier Phase to 0°"
+                    )
                 self.keybind_edits[setting_key] = kb_edit
                 self._add_reset_row(self.keyboard_form, label_text, kb_edit, setting_key)
 
@@ -599,8 +638,8 @@ class SettingsDialog(QDialog):
             "magnitude", "magnitude [dB]", "magnitude^2"
         ]
         
-        # Load active/sorted plots from settings
-        saved_plots = self.mgr.get("core/time_plots", [])
+        # Load active/sorted plots from settings (do not pass default=[] or it overrides DEFAULT_SETTINGS)
+        saved_plots = self.mgr.get("core/time_plots") or []
         
         # 1. Add saved ones
         filter_len = int(self.mgr.get("core/inst_freq_filter_len", 7))
@@ -650,7 +689,7 @@ class SettingsDialog(QDialog):
             "imag", "imag [dBFS]", "phase", "unwrapped phase"
         ]
         
-        saved_freq_plots = self.mgr.get("core/frequency_plots", [])
+        saved_freq_plots = self.mgr.get("core/frequency_plots") or []
         psd_algo = str(self.mgr.get("core/psd_algorithm", "Welch"))
         
         # 1. Add saved ones (with alias mapping)
@@ -760,68 +799,84 @@ class SettingsDialog(QDialog):
 
     def save_settings(self):
         try:
-            self.mgr.set("core/fs", float(self.fs_edit.text()))
-            self.mgr.set("core/fc", float(self.fc_edit.text()))
-            self.mgr.set("core/type", self.type_combo.currentText())
-            self.mgr.set("core/fft_size", int(self.fft_combo.currentText()))
+            import math
+            # Stage all parsed values before writing anything to QSettings so a
+            # validation failure never commits partial mutations to disk.
+            pending = []
+            fs_val = float(self.fs_edit.text())
+            if not math.isfinite(fs_val) or fs_val <= 0.0:
+                raise ValueError("Sample Rate must be a finite positive number.")
+            fc_val = float(self.fc_edit.text())
+            if not math.isfinite(fc_val):
+                raise ValueError("Center Frequency must be a finite number.")
+
+            pending.append(("core/fs", fs_val))
+            pending.append(("core/fc", fc_val))
+            pending.append(("core/type", self.type_combo.currentText()))
+            pending.append(("core/fft_size", int(self.fft_combo.currentText())))
             ov_text = self.overlap_edit.text().strip()
-            if ov_text.upper() == "MAX" or ov_text in ("100", "100.0", "100%") or ov_text.startswith("100"):
-                self.mgr.set("core/overlap", 100.0)
+            if ov_text.upper() == "MAX" or ov_text in ("100", "100.0", "100%"):
+                pending.append(("core/overlap", 100.0))
             else:
-                try:
-                    ov_val = float(ov_text.replace("%", "").strip())
-                    if ov_val < 0.0:
-                        ov_val = 0.0
-                    elif ov_val > 100.0:
-                        ov_val = 100.0
-                    self.mgr.set("core/overlap", ov_val)
-                except ValueError:
-                    self.mgr.set("core/overlap", 100.0)
-            self.mgr.set("core/window_type", self.window_combo.currentText())
-            self.mgr.set("ui/theme", self.theme_combo.currentText())
-            self.mgr.set("ui/colormap", self.cmap_combo.currentText())
-            self.mgr.set("ui/colormap_reversed", self.cmap_reverse_cb.isChecked())
-            self.mgr.set("ui/waterfall", self.waterfall_cb.isChecked())
+                clean_ov = ov_text[:-1].strip() if ov_text.endswith("%") else ov_text
+                ov_val = float(clean_ov)
+                if not math.isfinite(ov_val):
+                    raise ValueError("Overlap must be a finite number between 0 and 100.")
+                if ov_val < 0.0:
+                    ov_val = 0.0
+                elif ov_val > 100.0:
+                    ov_val = 100.0
+                pending.append(("core/overlap", ov_val))
+            pending.append(("core/window_type", self.window_combo.currentText()))
+            pending.append(("ui/theme", self.theme_combo.currentText()))
+            pending.append(("ui/colormap", self.cmap_combo.currentText()))
+            pending.append(("ui/colormap_reversed", self.cmap_reverse_cb.isChecked()))
+            pending.append(("ui/waterfall", self.waterfall_cb.isChecked()))
             
             # Save theme-specific styles for the CURRENTLY SELECTED theme in the dialog
             theme = self.theme_combo.currentText().lower()
-            self.mgr.set(f"ui/{theme}/time_marker_color", self.time_color_btn.color())
-            self.mgr.set(f"ui/{theme}/time_marker_style", self.time_style_combo.currentText())
-            self.mgr.set(f"ui/{theme}/freq_marker_color", self.freq_color_btn.color())
-            self.mgr.set(f"ui/{theme}/freq_marker_style", self.freq_style_combo.currentText())
-            self.mgr.set(f"ui/{theme}/zoom_box_color", self.zoom_color_btn.color())
-            self.mgr.set(f"ui/{theme}/zoom_box_style", self.zoom_style_combo.currentText())
+            pending.append((f"ui/{theme}/time_marker_color", self.time_color_btn.color()))
+            pending.append((f"ui/{theme}/time_marker_style", self.time_style_combo.currentText()))
+            pending.append((f"ui/{theme}/freq_marker_color", self.freq_color_btn.color()))
+            pending.append((f"ui/{theme}/freq_marker_style", self.freq_style_combo.currentText()))
+            pending.append((f"ui/{theme}/zoom_box_color", self.zoom_color_btn.color()))
+            pending.append((f"ui/{theme}/zoom_box_style", self.zoom_style_combo.currentText()))
 
             # Grid Settings
-            self.mgr.set("ui/grid_enabled", self.grid_enabled_cb.isChecked())
-            self.mgr.set("ui/grid_alpha", self.grid_alpha_slider.value())
-            self.mgr.set(f"ui/{theme}/grid_color", self.grid_color_btn.color())
-            self.mgr.set(f"ui/{theme}/grid_style", self.grid_style_combo.currentText())
+            pending.append(("ui/grid_enabled", self.grid_enabled_cb.isChecked()))
+            pending.append(("ui/grid_alpha", self.grid_alpha_slider.value()))
+            pending.append((f"ui/{theme}/grid_color", self.grid_color_btn.color()))
+            pending.append((f"ui/{theme}/grid_style", self.grid_style_combo.currentText()))
 
             # Marker Grid Settings
-            self.mgr.set("ui/marker_grid_alpha", self.marker_grid_alpha_slider.value())
-            self.mgr.set("ui/marker_grid_width", self.marker_grid_width_spin.value())
-            self.mgr.set(f"ui/{theme}/marker_grid_color", self.marker_grid_color_btn.color())
-            self.mgr.set(f"ui/{theme}/marker_grid_style", self.marker_grid_style_combo.currentText())
+            pending.append(("ui/marker_grid_alpha", self.marker_grid_alpha_slider.value()))
+            pending.append(("ui/marker_grid_width", self.marker_grid_width_spin.value()))
+            pending.append((f"ui/{theme}/marker_grid_color", self.marker_grid_color_btn.color()))
+            pending.append((f"ui/{theme}/marker_grid_style", self.marker_grid_style_combo.currentText()))
 
-            
             # Font & Scaling
-            self.mgr.set("ui/axis_font_size", self.axis_font_spin.value())
-            self.mgr.set("ui/label_precision", self.precision_spin.value())
-            self.mgr.set("ui/show_inv_time", (self.show_inv_combo.currentText() == "On"))
+            pending.append(("ui/axis_font_size", self.axis_font_spin.value()))
+            pending.append(("ui/label_precision", self.precision_spin.value()))
+            pending.append(("ui/show_inv_time", self.show_inv_cb.isChecked()))
 
             for skey, edit_w in self.keybind_edits.items():
-                self.mgr.set(skey, edit_w.text().strip())
+                pending.append((skey, edit_w.text().strip()))
 
             # Filter Settings
-            self.mgr.set("core/filter_type", self.filter_type_combo.currentText())
-            self.mgr.set("core/filter_order", self.filter_order_spin.value())
-            self.mgr.set("core/filter_ripple", float(self.filter_ripple_edit.text()))
-            self.mgr.set("core/filter_stopband", float(self.filter_stopband_edit.text()))
-            self.mgr.set("core/filter_taps", self.filter_taps_spin.value())
-            self.mgr.set("core/fir_window", self.fir_window_combo.currentText())
-            self.mgr.set("core/filter_bessel_norm", self.filter_bessel_norm_combo.currentText())
-            self.mgr.set("core/lazy_rendering", self.lazy_rendering_cb.isChecked())
+            ripple_val = float(self.filter_ripple_edit.text())
+            if not math.isfinite(ripple_val) or ripple_val <= 0.0:
+                raise ValueError("Filter passband ripple must be a finite positive number.")
+            stopband_val = float(self.filter_stopband_edit.text())
+            if not math.isfinite(stopband_val) or stopband_val <= 0.0:
+                raise ValueError("Filter stopband attenuation must be a finite positive number.")
+            pending.append(("core/filter_type", self.filter_type_combo.currentText()))
+            pending.append(("core/filter_order", self.filter_order_spin.value()))
+            pending.append(("core/filter_ripple", ripple_val))
+            pending.append(("core/filter_stopband", stopband_val))
+            pending.append(("core/filter_taps", self.filter_taps_spin.value()))
+            pending.append(("core/fir_window", self.fir_window_combo.currentText()))
+            pending.append(("core/filter_bessel_norm", self.filter_bessel_norm_combo.currentText()))
+            pending.append(("core/lazy_rendering", self.lazy_rendering_cb.isChecked()))
             
             # Save Plots
             active_plots = []
@@ -835,15 +890,15 @@ class SettingsDialog(QDialog):
                     if widget.cb.isChecked():
                         active_plots.append(widget.text)
                         if widget.spin:
-                            self.mgr.set("core/inst_freq_filter_len", widget.spin.value())
+                            pending.append(("core/inst_freq_filter_len", widget.spin.value()))
                 # Fallback: read from persistent dictionary
                 elif isinstance(data, dict):
                     if data.get("checked"):
                         plot_name = data.get("text")
                         active_plots.append(plot_name)
                         if plot_name == "instant frequency":
-                            self.mgr.set("core/inst_freq_filter_len", data.get("filter_len", 7))
-            self.mgr.set("core/time_plots", active_plots)
+                            pending.append(("core/inst_freq_filter_len", data.get("filter_len", 7)))
+            pending.append(("core/time_plots", active_plots))
 
             active_freq_plots = []
             for i in range(self.freq_plots_list.count()):
@@ -855,14 +910,14 @@ class SettingsDialog(QDialog):
                     if widget.cb.isChecked():
                         active_freq_plots.append(widget.text)
                         if widget.psd_combo:
-                            self.mgr.set("core/psd_algorithm", widget.psd_combo.currentText())
+                            pending.append(("core/psd_algorithm", widget.psd_combo.currentText()))
                 elif isinstance(data, dict):
                     if data.get("checked"):
                         plot_name = data.get("text")
                         active_freq_plots.append(plot_name)
                         if "PSD" in plot_name:
-                            self.mgr.set("core/psd_algorithm", data.get("psd_algo", "Welch"))
-            self.mgr.set("core/frequency_plots", active_freq_plots)
+                            pending.append(("core/psd_algorithm", data.get("psd_algo", "Welch")))
+            pending.append(("core/frequency_plots", active_freq_plots))
             
             # Save Extension Mappings
             focus = QApplication.focusWidget()
@@ -893,7 +948,12 @@ class SettingsDialog(QDialog):
                     skipped.append(f"row {row} empty {ext_item.text()!r}")
                     continue
                 ext_map[ext_text] = type_widget.currentText()
-            self.mgr.set("core/extension_mapping", ext_map)
+            pending.append(("core/extension_mapping", ext_map))
+
+            # Commit all validated settings atomically
+            for skey, sval in pending:
+                self.mgr.set(skey, sval)
+
             self._log_file_types(
                 f"wrote {ext_map}"
                 + (f" skipped: {', '.join(skipped)}" if skipped else "")
@@ -910,7 +970,7 @@ class SettingsDialog(QDialog):
             raise
 
     def _on_theme_changed(self, theme_text):
-        self._load_theme_specific_settings(theme_text)
+        self._load_theme_specific_settings(theme_text, include_global=False)
         self._update_dialog_style(theme_text)
         self._update_sidebar_style(theme_text)
         self._apply_theme_to_subwidgets(theme_text)
@@ -933,9 +993,21 @@ class SettingsDialog(QDialog):
             w.setPalette(pal)
             w.setAutoFillBackground(True)
             
-        # Update registered plot widgets
+        # Update registered plot widgets, pruning any destroyed by Reset or drag-reorder
+        alive_plot_widgets = []
         for pw in self._themed_plot_widgets:
-            pw.set_theme(p)
+            try:
+                pw.set_theme(p)
+                alive_plot_widgets.append(pw)
+            except RuntimeError:
+                pass
+        self._themed_plot_widgets = alive_plot_widgets
+
+        # Update Reset-to-Default monochrome SVG icons to match active theme
+        from .widgets import make_monochrome_svg_icon
+        reset_icon = make_monochrome_svg_icon("reset", p.text_main, 14)
+        for btn in self._reset_buttons:
+            btn.setIcon(reset_icon)
 
     def _update_sidebar_style(self, theme_text):
         theme = theme_text.lower()
@@ -972,7 +1044,7 @@ class SettingsDialog(QDialog):
             }}
         """)
 
-    def _load_theme_specific_settings(self, theme_text):
+    def _load_theme_specific_settings(self, theme_text, include_global: bool = True):
         theme = theme_text.lower()
         self.time_color_btn.setColor(str(self.mgr.get(f"ui/{theme}/time_marker_color")))
         self.time_style_combo.setCurrentText(str(self.mgr.get(f"ui/{theme}/time_marker_style")))
@@ -987,8 +1059,10 @@ class SettingsDialog(QDialog):
         self.marker_grid_color_btn.setColor(str(self.mgr.get(f"ui/{theme}/marker_grid_color", "#c8c8ff")))
         self.marker_grid_style_combo.setCurrentText(str(self.mgr.get(f"ui/{theme}/marker_grid_style", "SolidLine")))
 
+        if not include_global:
+            return
         
-        # Load non-theme specific but related to appearance
+        # Load non-theme specific but related to appearance (initial load only)
         self.grid_enabled_cb.setChecked(bool(self.mgr.get("ui/grid_enabled", True)))
         alpha = int(self.mgr.get("ui/grid_alpha", 30))
         self.grid_alpha_slider.setValue(alpha)

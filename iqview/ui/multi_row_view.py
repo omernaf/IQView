@@ -1,9 +1,11 @@
 """Multi-row stacked spectrogram view for periodic signal analysis."""
 import numpy as np
 import pyqtgraph as pg
+from PyQt6 import QtGui
 from PyQt6.QtCore import Qt, QRectF
 from PyQt6.QtWidgets import (QWidget, QVBoxLayout, QScrollArea, QLabel,
                               QSizePolicy)
+from .widgets import PeakImageItem
 
 
 class MultiRowSpectrogramView(QWidget):
@@ -43,8 +45,8 @@ class MultiRowSpectrogramView(QWidget):
 
         self._inner = QWidget()
         self._inner_layout = QVBoxLayout(self._inner)
-        self._inner_layout.setContentsMargins(4, 4, 4, 4)
-        self._inner_layout.setSpacing(6)
+        self._inner_layout.setContentsMargins(0, 2, 0, 2)
+        self._inner_layout.setSpacing(2)
         self._scroll.setWidget(self._inner)
 
     # ------------------------------------------------------------------
@@ -88,10 +90,11 @@ class MultiRowSpectrogramView(QWidget):
 
             # -- Row title label --
             label = QLabel()
-            label.setFixedHeight(18)
+            label.setFixedHeight(20)
+            border_top = f"border-top: 1px solid {p.border};" if idx > 0 else "border-top: none;"
             label.setStyleSheet(
-                f"color: {p.text_dim}; font-size: 10px; "
-                f"background-color: {p.bg_main}; padding: 2px 4px;"
+                f"color: {p.text_dim}; font-size: 10px; font-weight: bold; "
+                f"background-color: {p.plot_bg}; {border_top} padding: 2px 6px 0px 50px;"
             )
 
             # -- PlotWidget with CustomViewBox so all interactions match the main view --
@@ -116,7 +119,7 @@ class MultiRowSpectrogramView(QWidget):
             pi.setLabel('bottom', "Time",      units='s')
             pi.setLabel('left',   "Frequency", units='Hz')
 
-            img = pg.ImageItem()
+            img = PeakImageItem(axisOrder='row-major')
             img.setZValue(-100)
             pw.addItem(img)
 
@@ -149,126 +152,8 @@ class MultiRowSpectrogramView(QWidget):
             for w in (row['label'], row['widget']):
                 self._inner_layout.removeWidget(w)
                 w.hide()
+                w.setParent(None)
                 w.deleteLater()
-
-    # ------------------------------------------------------------------
-    # Frequency axis synchronization & sidebar feedback
-    # ------------------------------------------------------------------
-
-    def _on_row_range_changed(self, source_idx):
-        """Sync frequency and time zoom across all rows when one row changes."""
-        if self._syncing:
-            return
-        if source_idx >= len(self.rows):
-            return
-
-        vb = self.rows[source_idx]['plot'].getViewBox()
-        xr, yr = vb.viewRange()
-
-        is_waterfall = self.parent_window.spectrogram_view.is_waterfall
-        freq_range = xr if is_waterfall else yr
-        time_range = yr if is_waterfall else xr
-
-        s_row = self.rows[source_idx]
-        v_start = s_row.get('t_vis_start', s_row['t_start'])
-        v_end   = s_row.get('t_vis_end', s_row['t_end'])
-        s_duration = max(v_end - v_start, 1e-9)
-
-        rel_start = (time_range[0] - v_start) / s_duration
-        rel_end   = (time_range[1] - v_start) / s_duration
-
-        rel_start = float(np.clip(rel_start, 0.0, 1.0))
-        rel_end   = float(np.clip(rel_end, rel_start + 1e-6, 1.0))
-
-        # Push state to zoom history before updating
-        if hasattr(self.parent_window, 'push_multirow_zoom_state'):
-            self.parent_window.push_multirow_zoom_state()
-
-        self._current_rel_time = (rel_start, rel_end)
-
-        self._syncing = True
-        try:
-            for i, row in enumerate(self.rows):
-                if i == source_idx:
-                    continue
-                r_v_start = row.get('t_vis_start', row['t_start'])
-                r_v_end   = row.get('t_vis_end', row['t_end'])
-                r_dur     = max(r_v_end - r_v_start, 1e-9)
-                new_t0    = r_v_start + rel_start * r_dur
-                new_t1    = r_v_start + rel_end * r_dur
-
-                vb_other = row['plot'].getViewBox()
-                vb_other.blockSignals(True)
-                try:
-                    if is_waterfall:
-                        row['plot'].setXRange(freq_range[0], freq_range[1], padding=0)
-                        row['plot'].setYRange(new_t0, new_t1, padding=0)
-                    else:
-                        row['plot'].setXRange(new_t0, new_t1, padding=0)
-                        row['plot'].setYRange(freq_range[0], freq_range[1], padding=0)
-                finally:
-                    vb_other.blockSignals(False)
-        finally:
-            self._syncing = False
-
-        # Update sidebar text inputs (frequency & time/sample ranges)
-        self._update_sidebar_inputs(freq_range[0], freq_range[1], rel_start, rel_end)
-
-        # Trigger resolution re-render for the zoomed time window
-        if hasattr(self.parent_window, '_schedule_multirow_rerender'):
-            self.parent_window._schedule_multirow_rerender()
-
-    def _update_sidebar_inputs(self, f_lo, f_hi, rel_start=0.0, rel_end=1.0):
-        """Update Freq Min, Freq Max, Start Sample, and Samples Per Row text fields in sidebar."""
-        sb = getattr(self.parent_window, 'sidebar', None)
-        if not sb:
-            return
-
-        if hasattr(sb, 'freq_min_edit') and hasattr(sb, 'freq_max_edit'):
-            sb.freq_min_edit.set_hz(f_lo)
-            sb.freq_max_edit.set_hz(f_hi)
-
-        if hasattr(sb, 'start_sample_edit') and hasattr(sb, 'samples_per_row_edit') and len(self.rows) > 0:
-            fs = max(getattr(self.parent_window, 'rate', 1.0), 1.0)
-            base_start = getattr(self.parent_window, '_multirow_start_sample', 0)
-            base_spr   = getattr(self.parent_window, '_multirow_samples_per_row', 0)
-
-            active_start_sample = base_start + int(round(rel_start * base_spr))
-            active_spr          = max(1, int(round((rel_end - rel_start) * base_spr)))
-
-            sb.start_sample_edit.blockSignals(True)
-            sb.samples_per_row_edit.blockSignals(True)
-            sb.start_sample_edit.setText(str(active_start_sample))
-            sb.samples_per_row_edit.setText(str(active_spr))
-            sb.start_sample_edit.blockSignals(False)
-            sb.samples_per_row_edit.blockSignals(False)
-
-    def set_freq_range(self, f_lo, f_hi):
-        """Programmatically zoom all rows to the given frequency range."""
-        fc   = getattr(self.parent_window, 'fc', 0.0)
-        rate = getattr(self.parent_window, 'rate', 1.0)
-        f_min_def = fc - rate / 2.0
-        f_max_def = fc + rate / 2.0
-
-        f_lo = float(np.clip(f_lo, f_min_def, f_max_def - 1.0))
-        f_hi = float(np.clip(f_hi, f_lo + 1.0, f_max_def))
-
-        is_waterfall = self.parent_window.spectrogram_view.is_waterfall
-        self._syncing = True
-        try:
-            for row in self.rows:
-                vb_other = row['plot'].getViewBox()
-                vb_other.blockSignals(True)
-                try:
-                    if is_waterfall:
-                        row['plot'].setXRange(f_lo, f_hi, padding=0)
-                    else:
-                        row['plot'].setYRange(f_lo, f_hi, padding=0)
-                finally:
-                    vb_other.blockSignals(False)
-        finally:
-            self._syncing = False
-        self._update_sidebar_inputs(f_lo, f_hi)
 
     # ------------------------------------------------------------------
     # Zoom controls (delegated from view_controller)
@@ -281,6 +166,7 @@ class MultiRowSpectrogramView(QWidget):
         rate = self.parent_window.rate
         f_lo = fc - rate / 2.0
         f_hi = fc + rate / 2.0
+        self._current_freq_range = (f_lo, f_hi)
 
         # Calculate default multi-row sample parameters
         total = self.parent_window.get_total_samples() if hasattr(self.parent_window, 'get_total_samples') else 0
@@ -323,16 +209,32 @@ class MultiRowSpectrogramView(QWidget):
             rate = self.parent_window.rate
             self.set_freq_range(fc - rate / 2.0, fc + rate / 2.0)
         else:
-            # X is time — reset each row's time range
-            for row in self.rows:
-                row['plot'].setXRange(row['t_start'], row['t_end'], padding=0)
+            # X is time — reset each row's visible time span without cascading sync loops
+            self._syncing = True
+            try:
+                for row in self.rows:
+                    t0 = row.get('t_vis_start', row['t_start'])
+                    t1 = row.get('t_vis_end', row['t_end'])
+                    row['plot'].setXRange(t0, t1, padding=0)
+                self._current_rel_time = (0.0, 1.0)
+            finally:
+                self._syncing = False
+            self._update_sidebar_inputs()
 
     def reset_zoom_y(self):
         is_waterfall = self.parent_window.spectrogram_view.is_waterfall
         if is_waterfall:
-            # Y is time — reset each row's time range
-            for row in self.rows:
-                row['plot'].setYRange(row['t_start'], row['t_end'], padding=0)
+            # Y is time — reset each row's visible time span without cascading sync loops
+            self._syncing = True
+            try:
+                for row in self.rows:
+                    t0 = row.get('t_vis_start', row['t_start'])
+                    t1 = row.get('t_vis_end', row['t_end'])
+                    row['plot'].setYRange(t0, t1, padding=0)
+                self._current_rel_time = (0.0, 1.0)
+            finally:
+                self._syncing = False
+            self._update_sidebar_inputs()
         else:
             # Y is freq
             fc = self.parent_window.fc
@@ -381,15 +283,22 @@ class MultiRowSpectrogramView(QWidget):
             self.set_freq_range(v_min, v_max)
         else:
             is_waterfall = self.parent_window.spectrogram_view.is_waterfall
-            for row in self.rows:
-                # Clamp to row's time segment
-                t_lo = max(v_min, row['t_start'])
-                t_hi = min(v_max, row['t_end'])
-                if t_hi > t_lo:
-                    if is_waterfall:
-                        row['plot'].setYRange(t_lo, t_hi, padding=0)
-                    else:
-                        row['plot'].setXRange(t_lo, t_hi, padding=0)
+            self._syncing = True
+            try:
+                for row in self.rows:
+                    # Clamp to row's visible time segment (not the 300% overlapping buffer)
+                    t_s = row.get('t_vis_start', row['t_start'])
+                    t_e = row.get('t_vis_end', row['t_end'])
+                    t_lo = max(v_min, t_s)
+                    t_hi = min(v_max, t_e)
+                    if t_hi > t_lo:
+                        if is_waterfall:
+                            row['plot'].setYRange(t_lo, t_hi, padding=0)
+                        else:
+                            row['plot'].setXRange(t_lo, t_hi, padding=0)
+            finally:
+                self._syncing = False
+            self._update_sidebar_inputs()
 
     # ------------------------------------------------------------------
     # Marker synchronization across all rows
@@ -420,8 +329,8 @@ class MultiRowSpectrogramView(QWidget):
         f_style = style_map.get(str(settings_mgr.get(f"ui/{theme}/freq_marker_style")), Qt.PenStyle.DashLine)
         f_angle = 90 if is_waterfall else 0
 
-        t_pen = pg.mkPen(t_color, width=2, style=t_style)
-        f_pen = pg.mkPen(f_color, width=2, style=f_style)
+        t_pen = pg.mkPen(t_color, width=2.5, style=t_style)
+        f_pen = pg.mkPen(f_color, width=2.5, style=f_style)
 
         # Grid line styling
         g_color = settings_mgr.get(f"ui/{theme}/marker_grid_color", "#c8c8ff")
@@ -531,7 +440,9 @@ class MultiRowSpectrogramView(QWidget):
 
                 if shape in [OverlayShape.LINE, "LINE"]:
                     t_val = o.points[0][0] if o.points else (o.center[0] if o.center else 0.0)
-                    if t_s <= t_val <= t_e:
+                    is_last_row = (row is self.rows[-1])
+                    in_row = (t_s <= t_val <= t_e) if is_last_row else (t_s <= t_val < t_e)
+                    if in_row:
                         line = pg.InfiniteLine(pos=t_val, angle=(0 if is_waterfall else 90), movable=False, pen=pg.mkPen(o.color, width=o.border_width))
                         line.setZValue(z_ord)
                         if hover_tip:
@@ -551,10 +462,15 @@ class MultiRowSpectrogramView(QWidget):
                 elif shape in [OverlayShape.X_REGION, "X_REGION"]:
                     t_min_o = min(o.points[0][0], o.points[1][0]) if len(o.points) >= 2 else 0.0
                     t_max_o = max(o.points[0][0], o.points[1][0]) if len(o.points) >= 2 else 0.0
-                    if t_max_o >= t_s and t_min_o <= t_e:
+                    is_last_row = (row is self.rows[-1])
+                    if t_max_o > t_min_o:
+                        overlaps = (t_max_o > t_s and t_min_o < t_e)
+                    else:
+                        overlaps = (t_s <= t_min_o <= t_e) if is_last_row else (t_s <= t_min_o < t_e)
+                    if overlaps:
                         c = pg.mkColor(o.color)
                         c.setAlphaF(getattr(o, 'alpha', 0.25))
-                        reg = pg.LinearRegionItem(values=[t_min_o, t_max_o], orientation=(0 if is_waterfall else 1), brush=pg.mkBrush(c), pen=pg.mkPen(o.color, width=o.border_width), movable=False)
+                        reg = pg.LinearRegionItem(values=[t_min_o, t_max_o], orientation=('horizontal' if is_waterfall else 'vertical'), brush=pg.mkBrush(c), pen=pg.mkPen(o.color, width=o.border_width), movable=False)
                         reg.setZValue(z_ord)
                         if hover_tip:
                             reg.setToolTip(hover_tip)
@@ -566,7 +482,7 @@ class MultiRowSpectrogramView(QWidget):
                     f_max_o = max(o.points[0][1], o.points[1][1]) if len(o.points) >= 2 else 0.0
                     c = pg.mkColor(o.color)
                     c.setAlphaF(getattr(o, 'alpha', 0.25))
-                    reg = pg.LinearRegionItem(values=[f_min_o, f_max_o], orientation=(1 if is_waterfall else 0), brush=pg.mkBrush(c), pen=pg.mkPen(o.color, width=o.border_width), movable=False)
+                    reg = pg.LinearRegionItem(values=[f_min_o, f_max_o], orientation=('vertical' if is_waterfall else 'horizontal'), brush=pg.mkBrush(c), pen=pg.mkPen(o.color, width=o.border_width), movable=False)
                     reg.setZValue(z_ord)
                     if hover_tip:
                         reg.setToolTip(hover_tip)
@@ -578,11 +494,15 @@ class MultiRowSpectrogramView(QWidget):
                     if o.points:
                         t_coords = [p[0] for p in o.points]
                         t_min_o, t_max_o = min(t_coords), max(t_coords)
-                    elif o.center and o.radii:
-                        t_min_o = o.center[0] - o.radii[0]
-                        t_max_o = o.center[0] + o.radii[0]
+                    elif o.center:
+                        t_min_o = t_max_o = o.center[0]
 
-                    if t_max_o >= t_s and t_min_o <= t_e:
+                    is_last_row = (row is self.rows[-1])
+                    if t_max_o > t_min_o:
+                        overlaps = (t_max_o > t_s and t_min_o < t_e)
+                    else:
+                        overlaps = (t_s <= t_min_o <= t_e) if is_last_row else (t_s <= t_min_o < t_e)
+                    if overlaps:
                         item = OverlayItem(
                             o,
                             waterfall=is_waterfall,
@@ -604,7 +524,8 @@ class MultiRowSpectrogramView(QWidget):
 
     def update_spectrograms(self, spectra, fc, rate,
                             read_start_samples, read_spr,
-                            vis_start_samples=None, vis_spr=None):
+                            vis_start_samples=None, vis_spr=None,
+                            window_size=None, step_size=None):
         """Render one spectrogram per row with 300% buffer for seamless dragging."""
         n = len(spectra)
         if n == 0:
@@ -662,6 +583,15 @@ class MultiRowSpectrogramView(QWidget):
                 t_read_end    = (s_read + read_spr) / sr
                 read_duration = max(t_read_end - t_read_start, 1.0 / sr)
 
+                # Apply DSP window-center coordinate alignment offset (AGENTS.md Section 1.4)
+                n_cols = spec.shape[1] if (spec is not None and spec.ndim == 2) else 0
+                if window_size is not None and step_size is not None and n_cols > 1:
+                    t_img_start  = (s_read + window_size / 2.0 - step_size / 2.0) / sr
+                    img_duration = max((n_cols * step_size) / sr, 1.0 / sr)
+                else:
+                    t_img_start  = t_read_start
+                    img_duration = read_duration
+
                 s_vis = int(vis_start_samples[i]) if i < len(vis_start_samples) else s_read
                 t_vis_start = s_vis / sr
                 t_vis_end   = (s_vis + vis_spr) / sr
@@ -693,7 +623,7 @@ class MultiRowSpectrogramView(QWidget):
                         display = np.ascontiguousarray(spec.T)
                         row['img'].setImage(display, autoLevels=False,
                                            levels=levels, autoDownsample=True)
-                        row['img'].setRect(QRectF(f_min, t_read_start, rate, read_duration))
+                        row['img'].setRect(QRectF(f_min, t_img_start, rate, img_duration))
                         row['plot'].setLabel('bottom', "Frequency", units='Hz')
                         row['plot'].setLabel('left',   "Time",      units='s')
                         row['plot'].getViewBox().invertY(True)
@@ -702,7 +632,7 @@ class MultiRowSpectrogramView(QWidget):
                     else:
                         row['img'].setImage(spec, autoLevels=False,
                                            levels=levels, autoDownsample=True)
-                        row['img'].setRect(QRectF(t_read_start, f_min, read_duration, rate))
+                        row['img'].setRect(QRectF(t_img_start, f_min, img_duration, rate))
                         row['plot'].setLabel('bottom', "Time",      units='s')
                         row['plot'].setLabel('left',   "Frequency", units='Hz')
                         row['plot'].getViewBox().invertY(False)
@@ -715,6 +645,19 @@ class MultiRowSpectrogramView(QWidget):
                 row['img'].setLevels(levels)
 
             self._current_rel_time = (0.0, 1.0)
+            self._current_freq_range = (
+                (f_lo_req, f_hi_req) if custom_freq else (f_min, f_min + rate)
+            )
+
+            # Sync right-side spectrum envelope & level_region Y-axis with Multi-Row data
+            if sv is not None and hasattr(sv, '_update_spectrum_envelope'):
+                valid_specs = [s for s in spectra if s is not None and s.size > 0]
+                if valid_specs:
+                    stacked_min = np.min([np.min(s, axis=1) for s in valid_specs], axis=0)
+                    stacked_max = np.max([np.max(s, axis=1) for s in valid_specs], axis=0)
+                    env_pair = np.stack([stacked_min, stacked_max], axis=1)
+                    min_v, max_v = sv._compute_auto_levels(env_pair)
+                    sv._update_spectrum_envelope(env_pair, fc, rate, min_v, max_v, auto_range=False)
         finally:
             self._syncing = False
 
@@ -866,11 +809,20 @@ class MultiRowSpectrogramView(QWidget):
         if not right_dragging and hasattr(self.parent_window, '_schedule_multirow_rerender'):
             self.parent_window._schedule_multirow_rerender()
 
-    def _update_sidebar_inputs(self, f_lo, f_hi, base_start_sample=None, base_spr=None):
+    def _update_sidebar_inputs(self, f_lo=None, f_hi=None, base_start_sample=None, base_spr=None):
         """Update Freq Min, Freq Max, Start Sample, and Samples Per Row text fields in sidebar."""
         sb = getattr(self.parent_window, 'sidebar', None)
         if not sb:
             return
+
+        if f_lo is None or f_hi is None:
+            fc = getattr(self.parent_window, 'fc', 0.0)
+            rate = getattr(self.parent_window, 'rate', 1.0)
+            f_cur = getattr(self, '_current_freq_range', (fc - rate / 2.0, fc + rate / 2.0))
+            if f_lo is None:
+                f_lo = f_cur[0]
+            if f_hi is None:
+                f_hi = f_cur[1]
 
         if hasattr(sb, 'freq_min_edit') and hasattr(sb, 'freq_max_edit'):
             sb.freq_min_edit.set_hz(f_lo)
@@ -901,6 +853,10 @@ class MultiRowSpectrogramView(QWidget):
 
         self._current_freq_range = (f_lo, f_hi)
         self.update_all_row_axes()
+        sb = getattr(self.parent_window, 'sidebar', None)
+        if sb and hasattr(sb, 'freq_min_edit') and hasattr(sb, 'freq_max_edit'):
+            sb.freq_min_edit.set_hz(f_lo)
+            sb.freq_max_edit.set_hz(f_hi)
 
     def pan_view_view_units(self, dx, dy):
         """Pan all multi-row plot axes using view-unit deltas (seconds, Hz)."""
@@ -953,17 +909,18 @@ class MultiRowSpectrogramView(QWidget):
         p = self._palette()
 
         self._scroll.setStyleSheet(
-            f"QScrollArea {{ background-color: {p.bg_main}; border: none; }}"
+            f"QScrollArea {{ background-color: {p.plot_bg}; border: none; }}"
         )
         self._inner.setStyleSheet(
-            f"QWidget {{ background-color: {p.bg_main}; }}"
+            f"QWidget {{ background-color: {p.plot_bg}; }}"
         )
 
-        for row in self.rows:
+        for idx, row in enumerate(self.rows):
             row['widget'].setBackground(p.plot_bg)
+            border_top = f"border-top: 1px solid {p.border};" if idx > 0 else "border-top: none;"
             row['label'].setStyleSheet(
-                f"color: {p.text_dim}; font-size: 10px; "
-                f"background-color: {p.bg_main}; padding: 2px 4px;"
+                f"color: {p.text_dim}; font-size: 10px; font-weight: bold; "
+                f"background-color: {p.plot_bg}; {border_top} padding: 2px 6px 0px 50px;"
             )
             vb = row['plot'].getViewBox()
             if hasattr(vb, 'refresh_theme'):
@@ -981,6 +938,74 @@ class MultiRowSpectrogramView(QWidget):
         """Re-render multi-row view when waterfall mode changes."""
         if hasattr(self.parent_window, 'start_processing'):
             self.parent_window.start_processing()
+
+    # ------------------------------------------------------------------
+    # Image Export Helpers (Raw & With Axes)
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _stack_qimages_vertically(images):
+        """Stack a non-empty list of QImages vertically into a single composite QImage."""
+        valid = [im for im in images if im is not None and not im.isNull() and im.width() > 0 and im.height() > 0]
+        if not valid:
+            return QtGui.QImage()
+        if len(valid) == 1:
+            return valid[0]
+        max_w = max(im.width() for im in valid)
+        total_h = sum(im.height() for im in valid)
+        composite = QtGui.QImage(max_w, total_h, QtGui.QImage.Format.Format_ARGB32)
+        composite.fill(Qt.GlobalColor.transparent)
+        painter = QtGui.QPainter(composite)
+        try:
+            y = 0
+            for im in valid:
+                painter.drawImage(0, y, im)
+                y += im.height()
+        finally:
+            painter.end()
+        return composite
+
+    def capture_raw_image(self):
+        """Capture all active multi-row spectrogram images stacked vertically, matching screen orientation."""
+        images = []
+        for row in self.rows:
+            img_item = row.get('img')
+            plot_item = row.get('plot')
+            if img_item is None or plot_item is None:
+                continue
+            pix = img_item.getPixmap()
+            if pix is None or pix.isNull():
+                continue
+            raw_img = pix.toImage()
+            vb = plot_item.getViewBox()
+            flip_x = bool(vb.xInverted())
+            flip_y = not bool(vb.yInverted())
+            if flip_x or flip_y:
+                raw_img = raw_img.mirrored(flip_x, flip_y)
+            vsize = vb.size()
+            w, h = int(vsize.width()), int(vsize.height())
+            if w > 0 and h > 0:
+                raw_img = raw_img.scaled(
+                    w, h,
+                    Qt.AspectRatioMode.IgnoreAspectRatio,
+                    Qt.TransformationMode.SmoothTransformation,
+                )
+            images.append(raw_img)
+        return self._stack_qimages_vertically(images)
+
+    def capture_plot_with_axes(self):
+        """Capture all active multi-row plots including axes and markers stacked vertically."""
+        from pyqtgraph.exporters import ImageExporter
+        images = []
+        for row in self.rows:
+            plot_item = row.get('plot')
+            if plot_item is None or plot_item.scene() is None:
+                continue
+            exporter = ImageExporter(plot_item.scene())
+            im = exporter.export(toBytes=True)
+            if im is not None and not im.isNull():
+                images.append(im)
+        return self._stack_qimages_vertically(images)
 
     # ------------------------------------------------------------------
     # Key event forwarding

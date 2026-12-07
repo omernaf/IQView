@@ -4,7 +4,7 @@ Core data model and custom pyqtgraph GraphicsObject for the Overlay feature.
 
 Overlays are transparent, annotated shapes rendered in world-space (time × freq)
 on top of the spectrogram.  LINE / HLINE shapes are handled via pg.InfiniteLine
-in the OverlayManagerMixin; this module covers RECT, POLYGON, ELLIPSE.
+in the OverlayManagerMixin; this module covers RECT and DOT.
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import pyqtgraph as pg
 from PyQt6.QtCore import QPointF, QRectF, Qt
 from PyQt6.QtGui import (
-    QBrush, QColor, QPainter, QPainterPath, QPen,
+    QBrush, QColor, QPainter, QPen,
 )
 from PyQt6.QtWidgets import QGraphicsItem
 
@@ -28,12 +28,11 @@ from PyQt6.QtWidgets import QGraphicsItem
 
 class OverlayShape(Enum):
     RECT     = "RECT"
-    POLYGON  = "POLYGON"
-    ELLIPSE  = "ELLIPSE"  # separate time-radius and freq-radius
     LINE     = "LINE"     # vertical infinite line (time axis)
     HLINE    = "HLINE"   # horizontal infinite line (frequency axis)
     X_REGION = "X_REGION"  # vertical band: full freq extent between two time bounds
     Y_REGION = "Y_REGION"  # horizontal band: full time extent between two freq bounds
+    DOT      = "DOT"       # single point/dot marker at (t, f)
 
 
 # Map from border_style string to Qt pen style
@@ -47,8 +46,6 @@ _BORDER_STYLE_MAP = {
 # Human-readable labels used in the UI
 SHAPE_LABELS: Dict[str, OverlayShape] = {
     "Rectangle":       OverlayShape.RECT,
-    "Polygon":         OverlayShape.POLYGON,
-    "Ellipse":         OverlayShape.ELLIPSE,
     "Vertical Line":   OverlayShape.LINE,
     "Horizontal Line": OverlayShape.HLINE,
     "X-Region (time band)":  OverlayShape.X_REGION,
@@ -74,8 +71,6 @@ class Overlay:
     Geometry conventions
     --------------------
     RECT    : points = [(t_min, f_min), (t_max, f_max)]
-    POLYGON : points = [(t0, f0), (t1, f1), …]  (≥ 3 vertices, auto-closed)
-    ELLIPSE : center = (t, f),  radii = (rt, rf)
     LINE    : points = [(t, 0.0)]   only x (time) matters
     HLINE   : points = [(0.0, f)]   only y (freq) matters
     X_REGION: points = [(t_start, 0.0), (t_end, 0.0)]  fills full freq range
@@ -87,7 +82,6 @@ class Overlay:
     # --- Geometry ---
     points: List[Tuple[float, float]] = field(default_factory=list)
     center: Optional[Tuple[float, float]] = None
-    radii:  Optional[Tuple[float, float]] = None
 
     # --- Style ---
     color:        str   = "#00aaff"   # fill / border base colour ('#RRGGBB')
@@ -126,10 +120,8 @@ class Overlay:
     def t_start(self) -> float:
         """Start time in seconds."""
         sh = self._shape_name()
-        if sh in ("RECT", "POLYGON", "X_REGION") and self.points:
+        if sh in ("RECT", "X_REGION") and self.points:
             return float(min(p[0] for p in self.points))
-        if sh == "ELLIPSE" and self.center and self.radii:
-            return float(self.center[0] - abs(self.radii[0]))
         if sh in ("LINE", "DOT") and self.points:
             return float(self.points[0][0])
         if self.center:
@@ -152,10 +144,8 @@ class Overlay:
     def t_end(self) -> float:
         """End time in seconds."""
         sh = self._shape_name()
-        if sh in ("RECT", "POLYGON", "X_REGION") and self.points:
+        if sh in ("RECT", "X_REGION") and self.points:
             return float(max(p[0] for p in self.points))
-        if sh == "ELLIPSE" and self.center and self.radii:
-            return float(self.center[0] + abs(self.radii[0]))
         if sh in ("LINE", "DOT") and self.points:
             return float(self.points[0][0])
         if self.center:
@@ -175,8 +165,6 @@ class Overlay:
     @property
     def t_center(self) -> float:
         """Center time in seconds."""
-        if self._shape_name() == "ELLIPSE" and self.center:
-            return float(self.center[0])
         return 0.5 * (self.t_start + self.t_end)
 
     @property
@@ -188,10 +176,8 @@ class Overlay:
     def f_start(self) -> float:
         """Lower frequency bound in Hz."""
         sh = self._shape_name()
-        if sh in ("RECT", "POLYGON", "Y_REGION") and self.points:
+        if sh in ("RECT", "Y_REGION") and self.points:
             return float(min(p[1] for p in self.points))
-        if sh == "ELLIPSE" and self.center and self.radii:
-            return float(self.center[1] - abs(self.radii[1]))
         if sh in ("HLINE", "DOT") and self.points:
             return float(self.points[0][1])
         if self.center:
@@ -214,10 +200,8 @@ class Overlay:
     def f_end(self) -> float:
         """Upper frequency bound in Hz."""
         sh = self._shape_name()
-        if sh in ("RECT", "POLYGON", "Y_REGION") and self.points:
+        if sh in ("RECT", "Y_REGION") and self.points:
             return float(max(p[1] for p in self.points))
-        if sh == "ELLIPSE" and self.center and self.radii:
-            return float(self.center[1] + abs(self.radii[1]))
         if sh in ("HLINE", "DOT") and self.points:
             return float(self.points[0][1])
         if self.center:
@@ -237,8 +221,6 @@ class Overlay:
     @property
     def f_center(self) -> float:
         """Center frequency in Hz."""
-        if self._shape_name() == "ELLIPSE" and self.center:
-            return float(self.center[1])
         return 0.5 * (self.f_start + self.f_end)
 
     @property
@@ -252,16 +234,16 @@ class Overlay:
 
     @staticmethod
     def _resample_to_bw(seg, current_fs: float, target_bw: float):
-        """Resample complex baseband *seg* from *current_fs* to *target_bw* Hz."""
+        """Downsample complex baseband *seg* from *current_fs* to *target_bw* Hz (never upsamples)."""
         import numpy as np
         if target_bw <= 0 or current_fs <= 0 or len(seg) < 2:
             return seg, current_fs
-        if abs(current_fs - target_bw) / max(current_fs, target_bw) < 1e-3:
+        if target_bw >= current_fs * (1.0 - 1e-3):
             return seg, current_fs
 
         dur = len(seg) / current_fs
-        target_len = max(2, int(round(dur * target_bw)))
-        if target_len == len(seg):
+        target_len = max(2, min(len(seg), int(round(dur * target_bw))))
+        if target_len >= len(seg):
             return seg, current_fs
 
         try:
@@ -296,9 +278,14 @@ class Overlay:
         do_resample = decimate if resample is None else bool(resample)
         bw = self.bandwidth
         sh = self._shape_name()
-        has_freq_bounds = sh in ("RECT", "ELLIPSE", "POLYGON", "Y_REGION") and bw > 0
+        has_freq_bounds = sh in ("RECT", "Y_REGION") and bw > 0
 
         # 1. Fast path: per-burst IQ already cached on this overlay
+        has_wideband_src = (
+            (samples is not None and len(samples) > 0 and info is not None and "t_start" in info)
+            or (info is not None and hasattr(info, "extract_iq"))
+        )
+        req_flags = (bool(baseband), bool(filter_bw), bool(do_resample))
         if self.iq is not None and len(self.iq) > 0:
             cached_iq = np.asarray(self.iq, dtype=np.complex64)
             cached_fs = float(
@@ -306,43 +293,72 @@ class Overlay:
                 if self.fs is not None and self.fs > 0
                 else (info["sample_rate"] if info is not None and "sample_rate" in info else 1.0)
             )
-            if do_resample and has_freq_bounds and abs(cached_fs - bw) / max(cached_fs, bw) > 1e-3:
-                return self._resample_to_bw(cached_iq, cached_fs, bw)
-            return cached_iq, cached_fs
+            # Externally assigned o.iq is treated as canonical baseband+filtered+decimated IQ
+            if getattr(self, "_iq_cache_id", None) == id(self.iq):
+                cached_flags = getattr(self, "_iq_cache_flags", (True, True, True))
+            else:
+                cached_flags = (True, True, True)
+
+            flags_compatible = (not has_freq_bounds) or (
+                cached_flags[0] == req_flags[0]
+                and cached_flags[1] == req_flags[1]
+                and (cached_flags[2] == req_flags[2] or (req_flags[2] and not cached_flags[2]))
+            )
+            if flags_compatible or not has_wideband_src:
+                if do_resample and has_freq_bounds and abs(cached_fs - bw) / max(cached_fs, bw) > 1e-3:
+                    return self._resample_to_bw(cached_iq, cached_fs, bw)
+                return cached_iq, cached_fs
 
         # 2. On-demand slice & DDC from wideband samples or info.extract_iq
         fs = float(info["sample_rate"]) if (info is not None and "sample_rate" in info) else 1.0
         fc = float(info["center_freq"]) if (info is not None and "center_freq" in info) else 0.0
 
         t0, t1 = self.t_start, self.t_end
+        if sh == "Y_REGION":
+            # Y_REGION spans a frequency band across the full active time scope
+            if info is not None and "t_start" in info and "t_end" in info:
+                t0, t1 = float(info["t_start"]), float(info["t_end"])
+            elif samples is not None and len(samples) > 0 and fs > 0:
+                info_t0 = float(info["t_start"]) if (info is not None and "t_start" in info) else 0.0
+                t0, t1 = info_t0, info_t0 + len(samples) / fs
+            elif info is not None and "time_duration" in info:
+                t0, t1 = 0.0, float(info["time_duration"])
         if t1 <= t0:
             return np.empty(0, dtype=np.complex64), fs
 
         seg = None
+        is_partial_slice = False
         if samples is not None and len(samples) > 0 and info is not None and "t_start" in info:
             info_t0 = float(info["t_start"])
-            s0 = max(0, int(round((t0 - info_t0) * fs)))
-            s1 = min(len(samples), int(round((t1 - info_t0) * fs)))
-            if s1 > s0:
-                seg = np.asarray(samples[s0:s1], dtype=np.complex64).copy()
+            raw_s0 = int(round((t0 - info_t0) * fs))
+            raw_s1 = int(round((t1 - info_t0) * fs))
+            if raw_s0 >= 0 and raw_s1 <= len(samples) and raw_s1 > raw_s0:
+                seg = np.asarray(samples[raw_s0:raw_s1], dtype=np.complex64).copy()
+            elif hasattr(info, "extract_iq"):
+                extracted = info.extract_iq(t0, t1)
+                if extracted is not None and len(extracted) > 0:
+                    seg = np.asarray(extracted, dtype=np.complex64).copy()
+            if seg is None or len(seg) == 0:
+                s0 = max(0, raw_s0)
+                s1 = min(len(samples), raw_s1)
+                if s1 > s0:
+                    seg = np.asarray(samples[s0:s1], dtype=np.complex64).copy()
+                    is_partial_slice = (raw_s0 < 0 or raw_s1 > len(samples))
 
         if (seg is None or len(seg) == 0) and info is not None and hasattr(info, "extract_iq"):
             extracted = info.extract_iq(t0, t1)
             if extracted is not None and len(extracted) > 0:
                 seg = np.asarray(extracted, dtype=np.complex64).copy()
+                is_partial_slice = False
 
         if seg is None or len(seg) == 0:
             return np.empty(0, dtype=np.complex64), fs
 
-        # If the source is real-valued (zero imaginary part), convert to analytic signal first
-        if np.max(np.abs(seg.imag)) < 1e-9 * (np.max(np.abs(seg.real)) + 1e-30):
-            try:
-                from scipy.signal import hilbert
-                seg = np.asarray(hilbert(seg.real.astype(np.float64)), dtype=np.complex64)
-            except Exception:
-                pass
-
         # Step A: Mix f_center to 0 Hz (new baseband)
+        # Note: Do NOT apply hilbert() here — complex DDC + LPF naturally isolates
+        # either positive or negative frequency bands of two-sided real signals
+        # without annihilating negative frequencies, inflating power by +3 dB, or
+        # corrupting I-only complex waveforms such as baseband BPSK (±1 + 0j).
         if baseband and has_freq_bounds:
             f_offset = self.f_center - fc
             if abs(f_offset) > 1e-6:
@@ -365,8 +381,17 @@ class Overlay:
         if do_resample and has_freq_bounds and bw > 0:
             seg, out_fs = self._resample_to_bw(seg, fs, bw)
 
-        self.iq = seg
-        self.fs = out_fs
+        # Only cache canonical baseband+filtered IQ (or wideband when overlay has no freq bounds)
+        # so raw/unshifted/unfiltered probe calls never poison downstream DDC consumers.
+        # Y_REGION has no fixed time bounds (its span depends on active scope), so skip caching.
+        can_cache = (not is_partial_slice) and (sh != "Y_REGION") and (
+            (not has_freq_bounds) or (bool(baseband) and bool(filter_bw))
+        )
+        if can_cache and (self.iq is None or req_flags == (True, True, True)):
+            self.iq = seg
+            self.fs = out_fs
+            self._iq_cache_flags = req_flags
+            self._iq_cache_id = id(seg)
         return seg, out_fs
 
     def get_samples(
@@ -513,7 +538,6 @@ class Overlay:
             "shape":        self.shape.value,
             "points":       self.points,
             "center":       list(self.center) if self.center else None,
-            "radii":        list(self.radii)  if self.radii  else None,
             "color":        self.color,
             "alpha":        self.alpha,
             "border_width": self.border_width,
@@ -537,8 +561,6 @@ class Overlay:
         o.points       = [tuple(p) for p in d.get("points", [])]
         raw_center     = d.get("center")
         o.center       = tuple(raw_center) if raw_center else None
-        raw_radii      = d.get("radii")
-        o.radii        = tuple(raw_radii)  if raw_radii  else None
         o.color        = d.get("color",        "#00aaff")
         o.alpha        = float(d.get("alpha",  0.25))
         o.border_width = int(d.get("border_width", 2))
@@ -566,17 +588,10 @@ class Overlay:
             return QRectF(min(x0, x1), min(y0, y1),
                           abs(x1 - x0), abs(y1 - y0))
 
-        if self.shape == OverlayShape.POLYGON and len(self.points) >= 3:
-            xs = [p[0] for p in self.points]
-            ys = [p[1] for p in self.points]
-            return QRectF(min(xs), min(ys),
-                          max(xs) - min(xs), max(ys) - min(ys))
-
-        if (self.shape == OverlayShape.ELLIPSE
-                and self.center and self.radii):
-            cx, cy = self.center
-            rx, ry = self.radii
-            return QRectF(cx - rx, cy - ry, 2 * rx, 2 * ry)
+        if self.shape == OverlayShape.DOT:
+            pt = self.center or (self.points[0] if self.points else None)
+            if pt is not None:
+                return QRectF(float(pt[0]), float(pt[1]), 0.0, 0.0)
 
         # X_REGION / Y_REGION: bounding rect cannot be determined without the
         # current view extents, so return None (the manager handles rendering).
@@ -614,7 +629,7 @@ HIT_PX    = 10  # hit-test radius in screen pixels
 
 class OverlayItem(pg.GraphicsObject):
     """
-    Renders a single non-line Overlay (RECT, POLYGON, ELLIPSE) inside a
+    Renders a single non-line Overlay (RECT, DOT) inside a
     pyqtgraph PlotItem.  Supports interactive drag-to-move and handle-based resize
     unless overlay.locked is True.
 
@@ -632,7 +647,7 @@ class OverlayItem(pg.GraphicsObject):
         super().__init__()
         self.overlay = overlay
         self.waterfall = waterfall
-        # Callable(overlay_id, points=…, center=…, radii=…) — fired on mouse release
+        # Callable(overlay_id, points=…, center=…) — fired on mouse release
         self._on_geometry_changed = on_geometry_changed
         self._on_selected = on_selected
         self._on_double_clicked = on_double_clicked
@@ -720,20 +735,6 @@ class OverlayItem(pg.GraphicsObject):
                 ('br', QPointF(vx_max, vy_min)), ('bm', QPointF(vx_mid, vy_min)), ('bl', QPointF(vx_min, vy_min)),
                 ('ml', QPointF(vx_min, vy_mid)),
             ]
-        if o.shape == OverlayShape.ELLIPSE and o.center and o.radii:
-            ct, cf = o.center
-            rt, rf = o.radii
-            def pt(t, f):
-                x, y = self._to_view(t, f)
-                return QPointF(x, y)
-            return [
-                ('n', pt(ct,      cf + rf)),
-                ('s', pt(ct,      cf - rf)),
-                ('e', pt(ct + rt, cf)),
-                ('w', pt(ct - rt, cf)),
-            ]
-        if o.shape == OverlayShape.POLYGON and len(o.points) >= 3:
-            return [(f'p{i}', QPointF(*self._to_view(t, f))) for i, (t, f) in enumerate(o.points)]
         return []
 
     def _hit_handle(self, pos: QPointF) -> Optional[str]:
@@ -754,21 +755,14 @@ class OverlayItem(pg.GraphicsObject):
         if o.shape == OverlayShape.RECT:
             br = o.bounding_rect()
             return br is not None and br.contains(logical_pos)
-        if o.shape == OverlayShape.POLYGON:
-            pts = o.points
-            if len(pts) >= 3:
-                path = QPainterPath()
-                path.moveTo(*pts[0])
-                for p in pts[1:]:
-                    path.lineTo(*p)
-                path.closeSubpath()
-                return path.contains(logical_pos)
-        if o.shape == OverlayShape.ELLIPSE:
-            if o.center and o.radii:
-                cx, cy = o.center
-                rx, ry = o.radii
-                if rx > 0 and ry > 0:
-                    return ((logical_pos.x() - cx) / rx) ** 2 + ((logical_pos.y() - cy) / ry) ** 2 <= 1.0
+        if o.shape == OverlayShape.DOT:
+            pt = o.center or (o.points[0] if o.points else None)
+            if pt is not None:
+                vx, vy = self._to_view(pt[0], pt[1])
+                sx, sy = self._get_scale()
+                dx_px = (pos.x() - vx) * sx
+                dy_px = (pos.y() - vy) * sy
+                return (dx_px * dx_px + dy_px * dy_px) <= (HIT_PX * HIT_PX)
         return False
 
     # ------------------------------------------------------------------
@@ -798,26 +792,6 @@ class OverlayItem(pg.GraphicsObject):
             t_new_0, f_new_0 = self._from_view(x0, y0)
             t_new_1, f_new_1 = self._from_view(x1, y1)
             o.points = [(min(t_new_0, t_new_1), min(f_new_0, f_new_1)), (max(t_new_0, t_new_1), max(f_new_0, f_new_1))]
-
-        elif o.shape == OverlayShape.ELLIPSE:
-            if o.center and o.radii:
-                rx, ry = self._to_view(*o.radii)
-                rx, ry = abs(rx), abs(ry)
-                if role == 'n': ry = max(1e-9, ry + dy)
-                if role == 's': ry = max(1e-9, ry - dy)
-                if role == 'e': rx = max(1e-9, rx + dx)
-                if role == 'w': rx = max(1e-9, rx - dx)
-                rt, rf = self._from_view(rx, ry)
-                o.radii = (abs(rt), abs(rf))
-                
-        elif o.shape == OverlayShape.POLYGON and role.startswith('p'):
-            try:
-                idx = int(role[1:])
-                if 0 <= idx < len(o.points):
-                    px, py = self._to_view(*o.points[idx])
-                    o.points[idx] = self._from_view(px + dx, py + dy)
-            except ValueError:
-                pass
         o.iq = None
         o.fs = None
 
@@ -875,7 +849,7 @@ class OverlayItem(pg.GraphicsObject):
     def mouseReleaseEvent(self, event) -> None:
         if self._drag_mode is not None and self._on_geometry_changed:
             o = self.overlay
-            self._on_geometry_changed(o.id, points=o.points, center=o.center, radii=o.radii)
+            self._on_geometry_changed(o.id, points=o.points, center=o.center)
         self._drag_mode = None
         self._drag_last = None
         event.accept()
@@ -916,8 +890,8 @@ class OverlayItem(pg.GraphicsObject):
         if handle:
             diag_fwd = {'tr', 'bl'}
             diag_bwd = {'tl', 'br'}
-            horz     = {'ml', 'mr', 'e', 'w'}
-            vert     = {'tm', 'bm', 'n', 's'}
+            horz     = {'ml', 'mr'}
+            vert     = {'tm', 'bm'}
             if handle in diag_fwd:
                 self.setCursor(Qt.CursorShape.SizeBDiagCursor)
             elif handle in diag_bwd:
@@ -926,8 +900,6 @@ class OverlayItem(pg.GraphicsObject):
                 self.setCursor(Qt.CursorShape.SizeHorCursor)
             elif handle in vert:
                 self.setCursor(Qt.CursorShape.SizeVerCursor)
-            elif handle.startswith('p'):
-                self.setCursor(Qt.CursorShape.CrossCursor)
         elif self._inside_shape(pos):
             self.setCursor(Qt.CursorShape.SizeAllCursor)
         else:
@@ -943,8 +915,17 @@ class OverlayItem(pg.GraphicsObject):
         if not self.overlay.display_str:
             self._label = None
             return
-        color = QColor(self.overlay.border_color or self.overlay.color)
-        self._label = pg.TextItem(text=self.overlay.display_str, color=color, anchor=(0.5, 0.5))
+        bc = QColor(self.overlay.border_color or self.overlay.color)
+        # Translucent dark pill with overlay-colored border and crisp light text
+        # guarantees high-contrast legibility over any RF noise or colormap.
+        self._label = pg.TextItem(
+            text=self.overlay.display_str,
+            color="#f5f7fa",
+            anchor=(0.5, 0.5),
+            fill=pg.mkBrush(18, 18, 22, 200),
+            border=pg.mkPen(bc, width=1),
+        )
+        self._label.setZValue(20)
 
     def attach_to_plot(self, plot_item: pg.PlotItem) -> None:
         self._plot_item = plot_item
@@ -978,6 +959,12 @@ class OverlayItem(pg.GraphicsObject):
         br = self.overlay.bounding_rect()
         if br is None:
             return QRectF()
+        if self.overlay.shape == OverlayShape.DOT:
+            vx, vy = self._to_view(br.x(), br.y())
+            sx, sy = self._get_scale()
+            r_px = max(6.0, float(self.overlay.border_width) + 4.0)
+            rx, ry = r_px / sx, r_px / sy
+            return QRectF(vx - rx, vy - ry, 2.0 * rx, 2.0 * ry)
         if getattr(self, 'waterfall', False):
             return QRectF(br.y(), br.x(), br.height(), br.width()).adjusted(-1e-15, -1e-15, 1e-15, 1e-15)
         return br.adjusted(-1e-15, -1e-15, 1e-15, 1e-15)
@@ -1000,8 +987,7 @@ class OverlayItem(pg.GraphicsObject):
 
         shape_painter = {
             OverlayShape.RECT:    self._paint_rect,
-            OverlayShape.POLYGON: self._paint_polygon,
-            OverlayShape.ELLIPSE: self._paint_ellipse,
+            OverlayShape.DOT:     self._paint_dot,
         }.get(overlay.shape, lambda p: None)
         shape_painter(painter)
 
@@ -1044,28 +1030,15 @@ class OverlayItem(pg.GraphicsObject):
             else:
                 painter.drawRect(br)
 
-    def _paint_polygon(self, painter: QPainter) -> None:
-        pts = self.overlay.points
-        if len(pts) < 3:
-            return
-        path = QPainterPath()
-        p0 = self._to_view(*pts[0])
-        path.moveTo(p0[0], p0[1])
-        for t, f in pts[1:]:
-            px, py = self._to_view(t, f)
-            path.lineTo(px, py)
-        path.closeSubpath()
-        painter.drawPath(path)
-
-    def _paint_ellipse(self, painter: QPainter) -> None:
+    def _paint_dot(self, painter: QPainter) -> None:
         o = self.overlay
-        if o.center and o.radii:
-            cx, cy = o.center
-            rx, ry = o.radii
-            if getattr(self, 'waterfall', False):
-                painter.drawEllipse(QPointF(cy, cx), ry, rx)
-            else:
-                painter.drawEllipse(QPointF(cx, cy), rx, ry)
+        pt = o.center or (o.points[0] if o.points else None)
+        if pt is None:
+            return
+        vx, vy = self._to_view(pt[0], pt[1])
+        sx, sy = self._get_scale()
+        r_px = max(5.0, float(o.border_width) + 3.0)
+        painter.drawEllipse(QPointF(vx, vy), r_px / sx, r_px / sy)
 
     # ------------------------------------------------------------------
     # Visibility

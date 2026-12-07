@@ -9,9 +9,10 @@ Accessible via the sidebar Logs button or the global keybind (default: 'L').
 
 from __future__ import annotations
 
+import collections
 import os
 import time
-from typing import List, Optional
+from typing import Deque, List, Optional
 
 from PyQt6 import QtCore, QtGui, QtWidgets
 from PyQt6.QtCore import Qt, QRegularExpression
@@ -44,6 +45,8 @@ from .themes import get_main_stylesheet, get_palette
 
 class LogHighlighter(QSyntaxHighlighter):
     """Fast syntax highlighter for log levels and timestamps."""
+
+    _HEADER_RX = QRegularExpression(r"^(\[\d{2}:\d{2}:\d{2}\])\s+(\[(ERROR|WARNING|WARN|DEBUG|INFO\s*)\])")
 
     def __init__(self, document: QtGui.QTextDocument, theme_name: str = "Dark"):
         super().__init__(document)
@@ -85,23 +88,28 @@ class LogHighlighter(QSyntaxHighlighter):
         if not text:
             return
 
-        # Highlight timestamp [HH:MM:SS]
-        if text.startswith("[") and len(text) >= 10 and text[9] == "]":
-            self.setFormat(0, 10, self.time_fmt)
+        m = self._HEADER_RX.match(text)
+        if not m.hasMatch():
+            # Fallback: still highlight leading timestamp if present
+            if text.startswith("[") and len(text) >= 10 and text[9] == "]":
+                self.setFormat(0, 10, self.time_fmt)
+            return
 
-        # Highlight log level [LEVEL]
-        if "[ERROR" in text:
-            idx = text.find("[ERROR")
-            self.setFormat(idx, 7, self.error_fmt)
-        elif "[WARN" in text:
-            idx = text.find("[WARN")
-            self.setFormat(idx, 6, self.warn_fmt)
-        elif "[DEBUG" in text:
-            idx = text.find("[DEBUG")
-            self.setFormat(idx, 7, self.debug_fmt)
-        elif "[INFO " in text:
-            idx = text.find("[INFO ")
-            self.setFormat(idx, 6, self.info_fmt)
+        # Highlight timestamp [HH:MM:SS]
+        self.setFormat(m.capturedStart(1), m.capturedLength(1), self.time_fmt)
+
+        # Highlight anchored log level badge [LEVEL] using exact matched length
+        lvl_start = m.capturedStart(2)
+        lvl_len = m.capturedLength(2)
+        lvl_name = m.captured(3).strip()
+        if lvl_name == "ERROR":
+            self.setFormat(lvl_start, lvl_len, self.error_fmt)
+        elif lvl_name in ("WARNING", "WARN"):
+            self.setFormat(lvl_start, lvl_len, self.warn_fmt)
+        elif lvl_name == "DEBUG":
+            self.setFormat(lvl_start, lvl_len, self.debug_fmt)
+        elif lvl_name == "INFO":
+            self.setFormat(lvl_start, lvl_len, self.info_fmt)
 
 
 class LogViewerDialog(QDialog):
@@ -113,7 +121,10 @@ class LogViewerDialog(QDialog):
         super().__init__(parent)
         self.parent_window = parent
         self.log_manager = LogManager.get_instance()
-        self._filtered_entries: List[LogEntry] = []
+        self._max_entries = int(getattr(self.log_manager, "_max_entries", 10000) or 10000)
+        self._filtered_entries: Deque[LogEntry] = collections.deque(maxlen=self._max_entries)
+        self._cached_query: str = ""
+        self._cached_regex: Optional[QRegularExpression] = None
 
         self.setWindowTitle("Application Logs — IQView")
         self.setSizeGripEnabled(True)
@@ -130,10 +141,27 @@ class LogViewerDialog(QDialog):
         ensure_button_fits(self.copy_btn, alt_texts=("Copy All", "Copied!"))
         auto_fit_dialog(self, preferred_size=(720, 440), min_size=(580, 320))
         self._populate_logs()
+        self._live_connected = False
 
-        # Connect live log streaming
+    def _connect_live_logs(self) -> None:
+        if self._live_connected:
+            return
         self.log_manager.emitter.entry_added.connect(self._on_entry_added)
         self.log_manager.emitter.cleared.connect(self._on_logs_cleared)
+        self._live_connected = True
+
+    def disconnect_live_logs(self) -> None:
+        if not self._live_connected:
+            return
+        try:
+            self.log_manager.emitter.entry_added.disconnect(self._on_entry_added)
+        except (TypeError, RuntimeError):
+            pass
+        try:
+            self.log_manager.emitter.cleared.disconnect(self._on_logs_cleared)
+        except (TypeError, RuntimeError):
+            pass
+        self._live_connected = False
 
     def _build_ui(self) -> None:
         root_lyt = QVBoxLayout(self)
@@ -181,6 +209,7 @@ class LogViewerDialog(QDialog):
         self.text_edit = QPlainTextEdit()
         self.text_edit.setReadOnly(True)
         self.text_edit.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
+        self.text_edit.setMaximumBlockCount(self._max_entries)
 
         # Monospace font
         fixed_font = QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont)
@@ -252,6 +281,20 @@ class LogViewerDialog(QDialog):
         if hasattr(self, "highlighter"):
             self.highlighter.set_theme(theme_name)
 
+    def refresh_theme(self, theme_name: Optional[str] = None) -> None:
+        """Alias for apply_theme() matching the app-wide theme refresh protocol."""
+        self.apply_theme(theme_name)
+
+    def _compile_query(self, query: str) -> Optional[QRegularExpression]:
+        if query != self._cached_query:
+            self._cached_query = query
+            if query:
+                rx = QRegularExpression(query, QRegularExpression.PatternOption.CaseInsensitiveOption)
+                self._cached_regex = rx if rx.isValid() else None
+            else:
+                self._cached_regex = None
+        return self._cached_regex
+
     def _matches_filter(self, entry: LogEntry, query: str, level_choice: str, stream_choice: str) -> bool:
         """Check if an entry passes the active filter criteria."""
         # 1. Stream filter
@@ -273,10 +316,17 @@ class LogViewerDialog(QDialog):
             if lvl != "DEBUG":
                 return False
 
-        # 3. Text query
+        # 3. Text / regex query
         if query:
-            if query.lower() not in entry.message.lower() and query.lower() not in entry.format_line().lower():
-                return False
+            rx = self._compile_query(query)
+            formatted = entry.format_line()
+            if rx is not None:
+                if not rx.match(entry.message).hasMatch() and not rx.match(formatted).hasMatch():
+                    return False
+            else:
+                q_low = query.lower()
+                if q_low not in entry.message.lower() and q_low not in formatted.lower():
+                    return False
 
         return True
 
@@ -287,10 +337,10 @@ class LogViewerDialog(QDialog):
         stream_choice = self.stream_combo.currentText()
 
         all_entries = self.log_manager.get_entries()
-        self._filtered_entries = [
-            e for e in all_entries
-            if self._matches_filter(e, query, level_choice, stream_choice)
-        ]
+        self._filtered_entries = collections.deque(
+            (e for e in all_entries if self._matches_filter(e, query, level_choice, stream_choice)),
+            maxlen=self._max_entries,
+        )
 
         text = "\n".join(e.format_line() for e in self._filtered_entries)
 
@@ -305,8 +355,16 @@ class LogViewerDialog(QDialog):
         self._update_status()
 
     def _update_status(self) -> None:
-        total = len(self.log_manager.get_entries())
-        showing = len(self._filtered_entries)
+        all_entries = self.log_manager.get_entries()
+        total = len(all_entries)
+        # Drop any filtered entries that have already been evicted from the ring buffer
+        if all_entries and self._filtered_entries:
+            oldest_ts = all_entries[0].timestamp
+            while self._filtered_entries and self._filtered_entries[0].timestamp < oldest_ts:
+                self._filtered_entries.popleft()
+        elif not all_entries:
+            self._filtered_entries.clear()
+        showing = min(len(self._filtered_entries), total)
         if total == showing:
             self.status_lbl.setText(f"{total:,} log entries")
         else:
@@ -378,6 +436,15 @@ class LogViewerDialog(QDialog):
         super().showEvent(event)
         self.apply_theme()
         self._populate_logs()
+        self._connect_live_logs()
+
+    def hideEvent(self, event: QtGui.QHideEvent) -> None:
+        self.disconnect_live_logs()
+        super().hideEvent(event)
+
+    def closeEvent(self, event: QtGui.QCloseEvent) -> None:
+        self.disconnect_live_logs()
+        super().closeEvent(event)
 
     def keyPressEvent(self, event: QtGui.QKeyEvent) -> None:
         if event.key() == Qt.Key.Key_Escape:

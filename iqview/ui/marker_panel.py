@@ -239,12 +239,14 @@ class MarkerPanel(QFrame):
         self.grid.addWidget(self.row2_label, 2, 0, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         self.grid.addWidget(self.row3_label, 3, 0, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
 
-        # Edit Widgets
+        # Edit Widgets — adaptive width so 100 MHz / GHz space-grouped values
+        # (e.g. "2 451 876 543.000 000") never truncate mid-digit while keeping
+        # compact minimum width on narrower windows.
         self.widgets = []
         for i in range(2):
-            sam_edit = FormattedLineEdit(); sam_edit.setFixedWidth(114); sam_edit.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            sec_edit = FormattedLineEdit(); sec_edit.setFixedWidth(114); sec_edit.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            inv_edit = FormattedLineEdit(); inv_edit.setFixedWidth(114); inv_edit.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            sam_edit = FormattedLineEdit(); sam_edit.setMinimumWidth(134); sam_edit.setMaximumWidth(168); sam_edit.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            sec_edit = FormattedLineEdit(); sec_edit.setMinimumWidth(134); sec_edit.setMaximumWidth(168); sec_edit.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            inv_edit = FormattedLineEdit(); inv_edit.setMinimumWidth(134); inv_edit.setMaximumWidth(168); inv_edit.setAlignment(Qt.AlignmentFlag.AlignCenter)
             
             sam_edit.setObjectName(f"m{i}_sam")
             sec_edit.setObjectName(f"m{i}_sec")
@@ -260,19 +262,23 @@ class MarkerPanel(QFrame):
             self.widgets.append({'sam': sam_edit, 'sec': sec_edit, 'inv': inv_edit})
 
         # Delta/Center Edits
-        self.delta_sam = FormattedLineEdit(); self.delta_sam.setFixedWidth(114); self.delta_sam.setObjectName("delta_sam"); self.delta_sam.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.delta_sec = FormattedLineEdit(); self.delta_sec.setFixedWidth(114); self.delta_sec.setObjectName("delta_sec"); self.delta_sec.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.delta_inv = FormattedLineEdit(); self.delta_inv.setFixedWidth(114); self.delta_inv.setObjectName("delta_inv"); self.delta_inv.setAlignment(Qt.AlignmentFlag.AlignCenter); self.delta_inv.setReadOnly(True)
+        self.delta_sam = FormattedLineEdit(); self.delta_sam.setMinimumWidth(134); self.delta_sam.setMaximumWidth(168); self.delta_sam.setObjectName("delta_sam"); self.delta_sam.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.delta_sec = FormattedLineEdit(); self.delta_sec.setMinimumWidth(134); self.delta_sec.setMaximumWidth(168); self.delta_sec.setObjectName("delta_sec"); self.delta_sec.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.delta_inv = FormattedLineEdit(); self.delta_inv.setMinimumWidth(134); self.delta_inv.setMaximumWidth(168); self.delta_inv.setObjectName("delta_inv"); self.delta_inv.setAlignment(Qt.AlignmentFlag.AlignCenter); self.delta_inv.setReadOnly(True)
         
-        self.center_sam = FormattedLineEdit(); self.center_sam.setFixedWidth(114); self.center_sam.setObjectName("center_sam"); self.center_sam.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.center_sec = FormattedLineEdit(); self.center_sec.setFixedWidth(114); self.center_sec.setObjectName("center_sec"); self.center_sec.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.center_inv = FormattedLineEdit(); self.center_inv.setFixedWidth(114); self.center_inv.setObjectName("center_inv"); self.center_inv.setAlignment(Qt.AlignmentFlag.AlignCenter); self.center_inv.setReadOnly(True)
+        self.center_sam = FormattedLineEdit(); self.center_sam.setMinimumWidth(134); self.center_sam.setMaximumWidth(168); self.center_sam.setObjectName("center_sam"); self.center_sam.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.center_sec = FormattedLineEdit(); self.center_sec.setMinimumWidth(134); self.center_sec.setMaximumWidth(168); self.center_sec.setObjectName("center_sec"); self.center_sec.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.center_inv = FormattedLineEdit(); self.center_inv.setMinimumWidth(134); self.center_inv.setMaximumWidth(168); self.center_inv.setObjectName("center_inv"); self.center_inv.setAlignment(Qt.AlignmentFlag.AlignCenter); self.center_inv.setReadOnly(True)
         
         for w in [self.delta_sam, self.delta_sec, self.center_sam, self.center_sec]:
             w.returnPressed.connect(self.parent_window.marker_edit_finished)
             
         self.grid.addWidget(self.delta_sam, 1, 3); self.grid.addWidget(self.delta_sec, 2, 3); self.grid.addWidget(self.delta_inv, 3, 3)
         self.grid.addWidget(self.center_sam, 1, 4); self.grid.addWidget(self.center_sec, 2, 4); self.grid.addWidget(self.center_inv, 3, 4)
+
+        for col in (1, 2, 3, 4):
+            self.grid.setColumnStretch(col, 4)
+        self.grid.setColumnStretch(6, 1)
 
         # Connect locks to parent
         self.btn_lock_m1.toggled.connect(self.on_lock_m1_toggled)
@@ -310,9 +316,14 @@ class MarkerPanel(QFrame):
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
         self.scroll.setFrameShape(QFrame.Shape.NoFrame)
-        self.scroll.setStyleSheet("background: transparent;")
+        self.scroll.setStyleSheet(
+            "QScrollArea { background: transparent; border: none; }"
+            "QScrollArea > QWidget#qt_scrollarea_viewport { background: transparent; }"
+        )
         
         self.scroll_content = QWidget()
+        self.scroll_content.setObjectName("mp_scroll_content")
+        self.scroll_content.setStyleSheet("QWidget#mp_scroll_content { background: transparent; }")
         self.scroll_layout = QVBoxLayout(self.scroll_content)
         self.scroll_layout.setContentsMargins(0, 0, 10, 0)
         self.scroll_layout.setSpacing(4)
@@ -363,12 +374,17 @@ class MarkerPanel(QFrame):
         self.overlay_scroll = QScrollArea()
         self.overlay_scroll.setWidgetResizable(True)
         self.overlay_scroll.setFrameShape(QFrame.Shape.NoFrame)
-        self.overlay_scroll.setStyleSheet("background: transparent;")
+        self.overlay_scroll.setStyleSheet(
+            "QScrollArea { background: transparent; border: none; }"
+            "QScrollArea > QWidget#qt_scrollarea_viewport { background: transparent; }"
+        )
         
         self.overlay_scroll_content = QWidget()
+        self.overlay_scroll_content.setObjectName("mp_scroll_content")
+        self.overlay_scroll_content.setStyleSheet("QWidget#mp_scroll_content { background: transparent; }")
         self.overlay_scroll_layout = QVBoxLayout(self.overlay_scroll_content)
         self.overlay_scroll_layout.setContentsMargins(0, 0, 10, 0)
-        self.overlay_scroll_layout.setSpacing(4)
+        self.overlay_scroll_layout.setSpacing(2)
         self.overlay_scroll_layout.addStretch()
         
         self.overlay_scroll.setWidget(self.overlay_scroll_content)
@@ -390,21 +406,25 @@ class MarkerPanel(QFrame):
         self.cb_quick_plugin = QComboBox()
         self.cb_quick_plugin.setFixedHeight(24)
         self.cb_quick_plugin.setMinimumWidth(160)
+        self.cb_quick_plugin.setPlaceholderText("Select a plugin…")
         self.cb_quick_plugin.setToolTip("Quick-select a plugin or chain to run/configure")
         self.cb_quick_plugin.currentIndexChanged.connect(self._on_quick_plugin_changed)
 
-        self.btn_quick_run = QPushButton("▶ Run")
-        self.btn_quick_run.setFixedHeight(24)
+        self.btn_quick_run = QPushButton("")
+        self.btn_quick_run.setFixedSize(26, 24)
+        self.btn_quick_run.setIconSize(QSize(14, 14))
         self.btn_quick_run.setToolTip("Run the selected plugin in the active scope")
         self.btn_quick_run.setStyleSheet(
-            "QPushButton { color: #00cc66; font-weight: bold; border: 1px solid #00cc66; border-radius: 4px; padding: 2px 8px; }"
+            "QPushButton { border: 1px solid #00cc66; border-radius: 4px; padding: 0px; }"
             "QPushButton:hover { background: rgba(0,204,102,0.2); }"
+            "QPushButton:disabled { border-color: #444444; }"
         )
         self.btn_quick_run.clicked.connect(self._on_quick_run_clicked)
 
-        self.btn_quick_config = QPushButton("⚙")
+        self.btn_quick_config = QPushButton("")
         self.btn_quick_config.setFixedSize(26, 24)
-        self.btn_quick_config.setStyleSheet("QPushButton { padding: 0px; font-size: 13px; font-weight: bold; }")
+        self.btn_quick_config.setIconSize(QSize(14, 14))
+        self.btn_quick_config.setStyleSheet("QPushButton { padding: 0px; }")
         self.btn_quick_config.setToolTip("Configure selected plugin parameters")
         self.btn_quick_config.clicked.connect(self._on_quick_config_clicked)
         
@@ -462,9 +482,14 @@ class MarkerPanel(QFrame):
         self.plugins_scroll = QScrollArea()
         self.plugins_scroll.setWidgetResizable(True)
         self.plugins_scroll.setFrameShape(QFrame.Shape.NoFrame)
-        self.plugins_scroll.setStyleSheet("background: transparent;")
+        self.plugins_scroll.setStyleSheet(
+            "QScrollArea { background: transparent; border: none; }"
+            "QScrollArea > QWidget#qt_scrollarea_viewport { background: transparent; }"
+        )
         
         self.plugins_scroll_content = QWidget()
+        self.plugins_scroll_content.setObjectName("mp_scroll_content")
+        self.plugins_scroll_content.setStyleSheet("QWidget#mp_scroll_content { background: transparent; }")
         self.plugins_scroll_layout = QVBoxLayout(self.plugins_scroll_content)
         self.plugins_scroll_layout.setContentsMargins(0, 0, 10, 0)
         self.plugins_scroll_layout.setSpacing(4)
@@ -484,7 +509,9 @@ class MarkerPanel(QFrame):
             self.btn_bpf, self.btn_overlay, self.btn_plugins,
             self.btn_lock_m1, self.btn_lock_m2, self.btn_lock_delta, self.btn_lock_center,
             self.cb_bpf, self.cb_bsf,
+            self.cb_overlay_shape,
             self.btn_manual_overlay, self.btn_clear_overlays_overlay,
+            self.cb_quick_plugin, self.cb_plugin_scope,
             self.btn_quick_run, self.btn_quick_config,
             self.btn_plugin_studio,
             self.btn_load_plugin, self.btn_clear_overlays_plugins,
@@ -540,7 +567,7 @@ class MarkerPanel(QFrame):
         self.btn_home.setToolTip(format_tooltip_with_keybind(
             "Reset Zoom (Home)", _kb("keybinds/reset_zoom", "R")))
         self.btn_bpf.setToolTip(format_tooltip_with_keybind(
-            "BPF / BSF Selection Mode (Double-click to clear)", _kb("keybinds/filter_mode", "B")))
+            "BPF / BSF Filter Mode (Double-click to clear)", _kb("keybinds/filter_mode", "B")))
         self.btn_overlay.setToolTip(format_tooltip_with_keybind(
             "Overlay Mode — click or drag to place a shape", _kb("keybinds/overlay_mode", "O")))
         self.btn_plugins.setToolTip(format_tooltip_with_keybind(
@@ -577,10 +604,18 @@ class MarkerPanel(QFrame):
         theme = self.parent_window.settings_mgr.get("ui/theme", "Light") if hasattr(self, 'parent_window') else "Light"
         return get_theme_icon(name, theme)
 
+    def _resolve_lock_mode(self, mode=None):
+        """Resolve *mode* (or current_mode) to a valid lock_states key, or None."""
+        target = mode if mode else self.current_mode
+        if target in ('ZOOM', 'MOVE'):
+            target = getattr(self, 'last_marker_mode', 'TIME')
+        return target if target in self.lock_states else None
+
     def _clear_marker_locks(self, mode=None, keep=None):
         """Uncheck all marker-position locks except the one named in `keep`."""
-        target_mode = mode if mode else self.current_mode
-        if target_mode not in self.lock_states: return
+        target_mode = self._resolve_lock_mode(mode)
+        if target_mode is None:
+            return
 
         for key, btn in [
             ('m1',     self.btn_lock_m1),
@@ -604,36 +639,45 @@ class MarkerPanel(QFrame):
         self.btn_lock_delta.setEnabled(can_pair_lock)
         self.btn_lock_center.setEnabled(can_pair_lock)
         
-        # If a marker was removed, ensure its lock is released
-        if not m1_placed and self.btn_lock_m1.isChecked(): self.on_lock_m1_toggled(False)
-        if not m2_placed and self.btn_lock_m2.isChecked(): self.on_lock_m2_toggled(False)
-        if not can_pair_lock:
-            if self.btn_lock_delta.isChecked(): self.on_lock_delta_toggled(False)
-            if self.btn_lock_center.isChecked(): self.on_lock_center_toggled(False)
+        # If a marker was removed, visually uncheck and clear lock state without re-entrant signals
+        target_mode = self._resolve_lock_mode()
+        for allowed, key, btn in (
+            (m1_placed, 'm1', self.btn_lock_m1),
+            (m2_placed, 'm2', self.btn_lock_m2),
+            (can_pair_lock, 'delta', self.btn_lock_delta),
+            (can_pair_lock, 'center', self.btn_lock_center),
+        ):
+            if not allowed and btn.isChecked():
+                btn.blockSignals(True)
+                btn.setChecked(False)
+                btn.blockSignals(False)
+                if target_mode is not None and target_mode in self.lock_states:
+                    self.lock_states[target_mode][key] = False
+
+    def _toggle_lock_key(self, key, btn, checked):
+        target_mode = self._resolve_lock_mode()
+        if target_mode is None:
+            if checked:
+                btn.blockSignals(True)
+                btn.setChecked(False)
+                btn.blockSignals(False)
+            return
+        self.lock_states[target_mode][key] = checked
+        if checked:
+            self._clear_marker_locks(mode=target_mode, keep=key)
+        self.parent_window.handle_lock_change(key, checked)
 
     def on_lock_delta_toggled(self, checked):
-        self.lock_states[self.current_mode]['delta'] = checked
-        if checked:
-            self._clear_marker_locks(keep='delta')
-        self.parent_window.handle_lock_change('delta', checked)
+        self._toggle_lock_key('delta', self.btn_lock_delta, checked)
 
     def on_lock_center_toggled(self, checked):
-        self.lock_states[self.current_mode]['center'] = checked
-        if checked:
-            self._clear_marker_locks(keep='center')
-        self.parent_window.handle_lock_change('center', checked)
+        self._toggle_lock_key('center', self.btn_lock_center, checked)
 
     def on_lock_m1_toggled(self, checked):
-        self.lock_states[self.current_mode]['m1'] = checked
-        if checked:
-            self._clear_marker_locks(keep='m1')
-        self.parent_window.handle_lock_change('m1', checked)
+        self._toggle_lock_key('m1', self.btn_lock_m1, checked)
 
     def on_lock_m2_toggled(self, checked):
-        self.lock_states[self.current_mode]['m2'] = checked
-        if checked:
-            self._clear_marker_locks(keep='m2')
-        self.parent_window.handle_lock_change('m2', checked)
+        self._toggle_lock_key('m2', self.btn_lock_m2, checked)
 
     def on_filter_clicked(self):
         """Handle BPF/BSF exclusivity and notify parent."""
@@ -656,12 +700,14 @@ class MarkerPanel(QFrame):
         m2 = self.btn_lock_m2.isChecked()
         if not m1 and not m2:
             return  # neither locked — nothing to flip
+        target_mode = self._resolve_lock_mode()
         self.btn_lock_m1.blockSignals(True)
         self.btn_lock_m2.blockSignals(True)
         self.btn_lock_m1.setChecked(m2)
         self.btn_lock_m2.setChecked(m1)
-        self.lock_states[self.current_mode]['m1'] = m2
-        self.lock_states[self.current_mode]['m2'] = m1
+        if target_mode is not None:
+            self.lock_states[target_mode]['m1'] = m2
+            self.lock_states[target_mode]['m2'] = m1
         self.btn_lock_m1.blockSignals(False)
         self.btn_lock_m2.blockSignals(False)
 
@@ -769,7 +815,7 @@ class MarkerPanel(QFrame):
         self.delta_inv.setVisible(should_show)
         self.center_inv.setVisible(should_show)
             
-        # Sync lock UI with saved state for this display mode
+        # Sync lock checked state for this display mode (enablement is governed by set_locks_enabled)
         if display_mode in self.lock_states:
             for key, btn in [
                 ('m1',     self.btn_lock_m1),
@@ -780,7 +826,6 @@ class MarkerPanel(QFrame):
                 locked = self.lock_states[display_mode].get(key, False)
                 btn.blockSignals(True)
                 btn.setChecked(locked)
-                btn.setEnabled(True)
                 btn.blockSignals(False)
         else:
             for btn in [self.btn_lock_m1, self.btn_lock_m2, self.btn_lock_delta, self.btn_lock_center]:
@@ -800,27 +845,33 @@ class MarkerPanel(QFrame):
         if not hasattr(self, '_overlay_header_widget'):
             hw = QWidget()
             hl = QHBoxLayout(hw)
-            hl.setContentsMargins(5, 2, 5, 2)
+            hl.setContentsMargins(9, 2, 15, 2)
             hl.setSpacing(8)
             l_id   = QLabel("#");          l_id.setFixedWidth(22);  l_id.setObjectName("header_label")
-            l_sh   = QLabel("Shape");      l_sh.setObjectName("header_label"); l_sh.setFixedWidth(40)
+            l_sh   = QLabel("Shape");      l_sh.setObjectName("header_label"); l_sh.setFixedWidth(68)
             l_tag  = QLabel("Tag");        l_tag.setObjectName("header_label")
             hl.addWidget(l_id)
             hl.addWidget(l_sh)
             hl.addWidget(l_tag, 1)
             self._overlay_header_widget = hw
-            self.overlay_scroll_layout.insertWidget(0, hw)
+            # Pin header above the scroll area so column titles stay sticky while scrolling
+            self.overlay_layout.insertWidget(1, hw)
 
         # Sync row count
         while len(self._overlay_rows) > len(overlays):
             rd = self._overlay_rows.pop()
+            rd['widget'].hide()
+            rd['widget'].setParent(None)
             rd['widget'].deleteLater()
         while len(self._overlay_rows) < len(overlays):
             from PyQt6.QtWidgets import QLineEdit
             i   = len(self._overlay_rows)
             row = QWidget()
+            row.setObjectName("overlay_row")
+            row.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+            row.setFixedHeight(30)
             rl  = QHBoxLayout(row)
-            rl.setContentsMargins(5, 0, 5, 0)
+            rl.setContentsMargins(6, 2, 6, 2)
             rl.setSpacing(8)
 
             lbl_id  = QLabel(f"{i+1}")
@@ -828,45 +879,57 @@ class MarkerPanel(QFrame):
             lbl_id.setStyleSheet("color: #008800; font-weight: bold;")
 
             lbl_shape = QLabel("RECT")
-            lbl_shape.setFixedWidth(40)
+            lbl_shape.setFixedWidth(68)
 
             edit_tag = QLineEdit()
             edit_tag.setFixedHeight(24)
             edit_tag.setPlaceholderText("...")
 
-            btn_inspect = QPushButton("Inspect")
-            btn_inspect.setFixedHeight(24)
+            btn_inspect = QPushButton("")
+            btn_inspect.setFixedSize(26, 24)
+            btn_inspect.setIconSize(QSize(14, 14))
+            btn_inspect.setStyleSheet("QPushButton { padding: 0px; }")
             btn_inspect.setToolTip("Inspect overlay metadata, full text/bits, and narrowband IQ")
 
-            btn_orbit = QPushButton("Open in OrBit")
-            btn_orbit.setFixedHeight(24)
+            btn_orbit = QPushButton("")
+            btn_orbit.setFixedSize(26, 24)
+            btn_orbit.setIconSize(QSize(14, 14))
             btn_orbit.setToolTip("Open this overlay's demodulated bits (metadata['bits']) in OrBit")
             btn_orbit.setStyleSheet(
-                "QPushButton { border: 1px solid #9333ea; color: #a855f7; border-radius: 4px; padding: 1px 6px; }"
-                "QPushButton:hover { background: rgba(147,51,234,0.16); }"
+                "QPushButton { border: 1px solid #0ea5e9; border-radius: 4px; padding: 0px; }"
+                "QPushButton:hover { background: rgba(14,165,233,0.16); }"
             )
             btn_orbit.setVisible(False)
 
-            btn_vis = QPushButton("Hide")
-            btn_vis.setFixedHeight(24)
-            btn_vis.setToolTip("Toggle Visibility")
+            btn_vis = QPushButton("")
+            btn_vis.setFixedSize(26, 24)
+            btn_vis.setIconSize(QSize(14, 14))
+            btn_vis.setStyleSheet("QPushButton { padding: 0px; }")
+            btn_vis.setToolTip("Hide overlay")
 
-            btn_lock = QPushButton("Lock")
-            btn_lock.setFixedHeight(24)
+            btn_lock = QPushButton("")
+            btn_lock.setFixedSize(26, 24)
+            btn_lock.setIconSize(QSize(14, 14))
+            btn_lock.setStyleSheet("QPushButton { padding: 0px; }")
             btn_lock.setToolTip("Lock overlay (prevent move/resize)")
 
-            btn_edit = QPushButton("Edit")
-            btn_edit.setFixedHeight(24)
+            btn_edit = QPushButton("")
+            btn_edit.setFixedSize(26, 24)
+            btn_edit.setIconSize(QSize(14, 14))
+            btn_edit.setStyleSheet("QPushButton { padding: 0px; }")
             btn_edit.setToolTip("Edit overlay properties")
 
-            btn_del = QPushButton("Del")
-            btn_del.setFixedHeight(24)
+            btn_del = QPushButton("")
+            btn_del.setFixedSize(26, 24)
+            btn_del.setIconSize(QSize(14, 14))
             btn_del.setToolTip("Delete overlay")
             btn_del.setStyleSheet("""
-                QPushButton { background: none; color: #ff4444; font-weight: bold;
-                              font-size: 11px; border-radius: 4px; border: 1px solid #ff4444; padding: 1px 6px; }
+                QPushButton { background: none; border-radius: 4px; border: 1px solid #ff4444; padding: 0px; }
                 QPushButton:hover { background: rgba(255,68,68,0.2); }
             """)
+
+            for b in (btn_inspect, btn_orbit, btn_vis, btn_lock, btn_edit, btn_del):
+                b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
 
             rl.addWidget(lbl_id)
             rl.addWidget(lbl_shape)
@@ -898,14 +961,41 @@ class MarkerPanel(QFrame):
             self._overlay_rows.append(rd_entry)
 
         # Update data
+        from iqview.utils.orbit_bridge import overlay_has_bits
+        from .widgets import make_monochrome_svg_icon, make_orbit_svg_icon
+        theme_now = self.parent_window.settings_mgr.get("ui/theme", "Dark") if hasattr(self.parent_window, 'settings_mgr') else "Dark"
+        p_ov = get_palette(theme_now)
+        amber_col = "#cc6600" if theme_now == "Light" else "#ffaa00"
+        inspect_blue = "#0077cc" if theme_now == "Light" else "#00aaff"
+        orbit_border = "#0284c7" if theme_now == "Light" else "#0ea5e9"
+        icon_inspect_hi = make_monochrome_svg_icon("inspect", inspect_blue, 14)
+        icon_inspect_lo = make_monochrome_svg_icon("inspect", p_ov.text_main, 14)
+        icon_orbit = make_orbit_svg_icon(theme_now, 14)
+        icon_eye = make_monochrome_svg_icon("eye", p_ov.text_main, 14)
+        icon_eye_off = make_monochrome_svg_icon("eye_off", p_ov.text_dim, 14)
+        icon_locked = make_monochrome_svg_icon("lock", amber_col, 14)
+        icon_unlocked = make_monochrome_svg_icon("unlock", p_ov.text_main, 14)
+        icon_edit = make_monochrome_svg_icon("edit", p_ov.text_main, 14)
+        icon_trash = make_monochrome_svg_icon("trash", "#ff4444", 14)
+
+        any_has_bits = any(overlay_has_bits(o) for o in overlays)
         for i, overlay in enumerate(overlays):
             rd = self._overlay_rows[i]
             rd['overlay_id'] = overlay.id
             rd['widget'].setVisible(True)
             rd['lbl_id'].setText(str(i + 1))
-            rd['lbl_id'].setStyleSheet(
-                f"color: {overlay.border_color or overlay.color or '#008800'}; font-weight: bold;"
-            )
+            raw_col = overlay.border_color or overlay.color or '#008800'
+            qc = QColor(raw_col)
+            if qc.isValid():
+                luma = 0.299 * qc.red() + 0.587 * qc.green() + 0.114 * qc.blue()
+                if theme_now == "Light" and luma > 165:
+                    qc = qc.darker(190)
+                elif theme_now != "Light" and luma < 75:
+                    qc = qc.lighter(190)
+                idx_col = qc.name()
+            else:
+                idx_col = raw_col
+            rd['lbl_id'].setStyleSheet(f"color: {idx_col}; font-weight: bold;")
             shape_str = overlay.shape.value if hasattr(overlay.shape, 'value') else str(overlay.shape)
             rd['lbl_shape'].setText(shape_str)
             rd['edit_tag'].blockSignals(True)
@@ -920,26 +1010,39 @@ class MarkerPanel(QFrame):
             rd['edit_tag'].blockSignals(False)
 
             has_meta_or_iq = bool(getattr(overlay, 'metadata', None)) or (getattr(overlay, 'iq', None) is not None)
+            rd['btn_inspect'].setIcon(icon_inspect_hi if has_meta_or_iq else icon_inspect_lo)
             rd['btn_inspect'].setStyleSheet(
-                "QPushButton { border: 1px solid #00aaff; color: #00aaff; border-radius: 4px; padding: 2px 6px; }"
+                f"QPushButton {{ border: 1px solid {inspect_blue}; border-radius: 4px; padding: 0px; }}"
                 "QPushButton:hover { background: rgba(0,170,255,0.15); }"
-                if has_meta_or_iq else ""
+                if has_meta_or_iq else "QPushButton { padding: 0px; }"
             )
 
-            from iqview.utils.orbit_bridge import overlay_has_bits
             has_bits = overlay_has_bits(overlay)
+            sp_orbit = rd['btn_orbit'].sizePolicy()
+            if sp_orbit.retainSizeWhenHidden() != any_has_bits:
+                sp_orbit.setRetainSizeWhenHidden(any_has_bits)
+                rd['btn_orbit'].setSizePolicy(sp_orbit)
+            rd['btn_orbit'].setIcon(icon_orbit)
+            rd['btn_orbit'].setStyleSheet(
+                f"QPushButton {{ border: 1px solid {orbit_border}; border-radius: 4px; padding: 0px; }}"
+                "QPushButton:hover { background: rgba(14,165,233,0.16); }"
+            )
             rd['btn_orbit'].setVisible(has_bits)
 
-            rd['btn_vis'].setText("Hide" if overlay.visible else "Show")
+            rd['btn_vis'].setIcon(icon_eye if overlay.visible else icon_eye_off)
+            rd['btn_vis'].setToolTip("Hide overlay" if overlay.visible else "Show overlay")
 
             # Lock button — highlight when locked
             is_locked = getattr(overlay, 'locked', False)
-            rd['btn_lock'].setText("Unlk" if is_locked else "Lock")
+            rd['btn_lock'].setIcon(icon_locked if is_locked else icon_unlocked)
+            rd['btn_lock'].setToolTip("Unlock overlay" if is_locked else "Lock overlay (prevent move/resize)")
             rd['btn_lock'].setStyleSheet(
-                "QPushButton { border: 1px solid #ffaa00; color: #ffaa00; border-radius:4px; }"
+                f"QPushButton {{ border: 1px solid {amber_col}; border-radius: 4px; padding: 0px; }}"
                 "QPushButton:hover { background: rgba(255,170,0,0.15); }"
-                if is_locked else ""
+                if is_locked else "QPushButton { padding: 0px; }"
             )
+            rd['btn_edit'].setIcon(icon_edit)
+            rd['btn_del'].setIcon(icon_trash)
 
             oid = overlay.id
             try: rd['edit_tag'].editingFinished.disconnect()
@@ -961,10 +1064,8 @@ class MarkerPanel(QFrame):
             rd['btn_inspect'].clicked.connect(lambda _, o=oid: self.parent_window.inspect_overlay(o))
             if hasattr(self.parent_window, 'open_overlay_in_orbit'):
                 rd['btn_orbit'].clicked.connect(lambda _, o=oid: self.parent_window.open_overlay_in_orbit(o))
-            rd['btn_vis'].clicked.connect(lambda _, o=oid: self.parent_window.update_overlay(
-                o, visible=not self.parent_window._get_overlay_by_id(o).visible))
-            rd['btn_lock'].clicked.connect(lambda _, o=oid: self.parent_window.update_overlay(
-                o, locked=not getattr(self.parent_window._get_overlay_by_id(o), 'locked', False)))
+            rd['btn_vis'].clicked.connect(lambda _, o=oid: self._toggle_overlay_visible(o))
+            rd['btn_lock'].clicked.connect(lambda _, o=oid: self._toggle_overlay_locked(o))
             rd['btn_edit'].clicked.connect(lambda _, o=oid: self._on_overlay_edit(o))
             rd['btn_del'].clicked.connect(lambda _, o=oid: self.parent_window.remove_overlay(o))
 
@@ -980,26 +1081,78 @@ class MarkerPanel(QFrame):
         """Highlight the row matching *overlay_id* and optionally scroll it into view."""
         if not hasattr(self, '_overlay_rows'):
             return
+        theme_now = (
+            self.parent_window.settings_mgr.get("ui/theme", "Dark")
+            if hasattr(self.parent_window, 'settings_mgr')
+            else "Dark"
+        )
+        is_light = (theme_now == "Light")
+        accent = "#0077cc" if is_light else "#00aaff"
+        border_col = "rgba(0, 119, 204, 0.55)" if is_light else "rgba(0, 170, 255, 0.55)"
+        bg_tint = "rgba(0, 119, 204, 0.07)" if is_light else "rgba(0, 170, 255, 0.08)"
+
+        sel_style = (
+            f"QWidget#overlay_row {{"
+            f" background: {bg_tint};"
+            f" border: 1px solid {border_col};"
+            f" border-left: 3px solid {accent};"
+            f" border-radius: 4px;"
+            f"}}"
+        )
+        unsel_style = (
+            "QWidget#overlay_row {"
+            " background: transparent;"
+            " border: 1px solid transparent;"
+            " border-left: 3px solid transparent;"
+            " border-radius: 4px;"
+            "}"
+        )
+
         target_widget = None
         for rd in self._overlay_rows:
             oid = rd.get('overlay_id')
             is_sel = (oid is not None and oid == overlay_id)
             if is_sel:
-                rd['widget'].setStyleSheet(
-                    "background: rgba(0, 170, 255, 0.18); border-radius: 4px;"
-                )
+                rd['widget'].setStyleSheet(sel_style)
+                rd['lbl_shape'].setStyleSheet(f"color: {accent}; font-weight: bold;")
                 target_widget = rd['widget']
             else:
-                rd['widget'].setStyleSheet("")
+                rd['widget'].setStyleSheet(unsel_style)
+                rd['lbl_shape'].setStyleSheet("")
 
         if scroll_to_row and target_widget is not None and hasattr(self, 'overlay_scroll'):
             self.overlay_scroll.ensureWidgetVisible(target_widget, 0, 24)
-            from PyQt6.QtCore import QTimer
-            QTimer.singleShot(
-                0,
-                lambda w=target_widget: self.overlay_scroll.ensureWidgetVisible(w, 0, 24)
-                if w is not None else None,
-            )
+            self._scroll_target_overlay_id = overlay_id
+            if not hasattr(self, '_scroll_ensure_timer') or self._scroll_ensure_timer is None:
+                from PyQt6.QtCore import QTimer
+                self._scroll_ensure_timer = QTimer(self)
+                self._scroll_ensure_timer.setSingleShot(True)
+                self._scroll_ensure_timer.timeout.connect(self._ensure_selected_overlay_visible)
+            self._scroll_ensure_timer.start(0)
+
+    def _toggle_overlay_visible(self, overlay_id):
+        ov = self.parent_window._get_overlay_by_id(overlay_id)
+        if ov is not None:
+            self.parent_window.update_overlay(overlay_id, visible=not ov.visible)
+
+    def _toggle_overlay_locked(self, overlay_id):
+        ov = self.parent_window._get_overlay_by_id(overlay_id)
+        if ov is not None:
+            self.parent_window.update_overlay(overlay_id, locked=not getattr(ov, 'locked', False))
+
+    def _ensure_selected_overlay_visible(self):
+        target_id = getattr(self, '_scroll_target_overlay_id', None)
+        if target_id is None or not hasattr(self, 'overlay_scroll') or not hasattr(self, '_overlay_rows'):
+            return
+        for rd in self._overlay_rows:
+            if rd.get('overlay_id') == target_id:
+                w = rd.get('widget')
+                if w is not None:
+                    try:
+                        self.overlay_scroll.ensureWidgetVisible(w, 0, 24)
+                    except RuntimeError:
+                        pass
+                break
 
     def _show_endless_rows(self):
         """Switch the scroll area back to showing endless-marker rows."""
@@ -1043,7 +1196,6 @@ class MarkerPanel(QFrame):
                 shape=updated.shape,
                 points=updated.points,
                 center=updated.center,
-                radii=updated.radii,
                 color=updated.color,
                 alpha=updated.alpha,
                 border_width=updated.border_width,
@@ -1072,24 +1224,30 @@ class MarkerPanel(QFrame):
         if not hasattr(self, '_header_widget'):
             self._header_widget = QWidget()
             h_layout = QHBoxLayout(self._header_widget)
-            h_layout.setContentsMargins(5, 2, 5, 2)
+            h_layout.setContentsMargins(5, 2, 15, 2)
             h_layout.setSpacing(10)
             
             l_id = QLabel("ID"); l_id.setFixedWidth(30); l_id.setObjectName("header_label")
             l_sub = QLabel(unit_sub)
+            l_sub.setMinimumWidth(140)
+            l_sub.setMaximumWidth(220)
             l_sub.setObjectName("header_label")
             l_sub.setProperty("role", "sub_header")
             l_main = QLabel(f"Pos ({unit_main})")
+            l_main.setMinimumWidth(140)
+            l_main.setMaximumWidth(220)
             l_main.setObjectName("header_label")
             l_main.setProperty("role", "pos_header")
             l_del = QLabel("")
-            l_del.setFixedWidth(28)
+            l_del.setFixedWidth(42)
             
             h_layout.addWidget(l_id)
             h_layout.addWidget(l_sub, 1)
             h_layout.addWidget(l_main, 1)
             h_layout.addWidget(l_del)
-            self.scroll_layout.insertWidget(0, self._header_widget)
+            h_layout.addStretch(1)
+            # Pin header above the scroll area so column titles stay sticky while scrolling
+            self.endless_layout.insertWidget(0, self._header_widget)
 
         # 2. Update header labels
         for lbl in self._header_widget.findChildren(QLabel, "header_label"):
@@ -1102,6 +1260,8 @@ class MarkerPanel(QFrame):
         # Remove excess rows
         while len(self._endless_rows) > len(markers):
             row_data = self._endless_rows.pop()
+            row_data['widget'].hide()
+            row_data['widget'].setParent(None)
             row_data['widget'].deleteLater()
 
         # Add missing rows
@@ -1118,17 +1278,24 @@ class MarkerPanel(QFrame):
             
             edit_sub = FormattedLineEdit()
             edit_sub.setFixedHeight(24)
+            edit_sub.setMinimumWidth(140)
+            edit_sub.setMaximumWidth(220)
             edit_sub.returnPressed.connect(self.parent_window.marker_edit_finished)
 
             edit_pos = FormattedLineEdit()
             edit_pos.setFixedHeight(24)
+            edit_pos.setMinimumWidth(140)
+            edit_pos.setMaximumWidth(220)
             edit_pos.returnPressed.connect(self.parent_window.marker_edit_finished)
             
             btn_del = QPushButton("Del")
-            btn_del.setFixedHeight(28)
+            btn_del.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            btn_del.setFixedHeight(24)
+            btn_del.setFixedWidth(42)
             btn_del.setToolTip("Remove marker")
             btn_del.setStyleSheet("""
-                QPushButton { background: none; color: #ff4444; font-weight: bold; font-size: 13px; border-radius: 4px; border: 1px solid #ff4444; }
+                QPushButton { background: none; color: #ff4444; font-weight: bold;
+                              font-size: 11px; border-radius: 4px; border: 1px solid #ff4444; padding: 1px 6px; }
                 QPushButton:hover { background: rgba(255, 68, 68, 0.2); }
             """)
             
@@ -1136,6 +1303,7 @@ class MarkerPanel(QFrame):
             row_layout.addWidget(edit_sub, 1)
             row_layout.addWidget(edit_pos, 1)
             row_layout.addWidget(btn_del)
+            row_layout.addStretch(1)
             
             # Insert into layout (before the stretch)
             # Find index of header row or offset
@@ -1163,12 +1331,17 @@ class MarkerPanel(QFrame):
             row_data['edit_pos'].setText(f"{val:.{prec}f}")
             row_data['edit_pos'].blockSignals(False)
             
-            # Update sub-unit
+            # Update sub-unit (guard against rate <= 0 or fft_size <= 0)
+            rate = float(getattr(self.parent_window, 'rate', 0.0) or 0.0)
+            fft_size = int(getattr(self.parent_window, 'fft_size', 0) or 0)
             if is_freq:
-                rbw = self.parent_window.rate / self.parent_window.fft_size
-                sub_val = int(round((val - (self.parent_window.fc - self.parent_window.rate/2)) / rbw)) + 1
+                rbw = (rate / fft_size) if (rate > 0 and fft_size > 0) else 0.0
+                if rbw > 0:
+                    sub_val = int(round((val - (self.parent_window.fc - rate / 2.0)) / rbw)) + 1
+                else:
+                    sub_val = 1
             else:
-                sub_val = int(round(val * self.parent_window.rate)) + 1
+                sub_val = int(round(val * rate)) + 1 if rate > 0 else 1
             
             row_data['edit_sub'].blockSignals(True)
             row_data['edit_sub'].setObjectName(f"em_{i}_bin" if is_freq else f"em_{i}_sam")
@@ -1256,6 +1429,52 @@ class MarkerPanel(QFrame):
 
         if hasattr(self, 'btn_plugins'):
             self.btn_plugins.setIcon(self._get_icon("plugins"))
+        if hasattr(self, 'btn_quick_run'):
+            from .widgets import make_monochrome_svg_icon
+            run_green = "#00994d" if theme == "Light" else "#00cc66"
+            self.btn_quick_run.setIcon(make_monochrome_svg_icon(
+                "play", run_green if self.btn_quick_run.isEnabled() else p.text_dim, 14
+            ))
+        if hasattr(self, 'btn_quick_config'):
+            from .widgets import make_monochrome_svg_icon
+            self.btn_quick_config.setIcon(make_monochrome_svg_icon("gear", p.text_main, 14))
+
+        # Re-theme plugin row icons on live theme switch
+        if hasattr(self, '_plugin_rows') and self._plugin_rows:
+            from .widgets import make_monochrome_svg_icon
+            star_gold = "#d49000" if theme == "Light" else "#f5b800"
+            run_green = "#00994d" if theme == "Light" else "#00cc66"
+            icon_on = make_monochrome_svg_icon("star", star_gold, 14)
+            icon_off = make_monochrome_svg_icon("star_outline", p.text_dim, 14)
+            icon_edit_on = make_monochrome_svg_icon("edit", p.text_main, 14)
+            icon_edit_off = make_monochrome_svg_icon("edit", p.text_dim, 14)
+            icon_docs = make_monochrome_svg_icon("docs", p.text_main, 14)
+            icon_cfg_on = make_monochrome_svg_icon("gear", p.text_main, 14)
+            icon_cfg_off = make_monochrome_svg_icon("gear", p.text_dim, 14)
+            icon_run = make_monochrome_svg_icon("play", run_green, 14)
+            icon_del_on = make_monochrome_svg_icon("trash", "#ff4444", 14)
+            icon_del_off = make_monochrome_svg_icon("trash", "#666666", 14)
+            for rd in self._plugin_rows:
+                rd['btn_pin'].setIcon(icon_on if rd.get('is_pin') else icon_off)
+                rd['btn_edit'].setIcon(icon_edit_on if rd['btn_edit'].isEnabled() else icon_edit_off)
+                rd['btn_docs'].setIcon(icon_docs)
+                rd['btn_config'].setIcon(icon_cfg_on if rd['btn_config'].isEnabled() else icon_cfg_off)
+                rd['btn_run'].setIcon(icon_run)
+                rd['btn_del'].setIcon(icon_del_on if rd['btn_del'].isEnabled() else icon_del_off)
+        if hasattr(self, 'cb_quick_plugin') and self.cb_quick_plugin.count() > 0:
+            from .widgets import make_monochrome_svg_icon
+            star_gold = "#d49000" if theme == "Light" else "#f5b800"
+            icon_cb = make_monochrome_svg_icon("star", star_gold, 13)
+            for idx in range(self.cb_quick_plugin.count()):
+                if not self.cb_quick_plugin.itemIcon(idx).isNull():
+                    self.cb_quick_plugin.setItemIcon(idx, icon_cb)
+
+        # Re-theme active plugin overlay pills and overlay index contrast on live theme switch
+        overlays = getattr(self.parent_window, 'overlays', None)
+        if overlays:
+            self.update_plugin_overlay_pills(overlays)
+            if hasattr(self, '_overlay_rows') and self._overlay_rows:
+                self.update_overlay_list(overlays)
 
     def update_plugins_list(self, loaded_plugins):
         """
@@ -1298,12 +1517,23 @@ class MarkerPanel(QFrame):
 
             quick_plugin_names = valid_history + remaining_favorites
 
+            from .widgets import make_monochrome_svg_icon
+            qr_theme = (
+                self.parent_window.settings_mgr.get("ui/theme", "Dark")
+                if hasattr(self.parent_window, 'settings_mgr') else "Dark"
+            )
+            qr_gold = "#d49000" if qr_theme == "Light" else "#f5b800"
+            qr_star_icon = make_monochrome_svg_icon("star", qr_gold, 13)
+
             self.cb_quick_plugin.blockSignals(True)
             self.cb_quick_plugin.clear()
+            self.cb_quick_plugin.setIconSize(QSize(13, 13))
             for name in quick_plugin_names:
                 is_fav = name in pinned_set
-                display_name = f"★ {name}" if is_fav else name
-                self.cb_quick_plugin.addItem(display_name, userData=name)
+                if is_fav:
+                    self.cb_quick_plugin.addItem(qr_star_icon, name, userData=name)
+                else:
+                    self.cb_quick_plugin.addItem(name, userData=name)
                 idx = self.cb_quick_plugin.count() - 1
                 if name in valid_history and is_fav:
                     tip = f"{name} (Favorite • Recently used)"
@@ -1321,6 +1551,11 @@ class MarkerPanel(QFrame):
             self.cb_quick_plugin.setEnabled(has_options)
             if hasattr(self, 'btn_quick_run'):
                 self.btn_quick_run.setEnabled(has_options)
+                qr_green = "#00994d" if qr_theme == "Light" else "#00cc66"
+                qr_p = get_palette(qr_theme)
+                self.btn_quick_run.setIcon(make_monochrome_svg_icon(
+                    "play", qr_green if has_options else qr_p.text_dim, 14
+                ))
             if hasattr(self, 'btn_quick_config'):
                 self.btn_quick_config.setEnabled(has_options)
             if hasattr(self, 'btn_quick_docs'):
@@ -1340,10 +1575,13 @@ class MarkerPanel(QFrame):
 
         if not hasattr(self, '_lbl_no_favorites'):
             self._lbl_no_favorites = QLabel(
-                "No favorite plugins marked yet. Open 'Plugin Studio…' to browse all plugins, "
-                "run them, or mark favorites (★) to pin them here."
+                "<i>No favorite plugins marked yet. Open 'Plugin Studio…' to browse all plugins, "
+                "run them, or mark favorites (</i>"
+                "<span style=\"font-style: normal;\">&#9733;</span>"
+                "<i>) to pin them here.</i>"
             )
-            self._lbl_no_favorites.setStyleSheet("color: #888888; font-style: italic; padding: 6px 8px;")
+            self._lbl_no_favorites.setTextFormat(Qt.TextFormat.RichText)
+            self._lbl_no_favorites.setStyleSheet("color: #888888; padding: 6px 8px;")
             self._lbl_no_favorites.setWordWrap(True)
             self.plugins_scroll_layout.insertWidget(1, self._lbl_no_favorites)
 
@@ -1353,6 +1591,8 @@ class MarkerPanel(QFrame):
         # Sync row count
         while len(self._plugin_rows) > len(plugins_data):
             rd = self._plugin_rows.pop()
+            rd['widget'].hide()
+            rd['widget'].setParent(None)
             rd['widget'].deleteLater()
         while len(self._plugin_rows) < len(plugins_data):
             row = QWidget()
@@ -1360,52 +1600,54 @@ class MarkerPanel(QFrame):
             rl.setContentsMargins(5, 0, 5, 0)
             rl.setSpacing(8)
 
-            btn_pin = QPushButton("★")
+            btn_pin = QPushButton("")
             btn_pin.setFixedSize(28, 28)
+            btn_pin.setIconSize(QSize(14, 14))
             btn_pin.setToolTip("Remove from favorite plugins")
-            btn_pin.setStyleSheet("QPushButton { padding: 2px; font-size: 13px; }")
+            btn_pin.setStyleSheet("QPushButton { padding: 0px; }")
 
             lbl_name = QLabel()
             lbl_name.setStyleSheet("font-weight: bold; color: #00aaff;")
 
-            btn_edit = QPushButton("Edit")
-            btn_edit.setFixedHeight(28)
-            btn_edit.setMinimumWidth(48)
-            btn_edit.setStyleSheet("QPushButton { padding: 3px 6px; }")
+            btn_edit = QPushButton("")
+            btn_edit.setFixedSize(28, 28)
+            btn_edit.setIconSize(QSize(14, 14))
+            btn_edit.setStyleSheet("QPushButton { padding: 0px; }")
             btn_edit.setToolTip("Open this plugin's .py file in Plugin Studio")
 
-            btn_docs = QPushButton("Docs")
-            btn_docs.setFixedHeight(28)
-            btn_docs.setMinimumWidth(48)
-            btn_docs.setStyleSheet("QPushButton { padding: 3px 6px; }")
+            btn_docs = QPushButton("")
+            btn_docs.setFixedSize(28, 28)
+            btn_docs.setIconSize(QSize(14, 14))
+            btn_docs.setStyleSheet("QPushButton { padding: 0px; }")
             btn_docs.setToolTip("View detailed plugin documentation, operation, and parameters")
 
-            btn_config = QPushButton("Config")
-            btn_config.setFixedHeight(28)
-            btn_config.setMinimumWidth(56)
-            btn_config.setStyleSheet("QPushButton { padding: 3px 6px; }")
+            btn_config = QPushButton("")
+            btn_config.setFixedSize(28, 28)
+            btn_config.setIconSize(QSize(14, 14))
+            btn_config.setStyleSheet("QPushButton { padding: 0px; }")
             btn_config.setToolTip("Configure plugin parameters")
-            
-            btn_run = QPushButton("▶ Run")
-            btn_run.setFixedHeight(28)
-            btn_run.setMinimumWidth(56)
+
+            btn_run = QPushButton("")
+            btn_run.setFixedSize(28, 28)
+            btn_run.setIconSize(QSize(14, 14))
             btn_run.setToolTip("Run this plugin")
             btn_run.setStyleSheet("""
-                QPushButton { background: none; color: #00cc66; font-weight: bold;
-                              border-radius: 4px; border: 1px solid #00cc66; padding: 3px 6px; }
+                QPushButton { background: none; border-radius: 4px; border: 1px solid #00cc66; padding: 0px; }
                 QPushButton:hover { background: rgba(0,204,102,0.2); }
             """)
 
-            btn_del = QPushButton("Del")
-            btn_del.setFixedHeight(28)
-            btn_del.setMinimumWidth(42)
+            btn_del = QPushButton("")
+            btn_del.setFixedSize(28, 28)
+            btn_del.setIconSize(QSize(14, 14))
             btn_del.setToolTip("Unload this plugin")
             btn_del.setStyleSheet("""
-                QPushButton { background: none; color: #ff4444; font-weight: bold;
-                              border-radius: 4px; border: 1px solid #ff4444; padding: 3px 4px; }
+                QPushButton { background: none; border-radius: 4px; border: 1px solid #ff4444; padding: 0px; }
                 QPushButton:hover { background: rgba(255,68,68,0.2); }
-                QPushButton:disabled { color: #666666; border-color: #444444; }
+                QPushButton:disabled { border-color: #444444; }
             """)
+
+            for b in (btn_pin, btn_edit, btn_docs, btn_config, btn_run, btn_del):
+                b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
 
             rl.addWidget(btn_pin)
             rl.addWidget(lbl_name, 1)
@@ -1423,15 +1665,36 @@ class MarkerPanel(QFrame):
             })
 
         # Update data
+        from .widgets import make_monochrome_svg_icon
+        theme = (
+            self.parent_window.settings_mgr.get("ui/theme", "Dark")
+            if hasattr(self.parent_window, 'settings_mgr') else "Dark"
+        )
+        p = get_palette(theme)
+        star_gold = "#d49000" if theme == "Light" else "#f5b800"
+        run_green = "#00994d" if theme == "Light" else "#00cc66"
+        icon_star_on = make_monochrome_svg_icon("star", star_gold, 14)
+        icon_star_off = make_monochrome_svg_icon("star_outline", p.text_dim, 14)
+        icon_edit_on = make_monochrome_svg_icon("edit", p.text_main, 14)
+        icon_edit_off = make_monochrome_svg_icon("edit", p.text_dim, 14)
+        icon_docs = make_monochrome_svg_icon("docs", p.text_main, 14)
+        icon_cfg_on = make_monochrome_svg_icon("gear", p.text_main, 14)
+        icon_cfg_off = make_monochrome_svg_icon("gear", p.text_dim, 14)
+        icon_run = make_monochrome_svg_icon("play", run_green, 14)
+        icon_del_on = make_monochrome_svg_icon("trash", "#ff4444", 14)
+        icon_del_off = make_monochrome_svg_icon("trash", "#666666", 14)
+
         for i, (name, info) in enumerate(plugins_data):
             rd = self._plugin_rows[i]
             rd['widget'].setVisible(True)
             is_pin = name in pinned_set
+            rd['is_pin'] = is_pin
             is_chain = info.get("chain") is not None
             is_builtin = bool(info.get("builtin", False))
             badge = " [Chain]" if is_chain else (" [Built-In]" if is_builtin else " [Custom]")
 
-            rd['btn_pin'].setText("★" if is_pin else "☆")
+            rd['btn_pin'].setIcon(icon_star_on if is_pin else icon_star_off)
+            rd['btn_pin'].setToolTip("Remove from favorite plugins" if is_pin else "Add to favorite plugins")
             rd['lbl_name'].setText(f"{name}{badge}")
             
             desc = info.get("description", "")
@@ -1444,12 +1707,17 @@ class MarkerPanel(QFrame):
             file_path = str(info.get("path") or "")
             has_file = bool(file_path) and os.path.isfile(file_path)
             rd['btn_edit'].setEnabled(has_file)
+            rd['btn_edit'].setIcon(icon_edit_on if has_file else icon_edit_off)
             rd['btn_edit'].setToolTip(
                 f"Edit {file_path} in Plugin Studio" if has_file
                 else "This plugin has no .py file on disk"
             )
+            rd['btn_docs'].setIcon(icon_docs)
             rd['btn_config'].setEnabled(has_params)
+            rd['btn_config'].setIcon(icon_cfg_on if has_params else icon_cfg_off)
+            rd['btn_run'].setIcon(icon_run)
             rd['btn_del'].setEnabled(not is_builtin)
+            rd['btn_del'].setIcon(icon_del_off if is_builtin else icon_del_on)
             rd['btn_del'].setToolTip(
                 "Built-in plugins are always available" if is_builtin else "Unload this plugin"
             )
@@ -1530,8 +1798,11 @@ class MarkerPanel(QFrame):
 
         while self.plugin_pills_layout.count():
             item = self.plugin_pills_layout.takeAt(0)
-            if item.widget():
-                item.widget().deleteLater()
+            w = item.widget()
+            if w is not None:
+                w.hide()
+                w.setParent(None)
+                w.deleteLater()
 
         counts = {}
         vis_map = {}
@@ -1548,9 +1819,12 @@ class MarkerPanel(QFrame):
             self.plugin_pills_widget.setVisible(False)
             return
 
+        theme = self.parent_window.settings_mgr.get("ui/theme", "Dark") if hasattr(self.parent_window, 'settings_mgr') else "Dark"
+        p = get_palette(theme)
+
         self.plugin_pills_widget.setVisible(True)
         lbl_hdr = QLabel("Active Overlays:")
-        lbl_hdr.setStyleSheet("font-size: 11px; font-weight: bold;")
+        lbl_hdr.setStyleSheet(f"font-size: 11px; font-weight: bold; color: {p.text_dim};")
         self.plugin_pills_layout.addWidget(lbl_hdr)
 
         for src, cnt in counts.items():
@@ -1558,8 +1832,9 @@ class MarkerPanel(QFrame):
             is_vis = vis_map.get(src, True)
 
             pill = QFrame()
+            pill.setObjectName("plugin_overlay_pill")
             pill.setStyleSheet(
-                "QFrame { border: 1px solid #444444; border-radius: 4px; padding: 1px 4px; }"
+                f"QFrame#plugin_overlay_pill {{ border: 1px solid {p.border}; background-color: {p.bg_input}; border-radius: 4px; padding: 1px 4px; }}"
             )
             pl = QHBoxLayout(pill)
             pl.setContentsMargins(4, 1, 4, 1)
@@ -1569,17 +1844,28 @@ class MarkerPanel(QFrame):
             lbl.setStyleSheet("border: none; font-size: 11px;")
             pl.addWidget(lbl)
 
-            btn_vis = QPushButton("👁" if is_vis else "🚫")
+            from .widgets import make_monochrome_svg_icon
+            btn_vis = QPushButton("")
+            btn_vis.setFocusPolicy(Qt.FocusPolicy.NoFocus)
             btn_vis.setFixedSize(22, 22)
+            btn_vis.setIconSize(QSize(14, 14))
+            btn_vis.setIcon(make_monochrome_svg_icon(
+                "eye" if is_vis else "eye_off",
+                p.text_main if is_vis else p.text_dim,
+                14,
+            ))
             btn_vis.setToolTip(f"Show/Hide overlays from '{pname}'")
-            btn_vis.setStyleSheet("QPushButton { padding: 0px; font-size: 11px; }")
+            btn_vis.setStyleSheet("QPushButton { padding: 0px; }")
             btn_vis.clicked.connect(lambda _, s=src: self.parent_window.toggle_source_overlays_visible(s))
             pl.addWidget(btn_vis)
 
-            btn_clr = QPushButton("🧹")
+            btn_clr = QPushButton("")
+            btn_clr.setFocusPolicy(Qt.FocusPolicy.NoFocus)
             btn_clr.setFixedSize(22, 22)
+            btn_clr.setIconSize(QSize(14, 14))
+            btn_clr.setIcon(make_monochrome_svg_icon("trash", p.text_main, 14))
             btn_clr.setToolTip(f"Clear overlays created by '{pname}'")
-            btn_clr.setStyleSheet("QPushButton { padding: 0px; font-size: 11px; }")
+            btn_clr.setStyleSheet("QPushButton { padding: 0px; }")
             btn_clr.clicked.connect(lambda _, s=src: self.parent_window.clear_overlays(source=s))
             pl.addWidget(btn_clr)
 
@@ -1659,6 +1945,9 @@ class ScientificNumberEdit(QLineEdit):
                     "m": 1e-3, "u": 1e-6, "n": 1e-9,
                 }[sfx]
             parsed = float(raw) * mult
+            import math
+            if not math.isfinite(parsed):
+                return self._fallback
             if self._min_val is not None:
                 parsed = max(float(self._min_val), parsed)
             if self._max_val is not None:
@@ -1669,11 +1958,31 @@ class ScientificNumberEdit(QLineEdit):
                 res = float(parsed)
             self._fallback = res
             return res
-        except ValueError:
+        except (ValueError, OverflowError):
             return self._fallback
 
     def _normalize_display(self):
         self.setValue(self.value())
+
+
+def _resolve_dialog_theme(widget, default: str = "Dark") -> str:
+    """Walk the Qt parent chain to resolve the active UI theme reliably."""
+    cur = widget.parent() if widget is not None else None
+    while cur is not None:
+        sm = getattr(cur, "settings_mgr", None)
+        if sm is not None:
+            return str(sm.get("ui/theme", default))
+        pw = getattr(cur, "parent_window", None)
+        if pw is not None:
+            pw_sm = getattr(pw, "settings_mgr", None)
+            if pw_sm is not None:
+                return str(pw_sm.get("ui/theme", default))
+        cur = cur.parent() if callable(getattr(cur, "parent", None)) else None
+    try:
+        from ..utils.settings_manager import SettingsManager
+        return str(SettingsManager().get("ui/theme", default))
+    except Exception:
+        return default
 
 
 class PluginDocDialog(QDialog):
@@ -1705,9 +2014,7 @@ class PluginDocDialog(QDialog):
 
         layout = QVBoxLayout(self)
 
-        theme = "Dark"
-        if self.parent() and hasattr(self.parent(), "parent_window"):
-            theme = self.parent().parent_window.settings_mgr.get("ui/theme", "Dark")
+        theme = _resolve_dialog_theme(self)
         from .themes import get_main_stylesheet, get_palette
         p = get_palette(theme)
 
@@ -1921,6 +2228,33 @@ def setup_preset_overrides(params_spec: dict, widgets_map: dict, set_val_fn) -> 
                 t_w.currentTextChanged.connect(handler)
 
 
+_PARAM_ACRONYMS = {
+    "fc": "Fc", "fs": "Fs", "iq": "IQ", "db": "dB", "dbfs": "dBFS",
+    "hz": "Hz", "khz": "kHz", "mhz": "MHz", "rf": "RF", "bw": "BW",
+    "fft": "FFT", "psd": "PSD", "snr": "SNR", "cfo": "CFO", "sps": "SPS",
+    "uw": "UW", "crc": "CRC", "fir": "FIR", "iir": "IIR", "ma": "MA",
+    "id": "ID", "url": "URL", "path": "Path",
+}
+
+
+def _humanize_param_label(key: str) -> str:
+    """Convert raw snake_case parameter keys into readable Title Case labels."""
+    parts = [p for p in str(key).replace("-", "_").split("_") if p]
+    if not parts:
+        return str(key)
+    return " ".join(_PARAM_ACRONYMS.get(p.lower(), p.capitalize()) for p in parts)
+
+
+def _infer_param_type(val) -> str:
+    if isinstance(val, bool):
+        return "bool"
+    if isinstance(val, int):
+        return "int"
+    if isinstance(val, float):
+        return "float"
+    return "str"
+
+
 class PluginConfigDialog(QDialog):
     def __init__(self, plugin_name, params_spec, current_params, parent=None, plugin_info=None):
         super().__init__(parent)
@@ -1952,9 +2286,7 @@ class PluginConfigDialog(QDialog):
         form_layout.setSpacing(6)
         form_layout.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
         
-        theme = "Dark"
-        if self.parent() and hasattr(self.parent(), 'parent_window'):
-            theme = self.parent().parent_window.settings_mgr.get("ui/theme", "Dark")
+        theme = _resolve_dialog_theme(self)
         from .themes import get_main_stylesheet
         self.setStyleSheet(get_main_stylesheet(theme))
         
@@ -1963,7 +2295,7 @@ class PluginConfigDialog(QDialog):
         
         for key, spec in params_spec.items():
             if not isinstance(spec, dict):
-                spec = {"type": "str", "default": spec, "label": key}
+                spec = {"type": _infer_param_type(spec), "default": spec}
 
             step_idx = spec.get("step_index")
             step_title = spec.get("step_title")
@@ -1985,11 +2317,20 @@ class PluginConfigDialog(QDialog):
                 hdr_lay.addWidget(btn_step)
                 form_layout.addRow(hdr_row)
                 
-            label_text = spec.get("label", key)
-            param_type = spec.get("type", "str")
-            tooltip = spec.get("tooltip", "")
+            raw_label = spec.get("label")
+            label_text = str(raw_label) if raw_label else _humanize_param_label(key)
             default_val = spec.get("default")
             curr_val = current_params.get(key, default_val)
+            param_type = spec.get("type") or _infer_param_type(
+                curr_val if curr_val is not None else default_val
+            )
+            # Treat explicit 2-value True/False choice lists as a boolean checkbox
+            raw_choices = spec.get("choices") if "choices" in spec else spec.get("options")
+            if raw_choices is not None and len(raw_choices) == 2:
+                norm_choices = {str(c).strip().lower() for c in raw_choices}
+                if norm_choices == {"true", "false"}:
+                    param_type = "bool"
+            tooltip = spec.get("tooltip", "")
             
             if param_type == "float":
                 widget = ScientificNumberEdit(

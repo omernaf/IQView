@@ -54,6 +54,8 @@ class Base1DMarkerPanel(QFrame):
         self.lock_states = {
             primary_mode: {'delta': False, 'center': False, 'm1': False, 'm2': False},
             'MAG':        {'delta': False, 'center': False, 'm1': False, 'm2': False},
+            'FILTER':     {'delta': False, 'center': False, 'm1': False, 'm2': False},
+            'STATS':      {'delta': False, 'center': False, 'm1': False, 'm2': False},
         }
         self.last_marker_mode = primary_mode
         self.setup_ui()
@@ -246,11 +248,12 @@ class Base1DMarkerPanel(QFrame):
             self.row_v3_label.setObjectName("header_label")
             self.grid.addWidget(self.row_v3_label, 3, 0, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
 
-        # Edit Widgets
+        # Edit Widgets — adaptive width so 100 MHz / GHz space-grouped values
+        # never truncate mid-digit while keeping compact minimums.
         self.m_widgets = []
         for i in range(2):
-            v2_edit = FormattedLineEdit(); v2_edit.setFixedWidth(114); v2_edit.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            v1_edit = FormattedLineEdit(); v1_edit.setFixedWidth(114); v1_edit.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            v2_edit = FormattedLineEdit(); v2_edit.setMinimumWidth(134); v2_edit.setMaximumWidth(168); v2_edit.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            v1_edit = FormattedLineEdit(); v1_edit.setMinimumWidth(134); v1_edit.setMaximumWidth(168); v1_edit.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
             v1_edit.setObjectName(f"m{i}_v1")
             v2_edit.setObjectName(f"m{i}_v2")
@@ -263,7 +266,7 @@ class Base1DMarkerPanel(QFrame):
 
             entry = {'v1': v1_edit, 'v2': v2_edit}
             if self.has_v3_row:
-                v3_edit = FormattedLineEdit(); v3_edit.setFixedWidth(114); v3_edit.setAlignment(Qt.AlignmentFlag.AlignCenter)
+                v3_edit = FormattedLineEdit(); v3_edit.setMinimumWidth(134); v3_edit.setMaximumWidth(168); v3_edit.setAlignment(Qt.AlignmentFlag.AlignCenter)
                 v3_edit.setObjectName(f"m{i}_v3")
                 v3_edit.setReadOnly(True)
                 self.grid.addWidget(v3_edit, 3, i + 1)
@@ -272,11 +275,11 @@ class Base1DMarkerPanel(QFrame):
             self.m_widgets.append(entry)
 
         # Delta/Center Edits
-        self.delta_v2 = FormattedLineEdit(); self.delta_v2.setFixedWidth(114); self.delta_v2.setObjectName("delta_v2"); self.delta_v2.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.delta_v1 = FormattedLineEdit(); self.delta_v1.setFixedWidth(114); self.delta_v1.setObjectName("delta_v1"); self.delta_v1.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.delta_v2 = FormattedLineEdit(); self.delta_v2.setMinimumWidth(134); self.delta_v2.setMaximumWidth(168); self.delta_v2.setObjectName("delta_v2"); self.delta_v2.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.delta_v1 = FormattedLineEdit(); self.delta_v1.setMinimumWidth(134); self.delta_v1.setMaximumWidth(168); self.delta_v1.setObjectName("delta_v1"); self.delta_v1.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
-        self.center_v2 = FormattedLineEdit(); self.center_v2.setFixedWidth(114); self.center_v2.setObjectName("center_v2"); self.center_v2.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.center_v1 = FormattedLineEdit(); self.center_v1.setFixedWidth(114); self.center_v1.setObjectName("center_v1"); self.center_v1.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.center_v2 = FormattedLineEdit(); self.center_v2.setMinimumWidth(134); self.center_v2.setMaximumWidth(168); self.center_v2.setObjectName("center_v2"); self.center_v2.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.center_v1 = FormattedLineEdit(); self.center_v1.setMinimumWidth(134); self.center_v1.setMaximumWidth(168); self.center_v1.setObjectName("center_v1"); self.center_v1.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
         if self.delta_v2_readonly:
             self.delta_v2.setReadOnly(True)
@@ -294,10 +297,14 @@ class Base1DMarkerPanel(QFrame):
         self.grid.addWidget(self.center_v1, 2, 4)
 
         if self.has_v3_row:
-            self.delta_v3 = FormattedLineEdit(); self.delta_v3.setFixedWidth(114); self.delta_v3.setObjectName("delta_v3"); self.delta_v3.setAlignment(Qt.AlignmentFlag.AlignCenter); self.delta_v3.setReadOnly(True)
-            self.center_v3 = FormattedLineEdit(); self.center_v3.setFixedWidth(114); self.center_v3.setObjectName("center_v3"); self.center_v3.setAlignment(Qt.AlignmentFlag.AlignCenter); self.center_v3.setReadOnly(True)
+            self.delta_v3 = FormattedLineEdit(); self.delta_v3.setMinimumWidth(134); self.delta_v3.setMaximumWidth(168); self.delta_v3.setObjectName("delta_v3"); self.delta_v3.setAlignment(Qt.AlignmentFlag.AlignCenter); self.delta_v3.setReadOnly(True)
+            self.center_v3 = FormattedLineEdit(); self.center_v3.setMinimumWidth(134); self.center_v3.setMaximumWidth(168); self.center_v3.setObjectName("center_v3"); self.center_v3.setAlignment(Qt.AlignmentFlag.AlignCenter); self.center_v3.setReadOnly(True)
             self.grid.addWidget(self.delta_v3, 3, 3)
             self.grid.addWidget(self.center_v3, 3, 4)
+
+        for col in (1, 2, 3, 4):
+            self.grid.setColumnStretch(col, 4)
+        self.grid.setColumnStretch(6, 1)
 
         # Connect locks
         self.btn_lock_m1.toggled.connect(self.on_lock_m1_toggled)
@@ -362,6 +369,8 @@ class Base1DMarkerPanel(QFrame):
         pass
 
     def _resolve_base_mode(self, mode):
+        if mode in ('ZOOM', 'MOVE'):
+            mode = getattr(self, 'last_marker_mode', self.primary_mode)
         if mode in [self.primary_endless_mode, 'MAG_ENDLESS']:
             return self.primary_mode if self.primary_mode in mode else 'MAG'
         return mode
@@ -400,7 +409,8 @@ class Base1DMarkerPanel(QFrame):
                     if btn:
                         btn.blockSignals(True)
                         btn.setChecked(locked)
-                        btn.setEnabled('ENDLESS' not in display_mode)
+                        if 'ENDLESS' in display_mode:
+                            btn.setEnabled(False)
                         btn.blockSignals(False)
 
     def update_mode_ui(self, mode):
@@ -428,8 +438,9 @@ class Base1DMarkerPanel(QFrame):
         for btn in btns:
             btn.blockSignals(False)
 
-        self.btn_lock_delta.setEnabled(mode in [self.primary_mode, 'MAG'])
-        self.btn_lock_center.setEnabled(mode in [self.primary_mode, 'MAG'])
+        if mode not in [self.primary_mode, 'MAG', 'FILTER', 'ZOOM', 'MOVE']:
+            self.btn_lock_delta.setEnabled(False)
+            self.btn_lock_center.setEnabled(False)
         if hasattr(self, 'st_btn_lock_delta'):
             self.st_btn_lock_delta.setEnabled(mode == 'STATS')
             self.st_btn_lock_center.setEnabled(mode == 'STATS')
@@ -467,24 +478,31 @@ class Base1DMarkerPanel(QFrame):
         self.btn_lock_delta.setEnabled(can_pair_lock)
         self.btn_lock_center.setEnabled(can_pair_lock)
 
-        if not m1_placed and self.btn_lock_m1.isChecked():
-            self.btn_lock_m1.setChecked(False)
-        if not m2_placed and self.btn_lock_m2.isChecked():
-            self.btn_lock_m2.setChecked(False)
-        if not can_pair_lock:
-            if self.btn_lock_delta.isChecked():
-                self.btn_lock_delta.setChecked(False)
-            if self.btn_lock_center.isChecked():
-                self.btn_lock_center.setChecked(False)
+        mode = getattr(self.controller, 'interaction_mode', self.primary_mode)
+        base_mode = self._resolve_base_mode(mode)
+        state = self.lock_states.get(base_mode)
+
+        for allowed, key, btn in (
+            (m1_placed, 'm1', self.btn_lock_m1),
+            (m2_placed, 'm2', self.btn_lock_m2),
+            (can_pair_lock, 'delta', self.btn_lock_delta),
+            (can_pair_lock, 'center', self.btn_lock_center),
+        ):
+            if not allowed and btn.isChecked():
+                btn.blockSignals(True)
+                btn.setChecked(False)
+                btn.blockSignals(False)
+                if state is not None:
+                    state[key] = False
 
     def _on_lock_toggled(self, lock_key, checked):
         mode = self.controller.interaction_mode
-        base_mode = self.primary_mode if self.primary_mode in mode else 'MAG'
+        base_mode = self._resolve_base_mode(mode)
         if base_mode not in self.lock_states:
             return
         self.lock_states[base_mode][lock_key] = checked
         if checked:
-            self._clear_marker_locks(mode, keep=lock_key)
+            self._clear_marker_locks(base_mode, keep=lock_key)
         self.controller.handle_lock_change(lock_key, checked)
 
     def on_lock_delta_toggled(self, checked):
@@ -502,6 +520,8 @@ class Base1DMarkerPanel(QFrame):
     def flip_m_lock(self, mode):
         """Silently swap the m1/m2 lock buttons when markers cross each other."""
         base_mode = self._resolve_base_mode(mode)
+        if base_mode not in self.lock_states:
+            return
 
         m1 = self.lock_states[base_mode]['m1']
         m2 = self.lock_states[base_mode]['m2']

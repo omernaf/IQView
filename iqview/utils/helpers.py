@@ -1,32 +1,49 @@
+import io
 import os
 import sys
 import numpy as np
 
 _DEBUG_ENABLED: bool = os.environ.get("IQVIEW_DEBUG", "").lower() in ("1", "true", "yes")
+_DEBUG_OVERRIDE = None
 
 
 def set_debug(enabled: bool = True) -> None:
-    """Enable or disable global debug mode."""
-    global _DEBUG_ENABLED
+    """Enable or disable global debug mode (explicitly overrides --debug / env)."""
+    global _DEBUG_ENABLED, _DEBUG_OVERRIDE
     _DEBUG_ENABLED = bool(enabled)
+    _DEBUG_OVERRIDE = bool(enabled)
 
 
 def is_debug() -> bool:
     """Return True if debug mode is active via CLI flag, API call, or environment variable."""
+    if _DEBUG_OVERRIDE is not None:
+        return _DEBUG_OVERRIDE
     return _DEBUG_ENABLED or ("--debug" in sys.argv)
 
 
 def debug_print(*args, **kwargs) -> None:
-    """Print to stdout when debug mode is enabled, and always record to in-app log buffer."""
+    """Always record to the in-app LogManager under stream='debug'/level='DEBUG',
+    and also emit to the console stdout stream when debug mode is enabled."""
+    sep = kwargs.get("sep", " ")
+    if sep is None:
+        sep = " "
+    msg = sep.join(str(a) for a in args)
+    try:
+        from iqview.utils.log_manager import LogManager
+        LogManager.get_instance().add_log(msg, stream="debug", level="DEBUG")
+    except Exception:
+        pass
+
     if is_debug():
-        print(*args, **kwargs)
-    else:
-        try:
-            from iqview.utils.log_manager import LogManager
-            msg = " ".join(str(a) for a in args)
-            LogManager.get_instance().add_log(msg, stream="debug", level="DEBUG")
-        except Exception:
-            pass
+        out_kwargs = dict(kwargs)
+        if out_kwargs.get("file") is None:
+            # Bypass StreamTee so we print to the console without creating a duplicate stdout/INFO entry
+            stdout = sys.stdout
+            if hasattr(stdout, "_orig"):
+                if stdout._orig is None:
+                    return
+                out_kwargs["file"] = stdout._orig
+        print(*args, **out_kwargs)
 
 
 DTYPE_MAP = {
@@ -108,65 +125,118 @@ def detect_params_from_filename(filename):
 
     # Common separators between the keyword and the number
     sep = r'[-_=]*'
+    # For fc/freq/center, consume at most one '-' separator so a following '-'
+    # (e.g. fc_-10MHz, fc=-10MHz, fc--10MHz) is preserved as a negative sign.
+    fc_sep = r'(?:[_=]+|-)?'
 
     # Start and end boundaries to replace \b
     # Numbers should not be preceded by other letters/digits/dots
     sb = r'(?<![a-zA-Z0-9.])'
-    # Units should not be immediately followed by another letter (e.g. hzds)
-    eb = r'(?![a-zA-Z])'
+    # Units/numbers should not be immediately followed by another letter or digit
+    # (prevents regex backtracking from truncating '1000foo' to '100')
+    eb = r'(?![a-zA-Z0-9])'
 
-    # Matches: "fs_10M", "rate=500k", "sr-2.4G", "samp2m"
-    fs_pattern = sb + r'(?:fs|sr|rate|samp)' + sep + r'(\d+(?:\.\d+)?)\s*([kKmMgG]?)(?:sps|hz|Hz)?' + eb
+    # Unit suffix: allows optional space/underscore before an explicit Hz/sps unit (e.g. "10.5_MHz",
+    # "10_Msps") OR optional spaces before a bare SI prefix ("10M", "500k").
+    unit_suffix = r'(?:[\s_]*([kKmMgG]?)(sps|hz)|\s*([kKmMgG])?())'
 
-    # Matches: "fc_915M", "freq=433k", "center-2.4G"
-    fc_pattern = sb + r'(?:fc|freq|center)' + sep + r'(\d+(?:\.\d+)?)\s*([kKmMgG]?)(?:sps|hz|Hz)?' + eb
+    # Matches: "fs_10M", "fs_10.5_MHz", "rate=500k", "sr-2.4G", "samp2m"
+    fs_pattern = sb + r'(?:fs|sr|rate|samp)' + sep + r'(\d+(?:\.\d+)?)' + unit_suffix + eb
 
-    # Matches: "10Msps", "500ksps"
-    sps_pattern = sb + r'(\d+(?:\.\d+)?)\s*([kKmMgG]?)sps' + eb
+    # Matches: "fc_915M", "fc_915_MHz", "freq=433k", "center-2.4G", "fc_-10MHz", "fc=-10MHz", "fc--10MHz"
+    fc_pattern = sb + r'(?:fc|freq|center)' + fc_sep + r'(-?\d+(?:\.\d+)?)' + unit_suffix + eb
 
-    # Matches: "915MHz", "2.4GHz"
-    hz_pattern = sb + r'(\d+(?:\.\d+)?)\s*([kKmMgG]?)hz' + eb
+    # Matches: "10Msps", "500ksps", "10_Msps"
+    sps_pattern = sb + r'(\d+(?:\.\d+)?)[\s_]*([kKmMgG]?)sps' + eb
+
+    # Matches: "915MHz", "2.4GHz", "915_MHz", "_-10MHz", "--10MHz", "-10MHz"
+    hz_pattern = r'((?:(?<=^)|(?<=[_=\s-]))-\d+(?:\.\d+)?|' + sb + r'\d+(?:\.\d+)?)[\s_]*([kKmMgG]?)hz' + eb
+
+    def _extract_unit_match(m):
+        mult = m.group(2) if m.group(3) else (m.group(4) or "")
+        has_unit = bool(m.group(3) or m.group(4))
+        return parse_value(m.group(1), mult), has_unit
 
     fs = None
     fc = None
 
     basename = os.path.basename(filename)
 
-    # Try to find explicit fs
-    match_fs = re.search(fs_pattern, basename, re.IGNORECASE)
-    if match_fs:
-        fs = parse_value(match_fs.group(1), match_fs.group(2))
-    else:
-        # Try explicit sps units
-        match_sps = re.search(sps_pattern, basename, re.IGNORECASE)
-        if match_sps:
-            fs = parse_value(match_sps.group(1), match_sps.group(2))
+    # Priority for fs (must always be strictly positive > 0):
+    #   1. Explicit fs/sr/rate/samp keyword WITH an explicit unit/multiplier (e.g. fs_10.5_MHz, rate=500k)
+    #   2. Explicit sps unit anywhere in filename (e.g. 10Msps, 500_ksps)
+    #   3. Unitless fs/sr/rate/samp keyword (e.g. fs_2000000)
+    match_fs = None
+    unitless_fs_match = None
+    unitless_fs_val = None
+    for m in re.finditer(fs_pattern, basename, re.IGNORECASE):
+        val, has_unit = _extract_unit_match(m)
+        if val <= 0:
+            continue
+        if has_unit:
+            fs = val
+            match_fs = m
+            break
+        if unitless_fs_match is None:
+            unitless_fs_match = m
+            unitless_fs_val = val
+
+    if fs is None:
+        for m in re.finditer(sps_pattern, basename, re.IGNORECASE):
+            val = parse_value(m.group(1), m.group(2))
+            if val > 0:
+                fs = val
+                match_fs = m
+                break
+
+    if fs is None and unitless_fs_match is not None:
+        fs = unitless_fs_val
+        match_fs = unitless_fs_match
 
     # Try to find explicit fc
     match_fc = re.search(fc_pattern, basename, re.IGNORECASE)
     if match_fc:
-        fc = parse_value(match_fc.group(1), match_fc.group(2))
+        fc, _ = _extract_unit_match(match_fc)
 
-    # If fc is still not found, try to find a standalone hz value
-    # But only if it wasn't already matched as fs (e.g. rate-10MHz)
-    if fc is None:
-        hz_matches = list(re.finditer(hz_pattern, basename, re.IGNORECASE))
+    # Inspect remaining standalone Hz values when either fs or fc is still missing
+    if fs is None or fc is None:
+        hz_values = []
+        for m in re.finditer(hz_pattern, basename, re.IGNORECASE):
+            if match_fs and m.start() >= match_fs.start() and m.end() <= match_fs.end():
+                continue
+            if match_fc and m.start() >= match_fc.start() and m.end() <= match_fc.end():
+                continue
+            hz_values.append(parse_value(m.group(1), m.group(2)))
 
-        if len(hz_matches) > 0:
-            # If we found exactly one Hz value and we DON'T have a sample rate yet,
-            # assume it's the sample rate based on user request.
-            if len(hz_matches) == 1 and fs is None:
-                fs = parse_value(hz_matches[0].group(1), hz_matches[0].group(2))
-            else:
-                # If we have fs already, take the first one that doesn't overlap with our fs match.
-                taken_hz = False
-                for m in hz_matches:
-                    val = parse_value(m.group(1), m.group(2))
-                    if fs is not None and val == fs and (match_fs and m.start() >= match_fs.start() and m.end() <= match_fs.end()):
-                        continue
-                    if not taken_hz:
-                        fc = val
-                        taken_hz = True
+        if hz_values:
+            if fs is None and fc is None:
+                if len(hz_values) == 1:
+                    # Single standalone Hz value -> sample rate if positive, else fc
+                    if hz_values[0] > 0:
+                        fs = hz_values[0]
+                    else:
+                        fc = hz_values[0]
+                else:
+                    # Multiple standalone Hz values (e.g. capture_2.4GHz_10MHz.cf32):
+                    # assign the larger/non-positive frequency to fc and smaller positive to fs.
+                    v1, v2 = hz_values[0], hz_values[1]
+                    if v1 <= 0:
+                        fc = v1
+                        fs = v2 if v2 > 0 else None
+                    elif v2 <= 0:
+                        fc = v2
+                        fs = v1
+                    elif v1 >= v2:
+                        fc, fs = v1, v2
+                    else:
+                        fs, fc = v1, v2
+            elif fs is None:
+                for val in hz_values:
+                    if val > 0:
+                        fs = val
+                        break
+            elif fc is None:
+                fc = hz_values[0]
 
     return {'fs': fs, 'fc': fc}
 
@@ -212,7 +282,8 @@ def load_mat_file(path):
             f"Could not read '{os.path.basename(path)}' as a MATLAB .mat file.",
             detail=(
                 f"scipy.io.loadmat raised:\n  {exc}\n\n"
-                "Make sure the file is a valid MATLAB .mat file (v5 / v7.3 format)."
+                "Make sure the file is a valid MATLAB .mat file (v4 / v5 / v7 format; "
+                "MATLAB v7.3 HDF5 files are not directly supported — re-save with save(..., '-v7'))."
             ),
         ) from exc
 
@@ -232,9 +303,13 @@ def load_mat_file(path):
 
     # ── Extract and validate ──────────────────────────────────────────────────
     try:
-        y = data['Y'].flatten()
+        y = np.asarray(data['Y']).flatten()
+        if y.size == 0 or not np.issubdtype(y.dtype, np.number):
+            raise ValueError(f"Variable 'Y' must be a non-empty numeric array (got dtype={y.dtype}, size={y.size}).")
         x_delta = float(data['XDelta'].item()) if hasattr(data['XDelta'], 'item') else float(data['XDelta'])
         input_center = float(data['InputCenter'].item()) if hasattr(data['InputCenter'], 'item') else float(data['InputCenter'])
+        # Normalisation: samples = Y * sqrt(10)
+        samples = (y * np.sqrt(10)).astype(np.complex64)
     except Exception as exc:
         example = _MAT_FORMAT_EXAMPLE.format(found=found)
         raise MatFileFormatError(
@@ -242,16 +317,19 @@ def load_mat_file(path):
             detail=f"Error: {exc}\n\n{example}",
         ) from exc
 
-    if x_delta == 0:
+    if not np.isfinite(x_delta) or x_delta <= 0:
         raise MatFileFormatError(
-            f"XDelta is zero in '{os.path.basename(path)}' — cannot compute sample rate.",
-            detail="XDelta must be a non-zero scalar equal to 1 / sample_rate.",
+            f"Invalid XDelta ({x_delta}) in '{os.path.basename(path)}' — cannot compute sample rate.",
+            detail="XDelta must be a finite positive scalar equal to 1 / sample_rate.",
+        )
+
+    if not np.isfinite(input_center):
+        raise MatFileFormatError(
+            f"Invalid InputCenter ({input_center}) in '{os.path.basename(path)}'.",
+            detail="InputCenter must be a finite scalar center frequency in Hz.",
         )
 
     # ── Build output ──────────────────────────────────────────────────────────
-    # Normalisation: samples = Y * sqrt(10)
-    samples = (y * np.sqrt(10)).astype(np.complex64)
-
     fs = 1.0 / x_delta
     fc = input_center
 
@@ -290,24 +368,28 @@ def load_audio_file(path, complex_iq=False):
                is_complex — False (normal) or True (complex IQ mode)
         On error returns (None, error_str, None, None, None).
     """
-    ext = os.path.splitext(path)[1].lower()
+    is_stream = isinstance(path, (bytes, bytearray)) or hasattr(path, "read")
+    ext = "" if is_stream else os.path.splitext(path)[1].lower()
+    src = io.BytesIO(path) if isinstance(path, (bytes, bytearray)) else path
 
     try:
         # ── Primary path: soundfile handles WAV + FLAC + OGG + AIFF + … ──────
         try:
             import soundfile as sf
-            data, fs = sf.read(path, dtype='float32', always_2d=True)
+            data, fs = sf.read(src, dtype='float32', always_2d=True)
             # soundfile already normalises integers to [-1.0, 1.0] when
             # dtype='float32' is requested — no further scaling needed.
         except ImportError:
             # ── Fallback: scipy.io.wavfile for plain PCM WAV only ────────────
-            if ext != '.wav':
+            if not is_stream and ext != '.wav':
                 raise RuntimeError(
                     f"soundfile is not installed. Only .wav files are supported "
                     f"without it. Install it with: pip install soundfile"
                 )
             from scipy.io import wavfile
-            fs, raw = wavfile.read(path)
+            if hasattr(src, "seek"):
+                src.seek(0)
+            fs, raw = wavfile.read(src)
             # Normalise integer dtypes to float32 [-1.0, 1.0]
             if raw.dtype == np.int16:
                 data = raw.astype(np.float32) / 32768.0
@@ -380,46 +462,56 @@ def load_r3f_file(path):
         R3FFileFormatError: if the file is invalid, too short, or corrupted.
     """
     import struct
+    from scipy import signal as sp_signal
 
     if not os.path.isfile(path):
         raise R3FFileFormatError(f"File not found: '{path}'")
 
     file_size = os.path.getsize(path)
-    RSA_FRAME_BYTES = 16384  # 2^14 bytes per frame
+    RSA_HEADER_BYTES = 16384  # 2^14 bytes header frame
 
-    if file_size < RSA_FRAME_BYTES:
+    if file_size < RSA_HEADER_BYTES:
         raise R3FFileFormatError(
             f"File '{os.path.basename(path)}' is too small to be a valid Tektronix .r3f file.",
-            detail=f"File size is {file_size:,} bytes (minimum is {RSA_FRAME_BYTES:,} bytes for header frame)."
-        )
-
-    num_blocks = file_size // RSA_FRAME_BYTES
-    num_data_blocks = num_blocks - 1
-
-    if num_data_blocks <= 0:
-        raise R3FFileFormatError(
-            f"File '{os.path.basename(path)}' contains only header information and no data frames.",
-            detail="At least one data block (16,384 bytes) after the header is required."
+            detail=f"File size is {file_size:,} bytes (minimum is {RSA_HEADER_BYTES:,} bytes for header frame)."
         )
 
     try:
         with open(path, 'rb') as f:
-            # ── 1. Read Header Frame (Block 0: 0..16383) ─────────────────────
-            header_bytes = f.read(RSA_FRAME_BYTES)
+            # ── 1. Read & Validate Header Frame (Block 0: 0..16383) ─────────
+            header_bytes = f.read(RSA_HEADER_BYTES)
 
-            # Endianness check at offset 512 (int32)
-            endian_chk = struct.unpack_from('<i', header_bytes, 512)[0]
-            endian_prefix = '<'
-            if endian_chk == 0x78563412:
+            # Tektronix RSA magic string at offset 0 (e.g. "Tektronix RSA300 Data File")
+            magic = header_bytes[:13]
+            if magic != b"Tektronix RSA":
+                raise R3FFileFormatError(
+                    f"File '{os.path.basename(path)}' is not a valid Tektronix .r3f file.",
+                    detail="Missing expected 'Tektronix RSA' file header identifier at byte offset 0."
+                )
+
+            # Endianness check at offset 512 (uint32: 0x12345678 LE or 0x78563412 BE)
+            endian_chk = struct.unpack_from('<I', header_bytes, 512)[0]
+            if endian_chk == 0x12345678:
+                endian_prefix = '<'
+            elif endian_chk == 0x78563412:
                 endian_prefix = '>'
+            else:
+                raise R3FFileFormatError(
+                    f"File '{os.path.basename(path)}' has an invalid Tektronix .r3f endianness marker.",
+                    detail=f"Expected 0x12345678 or 0x78563412 at offset 512, got 0x{endian_chk:08X}."
+                )
 
             # Instrument state at offset 1024 (1 KB)
             # Offset 1032: Center Frequency Fc (double)
             fc = struct.unpack_from(f'{endian_prefix}d', header_bytes, 1032)[0]
 
             # Data format at offset 2048 (2 KB)
+            # Offset 2056: Frame size in bytes (int32, default 16384)
+            # Offset 2064: Sample payload size in bytes (int32, default 16356)
             # Offset 2076: Fc_IF (double)
             # Offset 2084: Fs_real (double)
+            hdr_frame_size = struct.unpack_from(f'{endian_prefix}i', header_bytes, 2056)[0]
+            hdr_sample_size = struct.unpack_from(f'{endian_prefix}i', header_bytes, 2064)[0]
             fc_if, fs_real = struct.unpack_from(f'{endian_prefix}dd', header_bytes, 2076)
 
             # Signal path at offset 3072 (3 KB)
@@ -436,49 +528,53 @@ def load_r3f_file(path):
             if not np.isfinite(gain_factor) or gain_factor == 0:
                 gain_factor = 1.0 / 32768.0
 
+            # Resolve frame geometry from header with safe Tektronix defaults
+            frame_bytes = hdr_frame_size if (64 <= hdr_frame_size <= max(RSA_HEADER_BYTES, file_size)) else 16384
+            sample_bytes = hdr_sample_size if (2 <= hdr_sample_size <= frame_bytes and hdr_sample_size % 2 == 0) else (frame_bytes - 28)
+            real_samples_per_block = sample_bytes // 2
+
+            num_data_blocks = (file_size - RSA_HEADER_BYTES) // frame_bytes
+            if num_data_blocks <= 0:
+                raise R3FFileFormatError(
+                    f"File '{os.path.basename(path)}' contains only header information and no data frames.",
+                    detail=f"At least one data block ({frame_bytes:,} bytes) after the header is required."
+                )
+
             # ── 2. Read Data Blocks ──────────────────────────────────────────
-            # Each data block has 16,356 data bytes (8,178 int16) + 28 footer bytes
-            FOOTER_BYTES = 28
-            REAL_SAMPLES_PER_BLOCK = (RSA_FRAME_BYTES - FOOTER_BYTES) // 2  # 8178 int16s
+            raw_data_bytes = f.read(num_data_blocks * frame_bytes)
 
-            raw_data_bytes = f.read(num_data_blocks * RSA_FRAME_BYTES)
+        # Reshape all data blocks into 2D array (num_data_blocks, frame_bytes)
+        # Then extract sample payload as int16 (num_data_blocks, real_samples_per_block)
+        byte_array = np.frombuffer(raw_data_bytes[:num_data_blocks * frame_bytes], dtype=np.uint8)
+        blocks = byte_array.reshape(num_data_blocks, frame_bytes)
+        data_int16 = blocks[:, :real_samples_per_block * 2].view(np.dtype(f'{endian_prefix}i2'))
 
+        # ── 3. Vectorized Digital Down-Conversion (DDC) & Anti-Alias Decimation ──
+        k = np.arange(real_samples_per_block, dtype=np.float64)
+        ddc_block = np.exp(-1j * (2.0 * np.pi * fc_if / fs_real) * k).astype(np.complex64)
+
+        idx = np.arange(num_data_blocks, dtype=np.float64)
+        block_phases = np.exp(-1j * (2.0 * np.pi * fc_if / fs_real * real_samples_per_block) * idx).astype(np.complex64)
+
+        shifted = ((data_int16.astype(np.float32) * ddc_block[None, :]) * block_phases[:, None]).ravel()
+
+        # Polyphase anti-alias FIR decimation by 2 (unity DC gain, >70 dB image rejection)
+        decimated = sp_signal.resample_poly(shifted, up=1, down=2).astype(np.complex64)
+
+        # Apply voltage gain factor
+        if gain_factor != 1.0:
+            decimated *= np.float32(gain_factor)
+
+        complex_samples = np.ascontiguousarray(decimated, dtype=np.complex64)
+        complex_fs = fs_real / 2.0
+
+    except R3FFileFormatError:
+        raise
     except Exception as exc:
         raise R3FFileFormatError(
-            f"Error reading header from '{os.path.basename(path)}': {exc}",
+            f"Error decoding Tektronix .r3f file '{os.path.basename(path)}': {exc}",
             detail=str(exc)
         ) from exc
-
-    # Reshape all data blocks into 2D array (num_data_blocks, 16384)
-    # Then take the data part [:16356] as int16 (num_data_blocks, 8178)
-    byte_array = np.frombuffer(raw_data_bytes[:num_data_blocks * RSA_FRAME_BYTES], dtype=np.uint8)
-    blocks = byte_array.reshape(num_data_blocks, RSA_FRAME_BYTES)
-    data_int16 = blocks[:, :REAL_SAMPLES_PER_BLOCK * 2].view(np.dtype(f'{endian_prefix}i2'))
-
-    # ── 3. High-Performance Vectorized Digital Down-Conversion (DDC) ────────
-    # DDC mixing vector within a block: exp(-j * 2 * pi * Fc_IF / Fs_real * k)
-    k = np.arange(REAL_SAMPLES_PER_BLOCK, dtype=np.float64)
-    ddc_block = np.exp(-1j * (2.0 * np.pi * fc_if / fs_real) * k).astype(np.complex64)
-
-    # Continuous block phase correction: exp(-j * 2 * pi * Fc_IF / Fs_real * (K * idx))
-    idx = np.arange(num_data_blocks, dtype=np.float64)
-    block_phases = np.exp(-1j * (2.0 * np.pi * fc_if / fs_real * REAL_SAMPLES_PER_BLOCK) * idx).astype(np.complex64)
-
-    # Mixed complex samples for all blocks: (num_data_blocks, 8178)
-    shifted = (data_int16.astype(np.float32) * ddc_block[None, :]) * block_phases[:, None]
-
-    # Decimate by 2 with 2-tap moving sum: (num_data_blocks, 4089)
-    # y[m] = shifted[2m] + shifted[2m+1]
-    decimated = shifted[:, 0::2] + shifted[:, 1::2]
-
-    # Apply voltage gain factor
-    if gain_factor != 1.0:
-        decimated *= np.float32(gain_factor)
-
-    # Flatten to contiguous 1D complex64 array
-    complex_samples = np.ascontiguousarray(decimated.ravel(), dtype=np.complex64)
-
-    complex_fs = fs_real / 2.0
 
     print(f"Successfully loaded Tektronix .r3f file: {len(complex_samples):,} IQ samples, "
           f"Fs={complex_fs/1e6:g} MHz (real ADC Fs={fs_real/1e6:g} MHz), Fc={fc/1e6:g} MHz, "

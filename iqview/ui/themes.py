@@ -1,4 +1,13 @@
+import os
 from PyQt6.QtGui import QColor
+
+
+def _asset_url(filename: str) -> str:
+    """Return a QSS-safe forward-slash path to an asset inside iqview/resources/assets/."""
+    path = os.path.normpath(
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "resources", "assets", filename)
+    )
+    return path.replace("\\", "/")
 
 class Palette:
     def __init__(self, **kwargs):
@@ -50,6 +59,11 @@ def get_palette(theme_name):
 
 def get_main_stylesheet(theme_name):
     p = get_palette(theme_name)
+    is_light = (theme_name == "Light")
+    chevron_down = _asset_url("chevron_down_light.svg" if is_light else "chevron_down_dark.svg")
+    chevron_up = _asset_url("chevron_up_light.svg" if is_light else "chevron_up_dark.svg")
+    checkmark = _asset_url("checkmark_white.svg")
+    radio_dot = _asset_url("radio_dot_white.svg")
     return f"""
         QMainWindow, QWidget#central, QDialog {{ 
             background-color: {p.bg_main}; 
@@ -67,8 +81,9 @@ def get_main_stylesheet(theme_name):
         }}
         
         QMenuBar {{
-            background-color: {p.bg_main};
+            background-color: {p.bg_sidebar};
             color: {p.text_main};
+            border-bottom: 1px solid {p.border};
             font-size: 11px;
         }}
         QMenuBar::item {{
@@ -117,22 +132,91 @@ def get_main_stylesheet(theme_name):
             padding: 2px;
             font-size: 12px;
         }}
-        QLineEdit, QSpinBox, QDoubleSpinBox {{ 
+        QLineEdit {{ 
             background-color: {p.bg_input}; 
             color: {p.text_main}; 
             border: 1px solid {p.border}; 
             border-radius: 4px; padding: 2px 6px; font-size: 11px; 
         }}
+        QSpinBox, QDoubleSpinBox {{ 
+            background-color: {p.bg_input}; 
+            color: {p.text_main}; 
+            border: 1px solid {p.border}; 
+            border-radius: 4px; padding: 2px 20px 2px 6px; font-size: 11px; 
+        }}
+        QSpinBox::up-button, QDoubleSpinBox::up-button {{
+            subcontrol-origin: border;
+            subcontrol-position: top right;
+            width: 18px;
+            border-left: 1px solid {p.border};
+            border-bottom: 1px solid {p.border};
+            border-top-right-radius: 3px;
+            background-color: {p.bg_widget};
+        }}
+        QSpinBox::down-button, QDoubleSpinBox::down-button {{
+            subcontrol-origin: border;
+            subcontrol-position: bottom right;
+            width: 18px;
+            border-left: 1px solid {p.border};
+            border-bottom-right-radius: 3px;
+            background-color: {p.bg_widget};
+        }}
+        QSpinBox::up-button:hover, QDoubleSpinBox::up-button:hover,
+        QSpinBox::down-button:hover, QDoubleSpinBox::down-button:hover {{
+            background-color: {p.accent_dim};
+        }}
+        QSpinBox::up-arrow, QDoubleSpinBox::up-arrow {{
+            image: url("{chevron_up}");
+            width: 9px;
+            height: 9px;
+        }}
+        QSpinBox::down-arrow, QDoubleSpinBox::down-arrow {{
+            image: url("{chevron_down}");
+            width: 9px;
+            height: 9px;
+        }}
         QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus {{ border-color: {p.accent}; }}
         QLineEdit[readOnly="true"] {{ color: {p.text_dim}; background-color: {p.bg_widget}; }}
+
+        QPlainTextEdit, QTextEdit, QTextBrowser {{
+            background-color: {p.bg_input};
+            color: {p.text_main};
+            border: 1px solid {p.border};
+            border-radius: 4px;
+            font-size: 11px;
+        }}
+        QPlainTextEdit:focus, QTextEdit:focus {{ border-color: {p.accent}; }}
+
+        QScrollArea {{
+            background-color: transparent;
+            border: none;
+        }}
+        QScrollArea > QWidget#qt_scrollarea_viewport {{
+            background-color: transparent;
+        }}
+        QScrollArea > QWidget#qt_scrollarea_viewport > QWidget {{
+            background-color: transparent;
+        }}
         
         QComboBox {{ 
             background-color: {p.bg_input}; 
             color: {p.text_main}; 
             border: 1px solid {p.border}; 
-            border-radius: 4px; padding: 2px 6px; font-size: 11px; 
+            border-radius: 4px; padding: 2px 22px 2px 6px; font-size: 11px; 
         }}
-        QComboBox::drop-down {{ border: none; width: 18px; }}
+        QComboBox:hover {{ border-color: {p.border_light}; }}
+        QComboBox:focus {{ border-color: {p.accent}; }}
+        QComboBox::drop-down {{
+            subcontrol-origin: padding;
+            subcontrol-position: top right;
+            width: 20px;
+            border: none;
+        }}
+        QComboBox::down-arrow {{
+            image: url("{chevron_down}");
+            width: 11px;
+            height: 11px;
+        }}
         
         /* Force the popup dropdown list to be fully opaque and hide background */
         QComboBox QAbstractItemView, QComboBox QListView, QComboBox QAbstractItemView::viewport {{ 
@@ -177,9 +261,31 @@ def get_main_stylesheet(theme_name):
         QCheckBox::indicator:checked {{
             background-color: {p.accent};
             border-color: {p.accent};
+            image: url("{checkmark}");
         }}
         QCheckBox::indicator:hover {{
             border-color: {p.accent};
+        }}
+
+        QRadioButton {{
+            color: {p.text_main};
+            spacing: 6px;
+            font-size: 11px;
+        }}
+        QRadioButton::indicator {{
+            width: 14px;
+            height: 14px;
+            background-color: {p.bg_input};
+            border: 1px solid {'#b0b0b0' if is_light else '#555555'};
+            border-radius: 7px;
+        }}
+        QRadioButton::indicator:hover {{
+            border-color: {p.accent};
+        }}
+        QRadioButton::indicator:checked {{
+            background-color: {p.accent};
+            border-color: {p.accent};
+            image: url("{radio_dot}");
         }}
 
         QListWidget, QTableWidget {{
@@ -210,6 +316,23 @@ def get_main_stylesheet(theme_name):
         QTableCornerButton::section {{
             background-color: {p.bg_widget};
             border: 1px solid {p.border};
+        }}
+
+        QGroupBox {{
+            border: 1px solid {p.border};
+            border-radius: 4px;
+            margin-top: 10px;
+            padding-top: 8px;
+            color: {p.text_header};
+            font-weight: bold;
+            font-size: 11px;
+        }}
+        QGroupBox::title {{
+            subcontrol-origin: margin;
+            subcontrol-position: top left;
+            left: 8px;
+            padding: 0 4px;
+            color: {p.text_header};
         }}
 
         {get_splitter_stylesheet(p)}
@@ -252,9 +375,17 @@ def get_compact_dialog_stylesheet():
             font-size: 11px;
             padding: 3px 8px;
         }
-        QDialog QLineEdit, QDialog QSpinBox, QDialog QDoubleSpinBox, QDialog QComboBox {
+        QDialog QLineEdit {
             font-size: 11px;
             padding: 2px 6px;
+        }
+        QDialog QSpinBox, QDialog QDoubleSpinBox {
+            font-size: 11px;
+            padding: 2px 20px 2px 6px;
+        }
+        QDialog QComboBox {
+            font-size: 11px;
+            padding: 2px 22px 2px 6px;
         }
         QDialog QPlainTextEdit, QDialog QTextEdit, QDialog QTextBrowser {
             font-size: 11px;

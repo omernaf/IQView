@@ -33,18 +33,24 @@ if sys.platform == "win32":
 
 
 def parse_byte_value(val_str):
-    """Parse byte value supporting decimal integers, hex (0x..), and scientific notation (1e6)."""
+    """Parse byte value supporting decimal integers, signed/unsigned hex (0x..), and finite scientific notation (1e6)."""
+    import math
     if val_str is None:
         return None
-    val_str = str(val_str).strip().replace('_', '')
-    if not val_str:
+    raw = str(val_str).strip()
+    cleaned = raw.replace('_', '')
+    if not cleaned:
         return None
-    if val_str.lower().startswith('0x'):
-        return int(val_str, 16)
+    low = cleaned.lower()
+    if low.startswith(('0x', '+0x', '-0x')):
+        return int(cleaned, 16)
     try:
-        return int(val_str)
+        return int(cleaned)
     except ValueError:
-        return int(float(val_str))
+        f = float(cleaned)
+        if not math.isfinite(f):
+            raise ValueError(f"Byte offset must be finite (got {raw!r}).")
+        return int(f)
 
 
 def parse_args():
@@ -62,13 +68,15 @@ def parse_args():
     src.add_argument('--stdin', action='store_true', help='Read IQ data from stdin (binary pipe)')
     
     parser.add_argument('-t', '--type', default=None, type=str, help='Data type (int16, float32, float64, complex64, complex128)')
-    parser.add_argument('-r', '--rate', type=float, default=float(sm.get("core/fs", 1e6)), help='Sample rate in Hz')
-    parser.add_argument('-c', '--fc', type=float, default=float(sm.get("core/fc", 0.0)), help='Center frequency in Hz')
+    parser.add_argument('-r', '--rate', type=float, default=None, help='Sample rate in Hz')
+    parser.add_argument('-c', '--fc', type=float, default=None, help='Center frequency in Hz')
     parser.add_argument('-s', '--fft', type=int, default=int(sm.get("core/fft_size", 1024)), help='FFT bin size')
     parser.add_argument('--norm', '--normalization', dest='norm_db', type=float, default=0.0, help='Normalization factor in dB (default: 0.0)')
     parser.add_argument('--debug', action='store_true', help='Enable verbose debug logging')
     parser.add_argument('--profile', action='store_true', help='Enable cProfile profiling')
     parser.add_argument('-n', '--name', type=str, default=None, help='Custom window name')
+    parser.add_argument('--delete-on-exit', action='store_true',
+                        help='Delete the opened temporary input file when IQView exits')
 
     # Byte slicing flags
     parser.add_argument(
@@ -104,7 +112,12 @@ def parse_args():
         help='Disable lazy rendering — process the entire file upfront (classic mode)'
     )
 
-    return parser.parse_args()
+    args = parser.parse_args()
+    if args.path is not None and args.stdin:
+        parser.error("Positional path cannot be used together with --stdin.")
+    if args.path is not None and args.file is not None:
+        parser.error("Positional path cannot be used together with -f/--file.")
+    return args
 
 def main():
     args = parse_args()
@@ -135,22 +148,17 @@ def main():
         
     sm = SettingsManager()
     
-    # Priority for file path: 1. Positional argument 'path', 2. Flag '-f'/'--file'
-    raw_path = args.path or args.file
+    # Priority for file path: mutually exclusive positional 'path' or '-f'/'--file' (never with --stdin)
+    raw_path = None if args.stdin else (args.path or args.file)
     file_path = os.path.normpath(os.path.abspath(raw_path)) if raw_path else None
     
     # Priority: 1. User Input, 2. Auto-detection from filename, 3. App Settings
     type_str = args.type
-    fs = args.rate
-    fc = args.fc
-    
-    # We will check if rate or fc are still at their default values by reading the settings
-    # because argparse doesn't natively tell us if default was used if we used `default=` parameter
-    # A cleaner way is using `sys.argv`, but this is fine.
-    
-    # Identify if user explicitly set them 
-    user_rate = '-r' in sys.argv or '--rate' in sys.argv
-    user_fc = '-c' in sys.argv or '--fc' in sys.argv
+    user_type = args.type is not None
+    user_rate = args.rate is not None
+    user_fc = args.fc is not None
+    fs = args.rate if user_rate else float(sm.get("core/fs", 1e6))
+    fc = args.fc if user_fc else float(sm.get("core/fc", 0.0))
 
     if file_path:
         if not type_str:
@@ -194,7 +202,7 @@ def main():
     if is_audio or is_caudio:
         # Audio files carry their own dtype and fs — handled like .mat
         dtype = np.float32
-        is_complex = False
+        is_complex = bool(is_caudio)
     else:
         dtype = DTYPE_MAP[type_str]
         is_complex = dtype in [np.complex64, np.complex128, np.int16]
@@ -219,23 +227,27 @@ def main():
     start_byte = None
     stop_byte = None
 
-    if bytes_range_raw is not None:
-        parts = bytes_range_raw.split(':')
-        if len(parts) == 2:
-            if parts[0].strip():
+    try:
+        if bytes_range_raw is not None:
+            parts = bytes_range_raw.split(':')
+            if len(parts) == 2:
+                if parts[0].strip():
+                    start_byte = parse_byte_value(parts[0])
+                if parts[1].strip():
+                    stop_byte = parse_byte_value(parts[1])
+            elif len(parts) == 1:
                 start_byte = parse_byte_value(parts[0])
-            if parts[1].strip():
-                stop_byte = parse_byte_value(parts[1])
-        elif len(parts) == 1:
-            start_byte = parse_byte_value(parts[0])
+            else:
+                print(f"Error: Invalid --bytes format '{bytes_range_raw}'. Expected START:STOP (e.g. 3:10000, 1024:, :50000).", file=sys.stderr)
+                sys.exit(1)
         else:
-            print(f"Error: Invalid --bytes format '{bytes_range_raw}'. Expected START:STOP (e.g. 3:10000, 1024:, :50000).", file=sys.stderr)
-            sys.exit(1)
-    else:
-        if start_byte_raw is not None:
-            start_byte = parse_byte_value(start_byte_raw)
-        if stop_byte_raw is not None:
-            stop_byte = parse_byte_value(stop_byte_raw)
+            if start_byte_raw is not None:
+                start_byte = parse_byte_value(start_byte_raw)
+            if stop_byte_raw is not None:
+                stop_byte = parse_byte_value(stop_byte_raw)
+    except (ValueError, OverflowError) as exc:
+        print(f"Error: Invalid byte offset value: {exc}", file=sys.stderr)
+        sys.exit(1)
 
     if start_byte is not None and start_byte < 0:
         print(f"Error: Start byte must be non-negative (got {start_byte}).", file=sys.stderr)
@@ -245,12 +257,13 @@ def main():
         print(f"Error: Stop byte must be non-negative (got {stop_byte}).", file=sys.stderr)
         sys.exit(1)
 
-    if start_byte is not None and stop_byte is not None and stop_byte <= start_byte:
-        print(f"Error: Stop byte ({stop_byte}) must be greater than start byte ({start_byte}).", file=sys.stderr)
+    sb = start_byte if start_byte is not None else 0
+
+    if stop_byte is not None and stop_byte <= sb:
+        print(f"Error: Stop byte ({stop_byte}) must be greater than start byte ({sb}).", file=sys.stderr)
         sys.exit(1)
 
     has_byte_slice = (start_byte is not None and start_byte > 0) or (stop_byte is not None)
-    sb = start_byte if start_byte is not None else 0
 
     startup_error = None
 
@@ -258,7 +271,35 @@ def main():
     if args.stdin:
         print("Reading IQ data from stdin...", flush=True)
         raw_stdin = sys.stdin.buffer.read()
-        if has_byte_slice:
+        if is_audio or is_caudio:
+            data_bytes, err_or_type, loaded_fs, loaded_fc, loaded_complex = load_audio_file(
+                raw_stdin, complex_iq=is_caudio
+            )
+            if data_bytes is not None:
+                if has_byte_slice:
+                    audio_size = len(data_bytes)
+                    if sb >= audio_size:
+                        print(f"Error: Start byte ({sb:,}) exceeds audio data size ({audio_size:,} bytes).", file=sys.stderr)
+                        sys.exit(1)
+                    if stop_byte is not None and stop_byte > audio_size:
+                        print(f"Warning: Requested stop byte ({stop_byte:,}) exceeds audio data size ({audio_size:,} bytes). Reading to end of data.", file=sys.stderr)
+                    data_source = data_bytes[sb:stop_byte]
+                else:
+                    data_source = data_bytes
+                type_str = err_or_type
+                fs = args.rate if user_rate else loaded_fs
+                fc = args.fc if user_fc else loaded_fc
+                is_complex = loaded_complex
+                dtype = np.float32
+            else:
+                startup_error = {
+                    "title": "Unsupported Audio Format",
+                    "message": f"<b>Could not decode audio stream from stdin:</b><br><br>"
+                               f"<pre style='font-family:Consolas;'>{err_or_type}</pre><br>"
+                               f"Supported formats: WAV, FLAC, OGG, AIFF, AU, W64, CAF, RF64, SD2"
+                }
+                data_source = None
+        elif has_byte_slice:
             stdin_size = len(raw_stdin)
             if sb >= stdin_size:
                 print(f"Error: Start byte ({sb:,}) exceeds stdin data size ({stdin_size:,} bytes).", file=sys.stderr)
@@ -271,7 +312,7 @@ def main():
         else:
             data_source = raw_stdin
             print(f"Read {len(data_source):,} bytes from stdin.", flush=True)
-    elif file_path and (is_audio or is_caudio or os.path.splitext(file_path)[1].lower() in AUDIO_EXTENSIONS):
+    elif file_path and (is_audio or is_caudio or (not user_type and os.path.splitext(file_path)[1].lower() in AUDIO_EXTENSIONS)):
         data_bytes, err_or_type, loaded_fs, loaded_fc, loaded_complex = load_audio_file(
             file_path, complex_iq=is_caudio
         )
@@ -319,6 +360,13 @@ def main():
         else:
             if mat_data:
                 data_source, type_str, fs, fc, is_complex = mat_data
+                mat_raw_dtype = DTYPE_MAP.get(type_str, np.complex64)
+                if mat_raw_dtype == np.complex64:
+                    dtype = np.float32
+                elif mat_raw_dtype == np.complex128:
+                    dtype = np.float64
+                else:
+                    dtype = mat_raw_dtype
                 if has_byte_slice and isinstance(data_source, (bytes, bytearray)):
                     mat_size = len(data_source)
                     if sb >= mat_size:
@@ -350,6 +398,7 @@ def main():
         else:
             if r3f_data:
                 data_source, type_str, fs, fc, is_complex = r3f_data
+                dtype = np.float32
                 if has_byte_slice and isinstance(data_source, (bytes, bytearray)):
                     r3f_size = len(data_source)
                     if sb >= r3f_size:
@@ -369,10 +418,13 @@ def main():
                 data_source = None
                 file_path = None
     elif file_path:
+        if not os.path.exists(file_path):
+            print(f"Error: File not found: '{file_path}'", file=sys.stderr)
+            sys.exit(1)
+        if not os.path.isfile(file_path):
+            print(f"Error: Path is not a regular file: '{file_path}'", file=sys.stderr)
+            sys.exit(1)
         if has_byte_slice:
-            if not os.path.exists(file_path):
-                print(f"Error: File not found: '{file_path}'", file=sys.stderr)
-                sys.exit(1)
             file_size = os.path.getsize(file_path)
             if sb >= file_size:
                 print(f"Error: Start byte ({sb:,}) exceeds file size ({file_size:,} bytes).", file=sys.stderr)
@@ -450,6 +502,19 @@ def main():
             startup_error["message"]
         ))
     
+    def _cleanup_temp_input():
+        if getattr(args, 'delete_on_exit', False) and file_path and not args.stdin:
+            try:
+                norm_tmp = os.path.normpath(os.path.abspath(file_path))
+                if os.path.isfile(norm_tmp):
+                    os.remove(norm_tmp)
+            except OSError:
+                pass
+
+    if getattr(args, 'delete_on_exit', False) and file_path and not args.stdin:
+        import atexit
+        atexit.register(_cleanup_temp_input)
+
     if args.profile:
         import cProfile
         import pstats

@@ -25,7 +25,7 @@ def view(
     fs: float = None,   # effective default: 1e6
     fc: float = None,   # effective default: 0.0
     fft_size: int = 1024,
-    dtype: str = "complex64",
+    dtype: str = None,  # effective default: auto-detected from extension, else "complex64"
     name: str = None,
     lazy: bool = None,
     norm_db: float = 0.0,
@@ -65,10 +65,12 @@ def view(
         Number of FFT bins (spectrogram frequency resolution).  Default ``1024``.
 
     dtype : str, optional
-        Data type of the samples when *source* is a file path and the type
-        cannot be auto-detected from the extension.
-        Accepted values: ``'complex64'`` (default), ``'complex128'``,
-        ``'float32'``, ``'float64'``, ``'int16'``.
+        Data type of the samples when *source* is a file path.  When ``None``
+        (default), auto-detected from the file extension and falling back to
+        ``'complex64'``.  Passing an explicit value always overrides extension
+        auto-detection.
+        Accepted values: ``'complex64'``, ``'complex128'``, ``'float32'``,
+        ``'float64'``, ``'int16'``, ``'audio'``, ``'caudio'``.
         Has no effect when *source* is a NumPy array (the array's own dtype is
         used) or ``None``.
 
@@ -117,6 +119,8 @@ def view(
     # ------------------------------------------------------------------ #
     # Resolve data_source, data_type, is_complex from the `source` arg    #
     # ------------------------------------------------------------------ #
+    type_str = None
+    startup_error = None
     if source is None:
         # Empty launch
         data_source = None
@@ -137,8 +141,15 @@ def view(
         startup_error = None
         type_str = None
 
-        if os.path.splitext(file_path)[1].lower() in AUDIO_EXTENSIONS or dtype in ('aud', 'audio', 'caud', 'caudio'):
-            is_caudio = dtype in ('caud', 'caudio')
+        auto_type = detect_type_from_ext(file_path)
+        _audio_types = ('aud', 'audio', 'caud', 'caudio')
+        is_audio_req = (
+            (dtype in _audio_types)
+            if dtype is not None
+            else (os.path.splitext(file_path)[1].lower() in AUDIO_EXTENSIONS or auto_type in _audio_types)
+        )
+        if is_audio_req:
+            is_caudio = (dtype in ('caud', 'caudio')) if dtype is not None else (auto_type in ('caud', 'caudio'))
             data_bytes, err_or_type, loaded_fs, loaded_fc, is_complex = load_audio_file(
                 file_path, complex_iq=is_caudio
             )
@@ -217,9 +228,8 @@ def view(
                     file_path = None
                     window_name = name
         else:
-            # Auto-detect dtype from extension
-            auto_type = detect_type_from_ext(file_path)
-            resolved_type = auto_type or dtype
+            # Explicit caller dtype always overrides extension auto-detection
+            resolved_type = dtype if dtype is not None else (auto_type or "complex64")
             type_str = resolved_type
 
             # Auto-detect fs / fc from filename only when the caller did not
@@ -260,7 +270,7 @@ def view(
         data_type   = np.float32
         is_complex  = True
         file_path   = None
-        type_str    = None
+        type_str    = "complex64"
         window_name = name or "<array>"
         startup_error = None
 
@@ -297,5 +307,5 @@ def view(
             startup_error["message"]
         ))
 
-    sys.exit(app.exec())
+    return app.exec()
 

@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import numpy as np
 from scipy import fft as sp_fft
-from scipy import signal as sp_signal
+from scipy import ndimage as sp_ndimage
 
 from iqview import PluginResult
 from iqview.overlays import Rect
@@ -118,7 +118,12 @@ def _extract_subband(work_iq: np.ndarray, fs: float, fc: float, f_start: float, 
     scale = np.float32(num_sub / float(total_in))
 
     X_sub = X_full[idx_bins] * (H_lpf * scale)
-    sub_iq = sp_fft.ifft(X_sub, overwrite_x=True).astype(np.complex64, copy=False)
+    sub_iq = sp_fft.ifft(X_sub, overwrite_x=True)
+    f_res = f_offset - (center_bin / duration if duration > 0 else 0.0)
+    if abs(f_res) > 1e-6 and num_sub > 0:
+        t_sub = np.arange(num_sub, dtype=np.float64) / sub_fs
+        sub_iq = sub_iq * np.exp(-2j * np.pi * f_res * t_sub)
+    sub_iq = sub_iq.astype(np.complex64, copy=False)
     return sub_iq, sub_fs, sub_fc
 
 
@@ -135,10 +140,27 @@ def _estimate_burst_freq_bounds(
     if n < 16:
         return f_min_clamp, f_max_clamp
 
-    nfft = min(4096, max(64, 1 << int(np.ceil(np.log2(min(n, 2048))))))
-    win = np.hanning(min(n, nfft)).astype(np.float32)
-    seg = burst_iq[: len(win)] * win
-    spec = np.abs(sp_fft.fftshift(sp_fft.fft(seg, n=nfft))) ** 2
+    nfft = min(2048, max(64, 1 << int(np.ceil(np.log2(min(n, 2048))))))
+    if n <= nfft:
+        win = np.hanning(n).astype(np.float32)
+        seg = burst_iq * win
+        spec = np.abs(sp_fft.fftshift(sp_fft.fft(seg, n=nfft))) ** 2
+    else:
+        win = np.hanning(nfft).astype(np.float32)
+        step = nfft // 2
+        n_overlap_segs = (n - nfft) // step + 1
+        max_segs = 64
+        if n_overlap_segs <= max_segs:
+            starts_idx = np.arange(0, n - nfft + 1, step, dtype=np.int64)
+            if starts_idx[-1] < n - nfft:
+                starts_idx = np.append(starts_idx, n - nfft)
+        else:
+            starts_idx = np.linspace(0, n - nfft, max_segs, dtype=np.int64)
+        frames = np.empty((len(starts_idx), nfft), dtype=np.complex64)
+        for i, st in enumerate(starts_idx):
+            frames[i] = burst_iq[st : st + nfft] * win
+        spec_raw = np.mean(np.abs(sp_fft.fft(frames, n=nfft, axis=1)) ** 2, axis=0)
+        spec = sp_fft.fftshift(spec_raw)
     freqs = sp_fft.fftshift(sp_fft.fftfreq(nfft, d=1.0 / fs)) + fc
 
     # Subtract median noise floor per bin so broadband noise doesn't inflate OBW
@@ -195,11 +217,11 @@ def run(samples: np.ndarray, info) -> PluginResult:
     info.progress(30, "Computing smoothed power envelope…")
     pwr = (sub_iq.real.astype(np.float64) ** 2) + (sub_iq.imag.astype(np.float64) ** 2)
     win_len = max(1, int(round((smooth_window_us * 1e-6) * sub_fs)))
-    if win_len > 1 and win_len < n_samples:
-        kernel = np.ones(win_len, dtype=np.float64) / float(win_len)
-        env = sp_signal.lfilter(kernel, [1.0], pwr)
-        for k in range(min(win_len - 1, len(env))):
-            env[k] = np.mean(pwr[: k + 1])
+    eff_win = min(win_len, n_samples)
+    if eff_win > 1:
+        # Zero-phase centered O(N) boxcar moving average (no causal lag or O(W^2) edge loop)
+        env = sp_ndimage.uniform_filter1d(pwr, size=eff_win, mode="nearest")
+        env = np.maximum(env, 0.0)
     else:
         env = pwr
 
@@ -259,7 +281,8 @@ def run(samples: np.ndarray, info) -> PluginResult:
         peak_snr_db = float(10.0 * np.log10(max(peak_pwr / noise_floor, 1e-12)))
 
         if est_freq_bounds:
-            b_flo, b_fhi = _estimate_burst_freq_bounds(seg, sub_fs, sub_fc, f_start, f_end)
+            obw_iq = sub_iq[raw_s0:raw_s1] if (raw_s1 - raw_s0) >= 16 else seg
+            b_flo, b_fhi = _estimate_burst_freq_bounds(obw_iq, sub_fs, sub_fc, f_start, f_end)
         else:
             b_flo, b_fhi = f_start, f_end
 
@@ -289,12 +312,13 @@ def run(samples: np.ndarray, info) -> PluginResult:
                 "peak_snr_db": round(float(peak_snr_db), 2),
             },
         )
-        # If the burst was narrowed in frequency, shift & resample its cached IQ to match [b_flo, b_fhi]
-        if est_freq_bounds and b_bw < sub_fs * 0.90 and len(seg) >= 16:
+        # Always frequency-shift cached IQ to ov.f_center (`b_fc`), even when b_bw >= 0.90 * sub_fs
+        # or sub_bw >= 0.96 * fs bypassed subband decimation.
+        f_shift = b_fc - sub_fc
+        if abs(f_shift) > 1e-3 and len(seg) > 0:
             t_vec = np.arange(len(seg), dtype=np.float64) / sub_fs
-            f_shift = b_fc - sub_fc
-            if abs(f_shift) > 1e-3:
-                seg = (seg * np.exp(-2j * np.pi * f_shift * t_vec)).astype(np.complex64)
+            seg = (seg * np.exp(-2j * np.pi * f_shift * t_vec)).astype(np.complex64)
+        if b_bw < sub_fs * 0.90 and len(seg) >= 16:
             seg, burst_fs = ov._resample_to_bw(seg, sub_fs, b_bw)
             ov.iq = seg
             ov.fs = burst_fs

@@ -28,7 +28,7 @@ PLUGIN_DESCRIPTION       = (
     "BeiDou B1I) detecting visible satellites, Doppler shifts, code phases, and C/N0."
 )
 PLUGIN_CATEGORY          = "Detection"
-PLUGIN_NEEDS_WIDEBAND_IQ = True
+PLUGIN_NEEDS_WIDEBAND_IQ = False
 PLUGIN_BATCH_SECONDS     = None
 PLUGIN_RUN_ON_MAIN_THREAD = False
 
@@ -395,16 +395,17 @@ def generate_gps_l5i(prn: int) -> np.ndarray:
     xa = [1] * 13
     xb = [1] * 13
     xa_seq = np.empty(10230, dtype=np.int8)
-    xb_seq = np.empty(10230, dtype=np.int8)
+    xb_period = np.empty(8191, dtype=np.int8)
     xa_reset = [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1]
     for i in range(10230):
         xa_seq[i] = xa[12]
-        xb_seq[i] = xb[12]
         xa = _l5_shift(xa, (12, 11, 9, 8), xa_reset)
+    for i in range(8191):
+        xb_period[i] = xb[12]
         xb = _l5_shift(xb, (12, 11, 7, 6, 5, 3, 2, 0))
 
     advance = GPS_L5I_XB_ADVANCE[prn - 1]
-    shifted = np.concatenate((xb_seq[advance:], xb_seq[:advance]))
+    shifted = xb_period[(advance + np.arange(10230, dtype=np.int64)) % 8191]
     bits = np.bitwise_xor(xa_seq, shifted)
     return (1.0 - 2.0 * bits).astype(np.float32)
 
@@ -516,15 +517,23 @@ def extract_and_ddc(
     Uses an in-memory spectral slice with a 12th-order smooth anti-aliasing
     low-pass filter, executing in milliseconds even on 100+ MSPS streams.
     """
-    needed_in = min(len(iq_in), int(round(duration_s * fs_in)))
+    if iq_in is None or len(iq_in) == 0 or fs_in <= 0.0 or target_fs <= 0.0 or duration_s <= 0.0:
+        return np.array([], dtype=np.complex64), max(float(target_fs), 1.0)
+    needed_in = min(len(iq_in), int(np.ceil(duration_s * fs_in)) + 1)
     if needed_in <= 0:
         return np.array([], dtype=np.complex64), target_fs
 
     raw_slice = iq_in[:needed_in]
     f_offset = target_fc - fc_in
 
-    # If already centered and sample rate matches target within 2%, pass through
-    if abs(f_offset) < 1e-3 and abs(fs_in - target_fs) / target_fs < 0.02:
+    # Pass through only when already centered, sample rate matches within 2%,
+    # AND the requested channel bandwidth spans the full input Nyquist band
+    # (otherwise the 12th-order channel LPF H_lpf must still be applied, e.g. GLONASS k=0).
+    if (
+        abs(f_offset) < 1e-3
+        and abs(fs_in - target_fs) / target_fs < 0.02
+        and target_bw >= fs_in * 0.96
+    ):
         return raw_slice.astype(np.complex64, copy=False), fs_in
 
     actual_duration = needed_in / fs_in
@@ -550,6 +559,12 @@ def extract_and_ddc(
 
     X_sub = X[idx_bins] * (H_lpf * scale)
     baseband_iq = sp_fft.ifft(X_sub, overwrite_x=True, workers=-1).astype(np.complex64)
+
+    # Compensate sub-bin frequency rounding error from integer FFT bin shift
+    f_residual = f_offset - (center_bin / actual_duration)
+    if abs(f_residual) > 1e-6:
+        t_out = np.arange(len(baseband_iq), dtype=np.float64) / actual_target_fs
+        baseband_iq = (baseband_iq * np.exp(-2j * np.pi * f_residual * t_out)).astype(np.complex64)
 
     return baseband_iq, actual_target_fs
 
@@ -583,8 +598,21 @@ def pcps_search_channel(
     Returns satellite acquisition parameters if PNR >= pnr_threshold, else None.
     """
     samples_per_ms = len(sampled_code_1ms)
-    total_needed = samples_per_ms * num_blocks
-    if len(baseband_iq) < total_needed:
+    if (
+        samples_per_ms <= 0
+        or len(baseband_iq) < samples_per_ms
+        or fs_channel <= 0.0
+        or chip_rate <= 0.0
+        or len(doppler_bins) == 0
+    ):
+        return None
+    exact_samples_per_ms = 1e-3 * float(fs_channel)
+    block_starts = [
+        int(round(b * exact_samples_per_ms))
+        for b in range(int(num_blocks))
+        if int(round(b * exact_samples_per_ms)) + samples_per_ms <= len(baseband_iq)
+    ]
+    if not block_starts:
         return None
 
     code_fft_conj = np.conj(sp_fft.fft(sampled_code_1ms))
@@ -595,8 +623,8 @@ def pcps_search_channel(
     # 2D search loop: wipe Doppler per candidate bin and circular-correlate
     for d_idx, fd in enumerate(doppler_bins):
         wipe_carrier = np.exp(-1j * 2.0 * np.pi * fd * t_1ms).astype(np.complex64)
-        for b in range(num_blocks):
-            blk = baseband_iq[b * samples_per_ms : (b + 1) * samples_per_ms] * wipe_carrier
+        for b_start in block_starts:
+            blk = baseband_iq[b_start : b_start + samples_per_ms] * wipe_carrier
             R = sp_fft.ifft(sp_fft.fft(blk) * code_fft_conj)
             corr_grid[d_idx] += np.abs(R).astype(np.float32) ** 2
 
@@ -645,9 +673,12 @@ def pcps_search_channel(
     c_n0 = float(10.0 * np.log10(snr_coh) + 30.0)
     c_n0 = float(np.clip(c_n0, 20.0, 58.0))
 
-    # 1D correlation profile around the peak Doppler bin
-    profile_1d = corr_grid[d_max_idx].copy()
+    # 1D correlation profile around the peak Doppler bin, aligned to code-phase axis
+    # (index k corresponds to code delay k / samples_per_chip matching code_delay_chips)
+    phase_order = (-np.arange(samples_per_ms)) % samples_per_ms
+    profile_1d = corr_grid[d_max_idx, phase_order].copy()
     profile_norm = profile_1d / max(noise_mean, 1e-12)
+    p2_norm = float(p2 / max(noise_mean, 1e-12))
 
     return {
         "pnr": round(pnr, 2),
@@ -656,6 +687,7 @@ def pcps_search_channel(
         "c_n0_db_hz": round(c_n0, 1),
         "peak_power": round(p1, 2),
         "noise_floor": round(noise_mean, 2),
+        "p2_norm": p2_norm,
         "profile_1d": profile_norm,
         "tau_idx": int(tau_max_idx),
     }
@@ -695,18 +727,18 @@ def parse_prn_selection(prn_str: str, max_prn: int = 32) -> List[int]:
 def run(samples: np.ndarray, info: PluginContext) -> PluginResult:
     result = PluginResult()
 
-    if samples is None or len(samples) == 0:
-        result.log("GNSS Detector: No IQ samples available in the active scope.")
-        return result
-
     fs = float(info.sample_rate)
     fc = float(info.center_freq)
+    if fs <= 0.0:
+        result.log("GNSS Detector: Invalid sample rate (fs <= 0).")
+        return result
+
     f_min = fc - (fs / 2.0)
     f_max = fc + (fs / 2.0)
 
     # 1. Parameter extraction
     band_mode = str(info.params.get("band_mode", "Auto (Detect from Spectrum)"))
-    doppler_max = float(info.params.get("doppler_max_khz", 12.0)) * 1e3
+    doppler_max = max(0.0, float(info.params.get("doppler_max_khz", 12.0))) * 1e3
     doppler_step = max(50.0, float(info.params.get("doppler_step_hz", 400.0)))
     integration_ms = max(1, min(30, int(info.params.get("integration_ms", 10))))
     pnr_threshold = max(1.1, float(info.params.get("pnr_threshold", 1.6)))
@@ -714,7 +746,10 @@ def run(samples: np.ndarray, info: PluginContext) -> PluginResult:
     debug_plots = bool(info.params.get("debug_plots", True))
 
     target_prns = parse_prn_selection(prn_selection_str, max_prn=63)
-    doppler_bins = np.arange(-doppler_max, doppler_max + (doppler_step * 0.5), doppler_step)
+    if doppler_max <= 0.0:
+        doppler_bins = np.array([0.0], dtype=np.float64)
+    else:
+        doppler_bins = np.arange(-doppler_max, doppler_max + (doppler_step * 0.5), doppler_step)
 
     # 2. Keep every carrier that actually sits inside the recording.
     active_bands, band_notes = select_gnss_bands(band_mode, f_min, f_max)
@@ -733,6 +768,18 @@ def run(samples: np.ndarray, info: PluginContext) -> PluginResult:
         )
         result.log(f"GNSS Detector: {msg}")
         info.alert(msg, title="GNSS Detector — Out of Band", level="warning")
+        return result
+
+    # 2b. Lazily extract ONLY the short coherent window needed (<= 31 ms)
+    # so multi-GB wideband captures are never loaded entirely into RAM.
+    analysis_dur = float(integration_ms) * 1e-3
+    if samples is None or len(samples) == 0:
+        t0 = float(info.t_start)
+        t1 = min(float(info.t_end), t0 + analysis_dur + 1e-3)
+        if t1 > t0:
+            samples = info.extract_iq(t0, t1)
+    if samples is None or len(samples) == 0:
+        result.log("GNSS Detector: No IQ samples available in the active scope.")
         return result
 
     # 3. Coherent acquisition loop across active bands
@@ -1093,11 +1140,12 @@ def run(samples: np.ndarray, info: PluginContext) -> PluginResult:
             else:
                 prn_title = f"PRN {int(best_prn):02d}"
 
+            thresh_level = float(pnr_threshold) * float(strongest_detection.get("p2_norm", 1.0))
             result.add_plot(
                 title=f"Correlation Profile ({prn_title})",
                 y={
                     "Correlation Envelope": prof,
-                    "Acquisition Threshold": np.full(n_pts, float(pnr_threshold) ** 2, dtype=np.float32),
+                    "Acquisition Threshold": np.full(n_pts, thresh_level, dtype=np.float32),
                 },
                 x=chips_axis,
                 x_label="Code Phase",

@@ -171,17 +171,17 @@ PLUGIN_PARAMS = {
 
 
 def _parse_hex_int(val: Any, default: int = 0) -> int:
-    """Parse hex or int string to integer."""
-    if isinstance(val, int):
+    """Parse a hexadecimal string (with or without '0x' prefix) or integer to int."""
+    if isinstance(val, int) and not isinstance(val, bool):
         return val
-    s = str(val).strip()
+    s = str(val).strip().replace("_", "").replace(" ", "")
     if not s:
         return default
     try:
         if s.lower().startswith("0x"):
-            return int(s, 16)
-        return int(s, 16) if any(c in "abcdefABCDEF" for c in s) else int(s, 10)
-    except Exception:
+            s = s[2:]
+        return int(s, 16)
+    except ValueError:
         return default
 
 
@@ -224,7 +224,8 @@ def _calc_crc(
     if refin:
         poly_rev = _ref_bits(poly, width)
         reg = _ref_bits(init, width)
-        for b in data_bits:
+        ref_input = _rev8_bits(data_bits)
+        for b in ref_input:
             bit_xor = (reg & 1) ^ int(b)
             reg = reg >> 1
             if bit_xor:
@@ -314,10 +315,7 @@ def _bits_to_hex(bits: np.ndarray) -> str:
 def run(samples: np.ndarray, info: PluginContext) -> PluginResult:
     result = PluginResult()
 
-    target_overlays = [
-        o for o in info.overlays
-        if o.shape == OverlayShape.RECT or (hasattr(o, "_shape_name") and o._shape_name() == "RECT")
-    ]
+    target_overlays = info.overlays_in_scope(shapes=("RECT",))
     if not target_overlays:
         result.log("No Rect overlays found in active scope.")
         result.warning("No Rect overlays found in active scope.", title="CRC Checker")
@@ -357,14 +355,23 @@ def run(samples: np.ndarray, info: PluginContext) -> PluginResult:
     pass_count = 0
     fail_count = 0
 
-    for overlay in target_overlays:
-        raw_bits = overlay.metadata.get("bits")
+    n_targets = len(target_overlays)
+    prog_step = max(1, n_targets // 20)
+    for idx, overlay in enumerate(target_overlays):
+        if info.is_cancelled():
+            break
+        if idx % prog_step == 0:
+            info.progress((idx / max(1, n_targets)) * 95.0, f"Checking CRC {idx + 1}/{n_targets}…")
+
+        orig_meta = getattr(overlay, "metadata", None) or {}
+        raw_bits = orig_meta.get("bits")
         bits = _parse_bits(raw_bits)
         if bits is None or len(bits) == 0:
             continue
 
-        # Save pre-check bitstream
-        overlay.metadata["bits_pre_crc"] = _bits_to_str(bits)
+        # Save pre-check bitstream in updated copy
+        base_meta = dict(orig_meta)
+        base_meta["bits_pre_crc"] = _bits_to_str(bits)
 
         # Apply rev8 if requested
         working_bits = _rev8_bits(bits) if rev8_opt else bits.copy()
@@ -372,12 +379,16 @@ def run(samples: np.ndarray, info: PluginContext) -> PluginResult:
         n_total = len(working_bits)
         if n_total < width:
             result.log(f"Overlay #{overlay.id}: bit length ({n_total}) shorter than CRC width ({width}). Marked FAIL.")
-            overlay.color = "#e74c3c"
-            overlay.border_color = "#c0392b"
-            overlay.metadata["crc_valid"] = False
-            overlay.metadata["crc_hex"] = "0x0"
-            overlay.metadata["crc_calculated"] = f"0x{0:0{hex_len}x}"
-            result.update(overlay)
+            new_meta = dict(base_meta)
+            new_meta["crc_valid"] = False
+            new_meta["crc_hex"] = "0x0"
+            new_meta["crc_calculated"] = f"0x{0:0{hex_len}x}"
+            result.update(
+                overlay.id,
+                color="#e74c3c",
+                border_color="#c0392b",
+                metadata=new_meta,
+            )
             fail_count += 1
             processed_count += 1
             continue
@@ -425,23 +436,24 @@ def run(samples: np.ndarray, info: PluginContext) -> PluginResult:
 
         # Visual color updates: Green for PASS, Red for FAIL
         if crc_valid:
-            overlay.color = "#2ecc71"
-            overlay.border_color = "#27ae60"
+            new_color = "#2ecc71"
+            new_border_color = "#27ae60"
             pass_count += 1
         else:
-            overlay.color = "#e74c3c"
-            overlay.border_color = "#c0392b"
+            new_color = "#e74c3c"
+            new_border_color = "#c0392b"
             fail_count += 1
 
-        # Strip CRC and update overlay payload bits
-        overlay.metadata["bits"]           = _bits_to_str(payload_bits)
-        overlay.metadata["hex"]            = _bits_to_hex(payload_bits)
-        overlay.metadata["num_bits"]       = len(payload_bits)
-        overlay.metadata["crc_valid"]      = bool(crc_valid)
-        overlay.metadata["crc_hex"]        = f"0x{rx_crc_val:0{hex_len}x}"
-        overlay.metadata["crc_calculated"] = f"0x{calc_crc:0{hex_len}x}"
-        overlay.metadata["crc_poly"]       = f"0x{poly:X}"
-        overlay.metadata["crc_bits"]       = width
+        # Strip CRC and build updated overlay metadata without mutating snapshot in-place
+        new_meta = dict(base_meta)
+        new_meta["bits"]           = _bits_to_str(payload_bits)
+        new_meta["hex"]            = _bits_to_hex(payload_bits)
+        new_meta["num_bits"]       = len(payload_bits)
+        new_meta["crc_valid"]      = bool(crc_valid)
+        new_meta["crc_hex"]        = f"0x{rx_crc_val:0{hex_len}x}"
+        new_meta["crc_calculated"] = f"0x{calc_crc:0{hex_len}x}"
+        new_meta["crc_poly"]       = f"0x{poly:X}"
+        new_meta["crc_bits"]       = width
 
         base_hover = (getattr(overlay, "hover_str", "") or "").strip()
         kept_lines = [
@@ -457,13 +469,19 @@ def run(samples: np.ndarray, info: PluginContext) -> PluginResult:
         updated_hover = format_hover_bits(
             "\n".join(kept_lines),
             payload_bits,
-            hex_str=overlay.metadata["hex"],
+            hex_str=new_meta["hex"],
         )
-        overlay.hover_str = updated_hover
 
-        result.update(overlay, hover_str=updated_hover)
+        result.update(
+            overlay.id,
+            color=new_color,
+            border_color=new_border_color,
+            metadata=new_meta,
+            hover_str=updated_hover,
+        )
         processed_count += 1
 
+    info.progress(100.0, "Done")
     result.log(
         f"CRC Checker: evaluated {processed_count} bursts. "
         f"PASS: {pass_count}, FAIL: {fail_count} (poly=0x{poly:X}, width={width})."

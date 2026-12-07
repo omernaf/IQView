@@ -93,13 +93,11 @@ def _hex_to_bits(hex_str: str) -> np.ndarray:
     cleaned = re.sub(r"[^0-9a-fA-F]", "", s)
     if not cleaned:
         return np.empty(0, dtype=np.uint8)
-    if len(cleaned) % 2 != 0:
-        cleaned = "0" + cleaned
-    raw_bytes = bytes.fromhex(cleaned)
     bits = []
-    for b in raw_bytes:
-        for s_idx in range(7, -1, -1):
-            bits.append((b >> s_idx) & 1)
+    for ch in cleaned:
+        nib = int(ch, 16)
+        for s_idx in (3, 2, 1, 0):
+            bits.append((nib >> s_idx) & 1)
     return np.asarray(bits, dtype=np.uint8)
 
 
@@ -146,10 +144,7 @@ def _bits_to_hex(bits: np.ndarray) -> str:
 def run(samples: np.ndarray, info: PluginContext) -> PluginResult:
     result = PluginResult()
 
-    target_overlays = [
-        o for o in info.overlays
-        if o.shape == OverlayShape.RECT or (hasattr(o, "_shape_name") and o._shape_name() == "RECT")
-    ]
+    target_overlays = info.overlays_in_scope(shapes=("RECT",))
     if not target_overlays:
         result.log("No Rect overlays found in active scope.")
         result.warning("No Rect overlays found in active scope.", title="Sync Word Slicer")
@@ -241,6 +236,7 @@ def run(samples: np.ndarray, info: PluginContext) -> PluginResult:
                 "num_bits":         len(payload_bits),
                 "uw_found":         True,
                 "uw_index":         int(found_idx),
+                "uw_bit_len":       int(L),
                 "uw_hex_received":  f"0x{rx_hex}",
                 "uw_match_pct":     round(found_match_pct, 2),
                 "uw_bit_errors":    int(found_errors),

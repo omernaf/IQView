@@ -185,7 +185,13 @@ def _measure_lora_obw(iq: np.ndarray, fs: float, obw_percent: float = 99.0) -> T
             active_mask = frame_pwr >= 0.5 * q_max
         pxx = np.mean(frames[active_mask], axis=0)
         if np.sum(low_frames) >= 1:
-            quiet_psd = np.mean(frames[low_frames], axis=0)
+            # Only treat low_frames as pure-noise reference if they are genuinely quiet
+            # relative to active frames (rejecting partial-overlap burst edge frames
+            # when leading/trailing padding is shorter than nperseg).
+            active_med_pwr = float(np.median(frame_pwr[active_mask]))
+            low_med_pwr = float(np.median(frame_pwr[low_frames]))
+            if low_med_pwr <= 0.35 * active_med_pwr:
+                quiet_psd = np.mean(frames[low_frames], axis=0)
     else:
         pxx = np.mean(frames, axis=0)
 
@@ -218,10 +224,10 @@ def _measure_lora_obw(iq: np.ndarray, fs: float, obw_percent: float = 99.0) -> T
         n_quiet = float(np.median(q_int))
 
     if n_quiet is not None and n_quiet > 1e-30:
-        if mu_noise > 1.8 * n_quiet:
+        if mu_noise > 1.6 * n_quiet:
             has_oob = False
         else:
-            has_oob = env_top > mu_noise + max(4.0 * sigma_env, 0.18 * mu_noise)
+            has_oob = env_top > max(2.2 * mu_noise, mu_noise + 4.0 * sigma_env)
     else:
         has_oob = env_top > 2.6 * max(mu_noise, 1e-30)
 
@@ -423,6 +429,73 @@ def _estimate_chirp_direction(active_span: np.ndarray, sf: int) -> str:
     return "up" if score_up >= score_down else "down"
 
 
+def _estimate_circular_band_center(iq: np.ndarray, fs: float, bw: float) -> float:
+    """Estimate the circular center frequency (Hz) of a LoRa band of width `bw` inside `[-fs/2, +fs/2)`.
+
+    Using a circular sliding window over the Welch PSD accurately locates the band center
+    even when `1.0 < fs/bw <= 1.08` and a nonzero CFO causes the chirp to wrap across `±fs/2`.
+    """
+    if len(iq) < 32 or fs <= 0.0 or bw <= 0.0 or bw >= fs * 0.999:
+        return 0.0
+    nperseg = min(1024, max(64, len(iq) // 4))
+    nperseg = min(nperseg, len(iq))
+    try:
+        freqs, psd = sp_signal.welch(
+            iq, fs=fs, window="hann", nperseg=nperseg,
+            return_onesided=False, detrend=False,
+        )
+    except Exception:
+        return 0.0
+    freqs = np.fft.fftshift(freqs)
+    psd = np.fft.fftshift(np.maximum(psd.astype(np.float64), 0.0))
+    n_bins = len(psd)
+    if n_bins < 8:
+        return 0.0
+
+    win_bins = max(1, min(n_bins - 1, int(round((bw / fs) * n_bins))))
+    psd2 = np.concatenate([psd, psd])
+    cs = np.concatenate([[0.0], np.cumsum(psd2)])
+    band_power = cs[win_bins : win_bins + n_bins] - cs[:n_bins]
+    max_p = float(np.max(band_power))
+    if max_p <= 0.0:
+        return 0.0
+
+    # Average circularly over any near-tie plateau (>= 99.5% of max) to center cleanly
+    top_idx = np.where(band_power >= 0.995 * max_p)[0]
+    if len(top_idx) == 1:
+        best_start = float(top_idx[0])
+    else:
+        angles = 2.0 * np.pi * (top_idx.astype(np.float64) / float(n_bins))
+        mean_ang = float(np.arctan2(np.mean(np.sin(angles)), np.mean(np.cos(angles))))
+        best_start = (mean_ang / (2.0 * np.pi) * float(n_bins)) % float(n_bins)
+
+    center_bin = (best_start + 0.5 * float(win_bins)) % float(n_bins)
+    df = float(fs) / float(n_bins)
+    f_center = float(freqs[0]) + center_bin * df
+    # Wrap cleanly into (-fs/2, +fs/2]
+    f_center = ((f_center + 0.5 * fs) % fs) - 0.5 * fs
+    return float(f_center)
+
+
+def _subbin_peak_signed(spec_mag: np.ndarray) -> float:
+    """Return signed continuous FFT bin peak in [-N/2, +N/2) using 3-point parabolic refinement."""
+    n_bins = len(spec_mag)
+    if n_bins == 0:
+        return 0.0
+    k = int(np.argmax(spec_mag))
+    y_m = float(spec_mag[(k - 1) % n_bins])
+    y_0 = float(spec_mag[k])
+    y_p = float(spec_mag[(k + 1) % n_bins])
+    denom = y_m - 2.0 * y_0 + y_p
+    delta = 0.0
+    if abs(denom) > 1e-12:
+        delta = float(np.clip(0.5 * (y_m - y_p) / denom, -0.5, 0.5))
+    pos = (k + delta) % float(n_bins)
+    if pos >= 0.5 * n_bins:
+        pos -= float(n_bins)
+    return float(pos)
+
+
 def _demodulate_lora_iq(
     iq: np.ndarray,
     fs: float,
@@ -448,10 +521,10 @@ def _demodulate_lora_iq(
     # 2. Coarse frequency centering, zero-phase anti-alias filtering, & resampling to fs_chip = bw
     iq_work = np.asarray(iq, dtype=np.complex64)
     f_shift_hz = 0.0
-    if fs > 1.08 * bw and abs(f_band_offset) > 0.005 * bw:
-        max_shift = max(0.0, 0.5 * (fs - bw))
-        f_shift_hz = float(np.clip(f_band_offset, -max_shift, max_shift))
-        if abs(f_shift_hz) > 0.0:
+    if fs > 1.001 * bw:
+        f_circ = _estimate_circular_band_center(iq_work, fs, bw)
+        if abs(f_circ) > 0.005 * bw:
+            f_shift_hz = float(f_circ)
             t_vec = np.arange(len(iq_work), dtype=np.float64) / float(fs)
             iq_work = (iq_work * np.exp(-1j * 2.0 * np.pi * f_shift_hz * t_vec)).astype(np.complex64)
 
@@ -502,32 +575,84 @@ def _demodulate_lora_iq(
         return None
 
     # 5. SFD & Preamble Synchronization via FFT correlation
+    if len(active_span) < len(sfd_chirp):
+        return None
     corr_sfd = np.abs(sp_signal.fftconvolve(active_span, sfd_chirp[::-1].conj(), mode="valid"))
     if len(corr_sfd) == 0:
         return None
 
-    p_sfd = int(np.argmax(corr_sfd))
-    # If argmax selected the 2nd SFD chirp, check if 1st chirp (~N samples prior) is strong:
-    if p_sfd >= N:
-        lo_1 = max(0, p_sfd - N - 2)
-        hi_1 = min(len(corr_sfd), p_sfd - N + 3)
+    p_sfd_raw = int(np.argmax(corr_sfd))
+    # Build candidate SFD 1st-chirp positions: at large negative CFO (|CFO| > 0.32*BW),
+    # the 1st SFD correlation peak overlaps NetID2 and drops to (1 - |CFO|/BW) >= 0.50
+    # of the 2nd SFD peak. Consider both p_sfd_raw and p_sfd_raw - N (when >= 35% of peak).
+    cand_p_sfd: List[int] = [p_sfd_raw]
+    if p_sfd_raw >= N:
+        lo_1 = max(0, p_sfd_raw - N - 2)
+        hi_1 = min(len(corr_sfd), p_sfd_raw - N + 3)
         if hi_1 > lo_1:
             p_cand1 = lo_1 + int(np.argmax(corr_sfd[lo_1:hi_1]))
-            if corr_sfd[p_cand1] >= 0.68 * corr_sfd[p_sfd]:
-                p_sfd = p_cand1
+            if corr_sfd[p_cand1] >= 0.35 * corr_sfd[p_sfd_raw]:
+                cand_p_sfd.insert(0, p_cand1)
 
-    corr_pre = np.abs(sp_signal.fftconvolve(active_span[: max(0, p_sfd - N)], pre_chirp[::-1].conj(), mode="valid"))
+    max_pre_end = max(0, min(len(active_span), max(cand_p_sfd) - N + 4))
+    pre_slice = active_span[:max_pre_end]
+    if len(pre_slice) < len(pre_chirp):
+        return None
+    corr_pre = np.abs(sp_signal.fftconvolve(pre_slice, pre_chirp[::-1].conj(), mode="valid"))
     if len(corr_pre) == 0:
         return None
 
-    # Target the last preamble chirp (nominally 3 symbols prior to SFD start: 2 NetID + 1 Preamble)
-    target_idx = p_sfd - 3 * N
-    win_start = max(0, target_idx - N // 2)
-    win_end = min(len(corr_pre), target_idx + N // 2)
-    if win_end <= win_start:
-        p_pre = int(np.argmax(corr_pre))
-    else:
-        p_pre = win_start + int(np.argmax(corr_pre[win_start:win_end]))
+    # Target the last preamble chirp (nominally 3 symbols prior to SFD start: 2 NetID + 1 Preamble).
+    # Because p_pre_true - (p_sfd - 3*N) = ∓2 * k_cfo, |CFO| up to BW/2 shifts p_pre_true
+    # across (target_idx - N, target_idx + N). Search the left, center, and right sub-windows
+    # across candidate SFD peaks and disambiguate the N-periodic preamble comb by maximizing
+    # 5-symbol boundary alignment across (Pre, NetID1, NetID2, SFD1, SFD2).
+    sfd_ref = np.conj(sfd_chirp)
+
+    def _boundary_alignment_score(s_start: int) -> float:
+        if s_start - 3 * N < 0 or s_start + int(round(2.25 * N)) > len(iq_proc):
+            return -1.0
+        p_seg = iq_proc[s_start - 3 * N : s_start - 2 * N]
+        n1_s = iq_proc[s_start - 2 * N : s_start - N]
+        n2_s = iq_proc[s_start - N : s_start]
+        s1_s = iq_proc[s_start : s_start + N]
+        s2_s = iq_proc[s_start + N : s_start + 2 * N]
+        return float(
+            np.max(np.abs(np.fft.fft(p_seg * pre_ref)))
+            + np.max(np.abs(np.fft.fft(n1_s * pre_ref)))
+            + np.max(np.abs(np.fft.fft(n2_s * pre_ref)))
+            + np.max(np.abs(np.fft.fft(s1_s * sfd_ref)))
+            + np.max(np.abs(np.fft.fft(s2_s * sfd_ref)))
+        )
+
+    best_score = -1.0
+    p_sfd = cand_p_sfd[0]
+    p_pre = int(np.argmax(corr_pre))
+    seen_sfd_cands: set = set()
+    for p_s in cand_p_sfd:
+        target_idx = p_s - 3 * N
+        # Limit preamble search to indices before the SFD peak (p_s - 2*N + 4)
+        pre_cap = min(len(corr_pre), max(0, p_s - 2 * N + 4))
+        cands_for_s: List[int] = []
+        for lo_off, hi_off in ((-N, 0), (-N // 2, N // 2), (0, N)):
+            ws = max(0, target_idx + lo_off)
+            we = min(pre_cap, target_idx + hi_off)
+            if we > ws:
+                p_c = ws + int(np.argmax(corr_pre[ws:we]))
+                if p_c not in cands_for_s:
+                    cands_for_s.append(p_c)
+        if not cands_for_s and pre_cap > 0:
+            cands_for_s = [int(np.argmax(corr_pre[:pre_cap]))]
+        for p_c in cands_for_s:
+            s_cand = s0 + int(round((p_s + (p_c + 3 * N)) / 2.0))
+            if s_cand in seen_sfd_cands:
+                continue
+            seen_sfd_cands.add(s_cand)
+            sc = _boundary_alignment_score(s_cand)
+            if sc > best_score:
+                best_score = sc
+                p_sfd = p_s
+                p_pre = p_c
 
     # Symmetric cancellation of CFO timing shift:
     # Upchirp: p_sfd = t + dt, p_pre + 3N = t - dt
@@ -539,22 +664,89 @@ def _demodulate_lora_iq(
     if sfd_start - 3 * N < 0 or sfd_start + int(round(2.25 * N)) > len(iq_proc):
         return None
 
-    # 6. Accurate CFO Recovery on aligned dechirped preamble symbols
-    pre_seg = iq_proc[sfd_start - 3 * N : sfd_start - 2 * N]
-    pre_prev = iq_proc[sfd_start - 4 * N : sfd_start - 3 * N] if sfd_start >= 4 * N else pre_seg
+    # 6. Accurate CFO Recovery & integer-sample timing refinement on aligned preamble + SFD
+    dir_sign = 1.0 if direction == "up" else -1.0
 
-    fft_pre = np.fft.fft(pre_seg * pre_ref)
-    fft_prev = np.fft.fft(pre_prev * pre_ref)
-    k_bin = int(np.argmax(np.abs(fft_pre) + np.abs(fft_prev)))
-    k_cfo = k_bin if k_bin < N // 2 else k_bin - N
+    def _extract_pre_sfd(start_idx: int):
+        p_seg = iq_proc[start_idx - 3 * N : start_idx - 2 * N]
+        p_prev = iq_proc[start_idx - 4 * N : start_idx - 3 * N] if start_idx >= 4 * N else p_seg
+        s1_seg = iq_proc[start_idx : start_idx + N]
+        s2_seg = iq_proc[start_idx + N : start_idx + 2 * N]
+        fp = np.fft.fft(p_seg * pre_ref)
+        fpp = np.fft.fft(p_prev * pre_ref)
+        fs1 = np.fft.fft(s1_seg * sfd_ref)
+        fs2 = np.fft.fft(s2_seg * sfd_ref)
+        return p_seg, p_prev, fp, fpp, fs1, fs2
 
+    pre_seg, pre_prev, fft_pre, fft_prev, fft_sfd1, fft_sfd2 = _extract_pre_sfd(sfd_start)
+    pre_mag = np.abs(fft_pre) + np.abs(fft_prev)
+    sfd_mag = np.abs(fft_sfd1) + np.abs(fft_sfd2)
+
+    # Check if sfd_start has an integer sample error dt:
+    # f_pre = cfo_bins + dir_sign * dt, f_sfd = cfo_bins - dir_sign * dt
+    # => f_pre - f_sfd = 2 * dir_sign * dt
+    f_pre_sub = _subbin_peak_signed(pre_mag)
+    f_sfd_sub = _subbin_peak_signed(sfd_mag)
+    bin_diff = ((f_pre_sub - f_sfd_sub + 0.5 * N) % N) - 0.5 * N
+    dt_fix = int(round(dir_sign * bin_diff * 0.5))
+    if dt_fix != 0:
+        cand_start = sfd_start - dt_fix
+        if cand_start - 3 * N >= 0 and cand_start + int(round(2.25 * N)) <= len(iq_proc):
+            sfd_start = cand_start
+            pre_seg, pre_prev, fft_pre, fft_prev, fft_sfd1, fft_sfd2 = _extract_pre_sfd(sfd_start)
+            pre_mag = np.abs(fft_pre) + np.abs(fft_prev)
+            sfd_mag = np.abs(fft_sfd1) + np.abs(fft_sfd2)
+            f_pre_sub = _subbin_peak_signed(pre_mag)
+            f_sfd_sub = _subbin_peak_signed(sfd_mag)
+            bin_diff = ((f_pre_sub - f_sfd_sub + 0.5 * N) % N) - 0.5 * N
+
+    k_bin = int(np.argmax(pre_mag))
+
+    # Validate that both the preamble and SFD exhibit genuine dechirped spectral peaks
+    # (rejects AWGN noise, CW tones, FSK, and non-LoRa bursts).
+    pre_spec = (np.abs(fft_pre) ** 2 + np.abs(fft_prev) ** 2).astype(np.float64)
+    sfd_spec = (np.abs(fft_sfd1) ** 2 + np.abs(fft_sfd2) ** 2).astype(np.float64)
+
+    def _peak_to_noise_ratio(spec: np.ndarray) -> float:
+        n_bins = len(spec)
+        if n_bins < 8:
+            return 0.0
+        pk = int(np.argmax(spec))
+        # Combine peak with strongest immediate neighbor to absorb ±0.5-bin CFO scalloping
+        pk_energy = float(spec[pk] + max(spec[(pk - 1) % n_bins], spec[(pk + 1) % n_bins]))
+        mask = np.ones(n_bins, dtype=bool)
+        for off in (-2, -1, 0, 1, 2):
+            mask[(pk + off) % n_bins] = False
+        noise_mean = float(np.mean(spec[mask])) if np.any(mask) else float(np.mean(spec))
+        return pk_energy / max(noise_mean, 1e-30)
+
+    papr_thresh = max(6.5, 1.5 * float(np.log(N)) + 3.5)
+    if _peak_to_noise_ratio(pre_spec) < papr_thresh or _peak_to_noise_ratio(sfd_spec) < papr_thresh:
+        return None
+
+    # Timing-invariant fractional CFO (modulo BW/N) from inter-symbol phase progression
     if sfd_start >= 4 * N:
         dot = fft_pre[k_bin] * np.conj(fft_prev[k_bin])
         cfo_frac = float(np.angle(dot) / (2.0 * np.pi * (N / bw)))
     else:
         cfo_frac = 0.0
-    cfo_local_hz = float((k_cfo * (bw / N)) + cfo_frac)
+    delta_f_bins = cfo_frac * (N / bw)
+
+    # Combine timing-free circular midpoint (f_pre + f_sfd)/2 with exact fractional phase
+    # so ±1-sample sfd_start rounding or fractional timing offset never causes a ±BW/N CFO jump.
+    f_cfo_coarse = ((f_sfd_sub + 0.5 * bin_diff + 0.5 * N) % N) - 0.5 * N
+    k_cfo_true = int(round(f_cfo_coarse - delta_f_bins))
+    cfo_local_hz = float((k_cfo_true * (bw / N)) + cfo_frac)
     cfo_hz = float(f_shift_hz + cfo_local_hz)
+
+    # Fold the timing-invariant fractional CFO into pre_ref_demod and use timing-free
+    # k_cfo_true so fractional sample timing offsets never bias NetID or payload symbols.
+    k_cfo = k_cfo_true
+    if abs(cfo_frac) > 1e-6:
+        t_sym = np.arange(N, dtype=np.float64) / bw
+        pre_ref_demod = (pre_ref * np.exp(-2j * np.pi * cfo_frac * t_sym)).astype(np.complex64)
+    else:
+        pre_ref_demod = pre_ref
 
     avg_preamble_power = float(np.mean(np.abs(pre_seg) ** 2))
 
@@ -562,11 +754,11 @@ def _demodulate_lora_iq(
     n1_seg = iq_proc[sfd_start - 2 * N : sfd_start - N]
     n2_seg = iq_proc[sfd_start - N : sfd_start]
     if direction == "up":
-        n1 = (int(np.argmax(np.abs(np.fft.fft(n1_seg * pre_ref)))) - k_cfo) % N
-        n2 = (int(np.argmax(np.abs(np.fft.fft(n2_seg * pre_ref)))) - k_cfo) % N
+        n1 = (int(np.argmax(np.abs(np.fft.fft(n1_seg * pre_ref_demod)))) - k_cfo) % N
+        n2 = (int(np.argmax(np.abs(np.fft.fft(n2_seg * pre_ref_demod)))) - k_cfo) % N
     else:
-        n1 = (k_cfo - int(np.argmax(np.abs(np.fft.fft(n1_seg * pre_ref))))) % N
-        n2 = (k_cfo - int(np.argmax(np.abs(np.fft.fft(n2_seg * pre_ref))))) % N
+        n1 = (k_cfo - int(np.argmax(np.abs(np.fft.fft(n1_seg * pre_ref_demod))))) % N
+        n2 = (k_cfo - int(np.argmax(np.abs(np.fft.fft(n2_seg * pre_ref_demod))))) % N
     netid = [int(n1), int(n2)]
 
     # 8. Payload Demodulation after SFD (SFD is 2.25 symbols long in standard LoRa)
@@ -582,7 +774,7 @@ def _demodulate_lora_iq(
             # End of Burst (EOB) reached via energy drop
             break
 
-        spec = np.abs(np.fft.fft(seg * pre_ref))
+        spec = np.abs(np.fft.fft(seg * pre_ref_demod))
         peak_b = int(np.argmax(spec))
         if direction == "up":
             sym_val = (peak_b - k_cfo) % N
@@ -687,10 +879,7 @@ def run(samples: np.ndarray, info: PluginContext) -> PluginResult:
     """
     result = PluginResult()
 
-    target_overlays = [
-        o for o in info.overlays
-        if o.shape == OverlayShape.RECT or (hasattr(o, "_shape_name") and o._shape_name() == "RECT")
-    ]
+    target_overlays = info.overlays_in_scope(shapes=("RECT",))
 
     if not target_overlays:
         result.log("No Rect overlays found in active scope.")
