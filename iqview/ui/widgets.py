@@ -1245,6 +1245,13 @@ _MONOCHROME_SVG_PATHS = {
         '<path d="M4.6 3.1L12.6 8L4.6 12.9Z" '
         'fill="{c}" stroke="{c}" stroke-width="1.2" stroke-linejoin="round"/>'
     ),
+    "inspect": (
+        '<path d="M3 2.5h6.5a1 1 0 0 1 1 1v2.2M3 2.5a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h4.2" '
+        'fill="none" stroke="{c}" stroke-width="1.35" stroke-linecap="round"/>'
+        '<path d="M4.5 5.5h3.5M4.5 8h2.2" stroke="{c}" stroke-width="1.25" stroke-linecap="round"/>'
+        '<circle cx="10.6" cy="10.4" r="2.7" fill="none" stroke="{c}" stroke-width="1.35"/>'
+        '<path d="M12.6 12.4L14.2 14.0" stroke="{c}" stroke-width="1.6" stroke-linecap="round"/>'
+    ),
 }
 
 
@@ -1256,6 +1263,30 @@ def make_monochrome_svg_icon(name: str, color: str, size: int = 14) -> QtGui.QIc
     svg = (
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{size}" height="{size}" '
         f'viewBox="0 0 16 16">{body.format(c=color)}</svg>'
+    ).encode("utf-8")
+    pm = QtGui.QPixmap()
+    if pm.loadFromData(svg, "SVG"):
+        return QtGui.QIcon(pm)
+    return QtGui.QIcon()
+
+
+def make_orbit_svg_icon(theme: str = "Dark", size: int = 14) -> QtGui.QIcon:
+    """Render a simplified 16x16 vector icon of the OrBit app logo as a QIcon."""
+    if theme == "Light":
+        pillar, ring, rear, sat = "#1d4ed8", "#0284c7", "#0284c7", "#0ea5e9"
+    else:
+        pillar, ring, rear, sat = "#0284c7", "#38bdf8", "#0284c7", "#00f2fe"
+    svg = (
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{size}" height="{size}" viewBox="0 0 16 16">'
+        f'<g transform="translate(8,8) rotate(-26)">'
+        f'<path d="M-6.2 0A6.2 2.4 0 0 1 6.2 0" fill="none" stroke="{rear}" '
+        f'stroke-width="1.1" stroke-opacity="0.55" stroke-linecap="round"/></g>'
+        f'<rect x="6.5" y="2.0" width="3.0" height="12.0" rx="1.5" fill="{pillar}"/>'
+        f'<g transform="translate(8,8) rotate(-26)">'
+        f'<path d="M6.2 0A6.2 2.4 0 0 1 -6.2 0" fill="none" stroke="{ring}" '
+        f'stroke-width="1.45" stroke-linecap="round"/></g>'
+        f'<circle cx="4.0" cy="9.8" r="1.5" fill="{sat}"/>'
+        f'</svg>'
     ).encode("utf-8")
     pm = QtGui.QPixmap()
     if pm.loadFromData(svg, "SVG"):

@@ -884,17 +884,19 @@ class MarkerPanel(QFrame):
             edit_tag.setFixedHeight(24)
             edit_tag.setPlaceholderText("...")
 
-            btn_inspect = QPushButton("Inspect")
-            btn_inspect.setFixedHeight(24)
-            btn_inspect.setFixedWidth(62)
+            btn_inspect = QPushButton("")
+            btn_inspect.setFixedSize(26, 24)
+            btn_inspect.setIconSize(QSize(14, 14))
+            btn_inspect.setStyleSheet("QPushButton { padding: 0px; }")
             btn_inspect.setToolTip("Inspect overlay metadata, full text/bits, and narrowband IQ")
 
-            btn_orbit = QPushButton("Open in OrBit")
-            btn_orbit.setFixedHeight(24)
+            btn_orbit = QPushButton("")
+            btn_orbit.setFixedSize(26, 24)
+            btn_orbit.setIconSize(QSize(14, 14))
             btn_orbit.setToolTip("Open this overlay's demodulated bits (metadata['bits']) in OrBit")
             btn_orbit.setStyleSheet(
-                "QPushButton { border: 1px solid #9333ea; color: #a855f7; border-radius: 4px; padding: 1px 6px; }"
-                "QPushButton:hover { background: rgba(147,51,234,0.16); }"
+                "QPushButton { border: 1px solid #0ea5e9; border-radius: 4px; padding: 0px; }"
+                "QPushButton:hover { background: rgba(14,165,233,0.16); }"
             )
             btn_orbit.setVisible(False)
 
@@ -959,10 +961,15 @@ class MarkerPanel(QFrame):
 
         # Update data
         from iqview.utils.orbit_bridge import overlay_has_bits
-        from .widgets import make_monochrome_svg_icon
+        from .widgets import make_monochrome_svg_icon, make_orbit_svg_icon
         theme_now = self.parent_window.settings_mgr.get("ui/theme", "Dark") if hasattr(self.parent_window, 'settings_mgr') else "Dark"
         p_ov = get_palette(theme_now)
         amber_col = "#cc6600" if theme_now == "Light" else "#ffaa00"
+        inspect_blue = "#0077cc" if theme_now == "Light" else "#00aaff"
+        orbit_border = "#0284c7" if theme_now == "Light" else "#0ea5e9"
+        icon_inspect_hi = make_monochrome_svg_icon("inspect", inspect_blue, 14)
+        icon_inspect_lo = make_monochrome_svg_icon("inspect", p_ov.text_main, 14)
+        icon_orbit = make_orbit_svg_icon(theme_now, 14)
         icon_eye = make_monochrome_svg_icon("eye", p_ov.text_main, 14)
         icon_eye_off = make_monochrome_svg_icon("eye_off", p_ov.text_dim, 14)
         icon_locked = make_monochrome_svg_icon("lock", amber_col, 14)
@@ -1002,10 +1009,11 @@ class MarkerPanel(QFrame):
             rd['edit_tag'].blockSignals(False)
 
             has_meta_or_iq = bool(getattr(overlay, 'metadata', None)) or (getattr(overlay, 'iq', None) is not None)
+            rd['btn_inspect'].setIcon(icon_inspect_hi if has_meta_or_iq else icon_inspect_lo)
             rd['btn_inspect'].setStyleSheet(
-                "QPushButton { border: 1px solid #00aaff; color: #00aaff; border-radius: 4px; padding: 2px 6px; }"
+                f"QPushButton {{ border: 1px solid {inspect_blue}; border-radius: 4px; padding: 0px; }}"
                 "QPushButton:hover { background: rgba(0,170,255,0.15); }"
-                if has_meta_or_iq else ""
+                if has_meta_or_iq else "QPushButton { padding: 0px; }"
             )
 
             has_bits = overlay_has_bits(overlay)
@@ -1013,6 +1021,11 @@ class MarkerPanel(QFrame):
             if sp_orbit.retainSizeWhenHidden() != any_has_bits:
                 sp_orbit.setRetainSizeWhenHidden(any_has_bits)
                 rd['btn_orbit'].setSizePolicy(sp_orbit)
+            rd['btn_orbit'].setIcon(icon_orbit)
+            rd['btn_orbit'].setStyleSheet(
+                f"QPushButton {{ border: 1px solid {orbit_border}; border-radius: 4px; padding: 0px; }}"
+                "QPushButton:hover { background: rgba(14,165,233,0.16); }"
+            )
             rd['btn_orbit'].setVisible(has_bits)
 
             rd['btn_vis'].setIcon(icon_eye if overlay.visible else icon_eye_off)
