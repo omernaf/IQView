@@ -1216,6 +1216,35 @@ _MONOCHROME_SVG_PATHS = {
         'L8.0 11.05L4.24 13.48L5.38 9.15L1.91 6.32L6.38 6.08Z" '
         'fill="none" stroke="{c}" stroke-width="1.35" stroke-linejoin="round"/>'
     ),
+    "lock": (
+        '<path d="M4.6 6.8h6.8a1.4 1.4 0 0 1 1.4 1.4v4.6a1.4 1.4 0 0 1-1.4 1.4H4.6'
+        'a1.4 1.4 0 0 1-1.4-1.4V8.2a1.4 1.4 0 0 1 1.4-1.4Z'
+        'M8 9.2a1.25 1.25 0 1 0 0 2.5a1.25 1.25 0 1 0 0-2.5Z" '
+        'fill="{c}" fill-rule="evenodd"/>'
+        '<path d="M5.3 7V5a2.7 2.7 0 0 1 5.4 0v2" '
+        'fill="none" stroke="{c}" stroke-width="1.6" stroke-linecap="round"/>'
+    ),
+    "unlock": (
+        '<path d="M4.6 6.8h6.8a1.4 1.4 0 0 1 1.4 1.4v4.6a1.4 1.4 0 0 1-1.4 1.4H4.6'
+        'a1.4 1.4 0 0 1-1.4-1.4V8.2a1.4 1.4 0 0 1 1.4-1.4Z'
+        'M8 9.2a1.25 1.25 0 1 0 0 2.5a1.25 1.25 0 1 0 0-2.5Z" '
+        'fill="{c}" fill-rule="evenodd"/>'
+        '<path d="M5.3 7V4.8a2.7 2.7 0 0 1 5.1-1.1" '
+        'fill="none" stroke="{c}" stroke-width="1.6" stroke-linecap="round"/>'
+    ),
+    "edit": (
+        '<path d="M11.5 2.0l2.5 2.5-1.3 1.3-2.5-2.5L11.5 2.0z'
+        'M9.4 4.1l2.5 2.5-6.4 6.4-3.1.6.6-3.1 6.4-6.4z" fill="{c}"/>'
+    ),
+    "docs": (
+        '<circle cx="8" cy="8" r="6" fill="none" stroke="{c}" stroke-width="1.4"/>'
+        '<path d="M8 7.3v3.5" stroke="{c}" stroke-width="1.6" stroke-linecap="round"/>'
+        '<circle cx="8" cy="4.9" r="0.9" fill="{c}"/>'
+    ),
+    "play": (
+        '<path d="M4.6 3.1L12.6 8L4.6 12.9Z" '
+        'fill="{c}" stroke="{c}" stroke-width="1.2" stroke-linejoin="round"/>'
+    ),
 }
 
 

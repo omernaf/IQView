@@ -410,12 +410,14 @@ class MarkerPanel(QFrame):
         self.cb_quick_plugin.setToolTip("Quick-select a plugin or chain to run/configure")
         self.cb_quick_plugin.currentIndexChanged.connect(self._on_quick_plugin_changed)
 
-        self.btn_quick_run = QPushButton("▶ Run")
-        self.btn_quick_run.setFixedHeight(24)
+        self.btn_quick_run = QPushButton("")
+        self.btn_quick_run.setFixedSize(26, 24)
+        self.btn_quick_run.setIconSize(QSize(14, 14))
         self.btn_quick_run.setToolTip("Run the selected plugin in the active scope")
         self.btn_quick_run.setStyleSheet(
-            "QPushButton { color: #00cc66; font-weight: bold; border: 1px solid #00cc66; border-radius: 4px; padding: 2px 8px; }"
+            "QPushButton { border: 1px solid #00cc66; border-radius: 4px; padding: 0px; }"
             "QPushButton:hover { background: rgba(0,204,102,0.2); }"
+            "QPushButton:disabled { border-color: #444444; }"
         )
         self.btn_quick_run.clicked.connect(self._on_quick_run_clicked)
 
@@ -896,24 +898,30 @@ class MarkerPanel(QFrame):
             )
             btn_orbit.setVisible(False)
 
-            btn_vis = QPushButton("Hide")
-            btn_vis.setFixedHeight(24)
-            btn_vis.setToolTip("Toggle Visibility")
+            btn_vis = QPushButton("")
+            btn_vis.setFixedSize(26, 24)
+            btn_vis.setIconSize(QSize(14, 14))
+            btn_vis.setStyleSheet("QPushButton { padding: 0px; }")
+            btn_vis.setToolTip("Hide overlay")
 
-            btn_lock = QPushButton("Lock")
-            btn_lock.setFixedHeight(24)
+            btn_lock = QPushButton("")
+            btn_lock.setFixedSize(26, 24)
+            btn_lock.setIconSize(QSize(14, 14))
+            btn_lock.setStyleSheet("QPushButton { padding: 0px; }")
             btn_lock.setToolTip("Lock overlay (prevent move/resize)")
 
-            btn_edit = QPushButton("Edit")
-            btn_edit.setFixedHeight(24)
+            btn_edit = QPushButton("")
+            btn_edit.setFixedSize(26, 24)
+            btn_edit.setIconSize(QSize(14, 14))
+            btn_edit.setStyleSheet("QPushButton { padding: 0px; }")
             btn_edit.setToolTip("Edit overlay properties")
 
-            btn_del = QPushButton("Del")
-            btn_del.setFixedHeight(24)
+            btn_del = QPushButton("")
+            btn_del.setFixedSize(26, 24)
+            btn_del.setIconSize(QSize(14, 14))
             btn_del.setToolTip("Delete overlay")
             btn_del.setStyleSheet("""
-                QPushButton { background: none; color: #ff4444; font-weight: bold;
-                              font-size: 11px; border-radius: 4px; border: 1px solid #ff4444; padding: 1px 6px; }
+                QPushButton { background: none; border-radius: 4px; border: 1px solid #ff4444; padding: 0px; }
                 QPushButton:hover { background: rgba(255,68,68,0.2); }
             """)
 
@@ -951,6 +959,17 @@ class MarkerPanel(QFrame):
 
         # Update data
         from iqview.utils.orbit_bridge import overlay_has_bits
+        from .widgets import make_monochrome_svg_icon
+        theme_now = self.parent_window.settings_mgr.get("ui/theme", "Dark") if hasattr(self.parent_window, 'settings_mgr') else "Dark"
+        p_ov = get_palette(theme_now)
+        amber_col = "#cc6600" if theme_now == "Light" else "#ffaa00"
+        icon_eye = make_monochrome_svg_icon("eye", p_ov.text_main, 14)
+        icon_eye_off = make_monochrome_svg_icon("eye_off", p_ov.text_dim, 14)
+        icon_locked = make_monochrome_svg_icon("lock", amber_col, 14)
+        icon_unlocked = make_monochrome_svg_icon("unlock", p_ov.text_main, 14)
+        icon_edit = make_monochrome_svg_icon("edit", p_ov.text_main, 14)
+        icon_trash = make_monochrome_svg_icon("trash", "#ff4444", 14)
+
         any_has_bits = any(overlay_has_bits(o) for o in overlays)
         for i, overlay in enumerate(overlays):
             rd = self._overlay_rows[i]
@@ -959,7 +978,6 @@ class MarkerPanel(QFrame):
             rd['lbl_id'].setText(str(i + 1))
             raw_col = overlay.border_color or overlay.color or '#008800'
             qc = QColor(raw_col)
-            theme_now = self.parent_window.settings_mgr.get("ui/theme", "Dark") if hasattr(self.parent_window, 'settings_mgr') else "Dark"
             if qc.isValid():
                 luma = 0.299 * qc.red() + 0.587 * qc.green() + 0.114 * qc.blue()
                 if theme_now == "Light" and luma > 165:
@@ -997,16 +1015,20 @@ class MarkerPanel(QFrame):
                 rd['btn_orbit'].setSizePolicy(sp_orbit)
             rd['btn_orbit'].setVisible(has_bits)
 
-            rd['btn_vis'].setText("Hide" if overlay.visible else "Show")
+            rd['btn_vis'].setIcon(icon_eye if overlay.visible else icon_eye_off)
+            rd['btn_vis'].setToolTip("Hide overlay" if overlay.visible else "Show overlay")
 
             # Lock button — highlight when locked
             is_locked = getattr(overlay, 'locked', False)
-            rd['btn_lock'].setText("Unlk" if is_locked else "Lock")
+            rd['btn_lock'].setIcon(icon_locked if is_locked else icon_unlocked)
+            rd['btn_lock'].setToolTip("Unlock overlay" if is_locked else "Lock overlay (prevent move/resize)")
             rd['btn_lock'].setStyleSheet(
-                "QPushButton { border: 1px solid #ffaa00; color: #ffaa00; border-radius:4px; }"
+                f"QPushButton {{ border: 1px solid {amber_col}; border-radius: 4px; padding: 0px; }}"
                 "QPushButton:hover { background: rgba(255,170,0,0.15); }"
-                if is_locked else ""
+                if is_locked else "QPushButton { padding: 0px; }"
             )
+            rd['btn_edit'].setIcon(icon_edit)
+            rd['btn_del'].setIcon(icon_trash)
 
             oid = overlay.id
             try: rd['edit_tag'].editingFinished.disconnect()
@@ -1367,18 +1389,38 @@ class MarkerPanel(QFrame):
 
         if hasattr(self, 'btn_plugins'):
             self.btn_plugins.setIcon(self._get_icon("plugins"))
+        if hasattr(self, 'btn_quick_run'):
+            from .widgets import make_monochrome_svg_icon
+            run_green = "#00994d" if theme == "Light" else "#00cc66"
+            self.btn_quick_run.setIcon(make_monochrome_svg_icon(
+                "play", run_green if self.btn_quick_run.isEnabled() else p.text_dim, 14
+            ))
         if hasattr(self, 'btn_quick_config'):
             from .widgets import make_monochrome_svg_icon
             self.btn_quick_config.setIcon(make_monochrome_svg_icon("gear", p.text_main, 14))
 
-        # Re-theme plugin favorite star icons on live theme switch
+        # Re-theme plugin row icons on live theme switch
         if hasattr(self, '_plugin_rows') and self._plugin_rows:
             from .widgets import make_monochrome_svg_icon
             star_gold = "#d49000" if theme == "Light" else "#f5b800"
+            run_green = "#00994d" if theme == "Light" else "#00cc66"
             icon_on = make_monochrome_svg_icon("star", star_gold, 14)
             icon_off = make_monochrome_svg_icon("star_outline", p.text_dim, 14)
+            icon_edit_on = make_monochrome_svg_icon("edit", p.text_main, 14)
+            icon_edit_off = make_monochrome_svg_icon("edit", p.text_dim, 14)
+            icon_docs = make_monochrome_svg_icon("docs", p.text_main, 14)
+            icon_cfg_on = make_monochrome_svg_icon("gear", p.text_main, 14)
+            icon_cfg_off = make_monochrome_svg_icon("gear", p.text_dim, 14)
+            icon_run = make_monochrome_svg_icon("play", run_green, 14)
+            icon_del_on = make_monochrome_svg_icon("trash", "#ff4444", 14)
+            icon_del_off = make_monochrome_svg_icon("trash", "#666666", 14)
             for rd in self._plugin_rows:
                 rd['btn_pin'].setIcon(icon_on if rd.get('is_pin') else icon_off)
+                rd['btn_edit'].setIcon(icon_edit_on if rd['btn_edit'].isEnabled() else icon_edit_off)
+                rd['btn_docs'].setIcon(icon_docs)
+                rd['btn_config'].setIcon(icon_cfg_on if rd['btn_config'].isEnabled() else icon_cfg_off)
+                rd['btn_run'].setIcon(icon_run)
+                rd['btn_del'].setIcon(icon_del_on if rd['btn_del'].isEnabled() else icon_del_off)
         if hasattr(self, 'cb_quick_plugin') and self.cb_quick_plugin.count() > 0:
             from .widgets import make_monochrome_svg_icon
             star_gold = "#d49000" if theme == "Light" else "#f5b800"
@@ -1469,6 +1511,11 @@ class MarkerPanel(QFrame):
             self.cb_quick_plugin.setEnabled(has_options)
             if hasattr(self, 'btn_quick_run'):
                 self.btn_quick_run.setEnabled(has_options)
+                qr_green = "#00994d" if qr_theme == "Light" else "#00cc66"
+                qr_p = get_palette(qr_theme)
+                self.btn_quick_run.setIcon(make_monochrome_svg_icon(
+                    "play", qr_green if has_options else qr_p.text_dim, 14
+                ))
             if hasattr(self, 'btn_quick_config'):
                 self.btn_quick_config.setEnabled(has_options)
             if hasattr(self, 'btn_quick_docs'):
@@ -1522,43 +1569,41 @@ class MarkerPanel(QFrame):
             lbl_name = QLabel()
             lbl_name.setStyleSheet("font-weight: bold; color: #00aaff;")
 
-            btn_edit = QPushButton("Edit")
-            btn_edit.setFixedHeight(28)
-            btn_edit.setMinimumWidth(48)
-            btn_edit.setStyleSheet("QPushButton { padding: 3px 6px; }")
+            btn_edit = QPushButton("")
+            btn_edit.setFixedSize(28, 28)
+            btn_edit.setIconSize(QSize(14, 14))
+            btn_edit.setStyleSheet("QPushButton { padding: 0px; }")
             btn_edit.setToolTip("Open this plugin's .py file in Plugin Studio")
 
-            btn_docs = QPushButton("Docs")
-            btn_docs.setFixedHeight(28)
-            btn_docs.setMinimumWidth(48)
-            btn_docs.setStyleSheet("QPushButton { padding: 3px 6px; }")
+            btn_docs = QPushButton("")
+            btn_docs.setFixedSize(28, 28)
+            btn_docs.setIconSize(QSize(14, 14))
+            btn_docs.setStyleSheet("QPushButton { padding: 0px; }")
             btn_docs.setToolTip("View detailed plugin documentation, operation, and parameters")
 
-            btn_config = QPushButton("Config")
-            btn_config.setFixedHeight(28)
-            btn_config.setMinimumWidth(56)
-            btn_config.setStyleSheet("QPushButton { padding: 3px 6px; }")
+            btn_config = QPushButton("")
+            btn_config.setFixedSize(28, 28)
+            btn_config.setIconSize(QSize(14, 14))
+            btn_config.setStyleSheet("QPushButton { padding: 0px; }")
             btn_config.setToolTip("Configure plugin parameters")
-            
-            btn_run = QPushButton("▶ Run")
-            btn_run.setFixedHeight(28)
-            btn_run.setMinimumWidth(56)
+
+            btn_run = QPushButton("")
+            btn_run.setFixedSize(28, 28)
+            btn_run.setIconSize(QSize(14, 14))
             btn_run.setToolTip("Run this plugin")
             btn_run.setStyleSheet("""
-                QPushButton { background: none; color: #00cc66; font-weight: bold;
-                              border-radius: 4px; border: 1px solid #00cc66; padding: 3px 6px; }
+                QPushButton { background: none; border-radius: 4px; border: 1px solid #00cc66; padding: 0px; }
                 QPushButton:hover { background: rgba(0,204,102,0.2); }
             """)
 
-            btn_del = QPushButton("Del")
-            btn_del.setFixedHeight(28)
-            btn_del.setMinimumWidth(42)
+            btn_del = QPushButton("")
+            btn_del.setFixedSize(28, 28)
+            btn_del.setIconSize(QSize(14, 14))
             btn_del.setToolTip("Unload this plugin")
             btn_del.setStyleSheet("""
-                QPushButton { background: none; color: #ff4444; font-weight: bold;
-                              border-radius: 4px; border: 1px solid #ff4444; padding: 3px 4px; }
+                QPushButton { background: none; border-radius: 4px; border: 1px solid #ff4444; padding: 0px; }
                 QPushButton:hover { background: rgba(255,68,68,0.2); }
-                QPushButton:disabled { color: #666666; border-color: #444444; }
+                QPushButton:disabled { border-color: #444444; }
             """)
 
             for b in (btn_pin, btn_edit, btn_docs, btn_config, btn_run, btn_del):
@@ -1587,8 +1632,17 @@ class MarkerPanel(QFrame):
         )
         p = get_palette(theme)
         star_gold = "#d49000" if theme == "Light" else "#f5b800"
+        run_green = "#00994d" if theme == "Light" else "#00cc66"
         icon_star_on = make_monochrome_svg_icon("star", star_gold, 14)
         icon_star_off = make_monochrome_svg_icon("star_outline", p.text_dim, 14)
+        icon_edit_on = make_monochrome_svg_icon("edit", p.text_main, 14)
+        icon_edit_off = make_monochrome_svg_icon("edit", p.text_dim, 14)
+        icon_docs = make_monochrome_svg_icon("docs", p.text_main, 14)
+        icon_cfg_on = make_monochrome_svg_icon("gear", p.text_main, 14)
+        icon_cfg_off = make_monochrome_svg_icon("gear", p.text_dim, 14)
+        icon_run = make_monochrome_svg_icon("play", run_green, 14)
+        icon_del_on = make_monochrome_svg_icon("trash", "#ff4444", 14)
+        icon_del_off = make_monochrome_svg_icon("trash", "#666666", 14)
 
         for i, (name, info) in enumerate(plugins_data):
             rd = self._plugin_rows[i]
@@ -1613,12 +1667,17 @@ class MarkerPanel(QFrame):
             file_path = str(info.get("path") or "")
             has_file = bool(file_path) and os.path.isfile(file_path)
             rd['btn_edit'].setEnabled(has_file)
+            rd['btn_edit'].setIcon(icon_edit_on if has_file else icon_edit_off)
             rd['btn_edit'].setToolTip(
                 f"Edit {file_path} in Plugin Studio" if has_file
                 else "This plugin has no .py file on disk"
             )
+            rd['btn_docs'].setIcon(icon_docs)
             rd['btn_config'].setEnabled(has_params)
+            rd['btn_config'].setIcon(icon_cfg_on if has_params else icon_cfg_off)
+            rd['btn_run'].setIcon(icon_run)
             rd['btn_del'].setEnabled(not is_builtin)
+            rd['btn_del'].setIcon(icon_del_off if is_builtin else icon_del_on)
             rd['btn_del'].setToolTip(
                 "Built-in plugins are always available" if is_builtin else "Unload this plugin"
             )
