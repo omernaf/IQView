@@ -384,7 +384,7 @@ class MarkerPanel(QFrame):
         self.overlay_scroll_content.setStyleSheet("QWidget#mp_scroll_content { background: transparent; }")
         self.overlay_scroll_layout = QVBoxLayout(self.overlay_scroll_content)
         self.overlay_scroll_layout.setContentsMargins(0, 0, 10, 0)
-        self.overlay_scroll_layout.setSpacing(4)
+        self.overlay_scroll_layout.setSpacing(2)
         self.overlay_scroll_layout.addStretch()
         
         self.overlay_scroll.setWidget(self.overlay_scroll_content)
@@ -845,7 +845,7 @@ class MarkerPanel(QFrame):
         if not hasattr(self, '_overlay_header_widget'):
             hw = QWidget()
             hl = QHBoxLayout(hw)
-            hl.setContentsMargins(5, 2, 15, 2)
+            hl.setContentsMargins(9, 2, 15, 2)
             hl.setSpacing(8)
             l_id   = QLabel("#");          l_id.setFixedWidth(22);  l_id.setObjectName("header_label")
             l_sh   = QLabel("Shape");      l_sh.setObjectName("header_label"); l_sh.setFixedWidth(68)
@@ -869,8 +869,9 @@ class MarkerPanel(QFrame):
             row = QWidget()
             row.setObjectName("overlay_row")
             row.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+            row.setFixedHeight(30)
             rl  = QHBoxLayout(row)
-            rl.setContentsMargins(5, 0, 5, 0)
+            rl.setContentsMargins(6, 2, 6, 2)
             rl.setSpacing(8)
 
             lbl_id  = QLabel(f"{i+1}")
@@ -1080,17 +1081,44 @@ class MarkerPanel(QFrame):
         """Highlight the row matching *overlay_id* and optionally scroll it into view."""
         if not hasattr(self, '_overlay_rows'):
             return
+        theme_now = (
+            self.parent_window.settings_mgr.get("ui/theme", "Dark")
+            if hasattr(self.parent_window, 'settings_mgr')
+            else "Dark"
+        )
+        is_light = (theme_now == "Light")
+        accent = "#0077cc" if is_light else "#00aaff"
+        border_col = "rgba(0, 119, 204, 0.55)" if is_light else "rgba(0, 170, 255, 0.55)"
+        bg_tint = "rgba(0, 119, 204, 0.07)" if is_light else "rgba(0, 170, 255, 0.08)"
+
+        sel_style = (
+            f"QWidget#overlay_row {{"
+            f" background: {bg_tint};"
+            f" border: 1px solid {border_col};"
+            f" border-left: 3px solid {accent};"
+            f" border-radius: 4px;"
+            f"}}"
+        )
+        unsel_style = (
+            "QWidget#overlay_row {"
+            " background: transparent;"
+            " border: 1px solid transparent;"
+            " border-left: 3px solid transparent;"
+            " border-radius: 4px;"
+            "}"
+        )
+
         target_widget = None
         for rd in self._overlay_rows:
             oid = rd.get('overlay_id')
             is_sel = (oid is not None and oid == overlay_id)
             if is_sel:
-                rd['widget'].setStyleSheet(
-                    "QWidget#overlay_row { background: rgba(0, 170, 255, 0.18); border-radius: 4px; }"
-                )
+                rd['widget'].setStyleSheet(sel_style)
+                rd['lbl_shape'].setStyleSheet(f"color: {accent}; font-weight: bold;")
                 target_widget = rd['widget']
             else:
-                rd['widget'].setStyleSheet("")
+                rd['widget'].setStyleSheet(unsel_style)
+                rd['lbl_shape'].setStyleSheet("")
 
         if scroll_to_row and target_widget is not None and hasattr(self, 'overlay_scroll'):
             self.overlay_scroll.ensureWidgetVisible(target_widget, 0, 24)
