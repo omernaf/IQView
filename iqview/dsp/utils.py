@@ -5,8 +5,8 @@ from PyQt6.QtCore import QThread, pyqtSignal
 from scipy import signal
 from .dsp import preprocess_chunk, postprocess_fft, apply_filter, design_filter, compute_psd_norm_db
 
-def _compute_zero_phase_freq_mask(filter_mode, sample_rate, fft_size, f_min, f_max, **kwargs):
-    """Precompute frequency-domain BPF/BSF magnitude mask matching zero-phase filtfilt (|H|^2)."""
+def _compute_freq_mask(filter_mode, sample_rate, fft_size, f_min, f_max, **kwargs):
+    """Precompute single-pass frequency-domain BPF/BSF magnitude mask (|H| / 1 - |H|)."""
     if filter_mode not in ('bpf', 'bsf') or f_min is None or f_max is None:
         return None
     filter_data, f_center, is_fir = design_filter(sample_rate, f_min, f_max, **kwargs)
@@ -18,12 +18,10 @@ def _compute_zero_phase_freq_mask(filter_mode, sample_rate, fft_size, f_min, f_m
         _, h = signal.freqz(filter_data, [1.0], f_eval, fs=sample_rate)
     else:
         _, h = signal.sosfreqz(filter_data, f_eval, fs=sample_rate)
-    # Forward-backward (sosfiltfilt/filtfilt) applies H(f) * H*(f) = |H(f)|^2.
-    # Compute in float64 first to preserve dynamic range near 1.0 in BSF stopbands.
-    h_sq = (h.real.astype(np.float64) ** 2) + (h.imag.astype(np.float64) ** 2)
+    h_abs = np.abs(h).astype(np.float32)
     if filter_mode == 'bsf':
-        return np.abs(1.0 - h_sq).astype(np.float32)
-    return h_sq.astype(np.float32)
+        return (1.0 - h_abs).astype(np.float32)
+    return h_abs
 
 
 class FileReaderThread(QThread):
@@ -56,8 +54,8 @@ class FileReaderThread(QThread):
         
         self.filter_bessel_norm = kwargs.get('filter_bessel_norm', 'phase')
         
-        # Precompute frequency-domain BPF/BSF response mask matching zero-phase filtfilt (|H|^2)
-        self.freq_mask = _compute_zero_phase_freq_mask(
+        # Precompute frequency-domain BPF/BSF response mask
+        self.freq_mask = _compute_freq_mask(
             filter_mode, sample_rate, fft_size, f_min, f_max, **kwargs
         )
         
@@ -412,8 +410,8 @@ class ViewportAwareReader(QThread):
         max_file_rows = avail_file // self.step_size + 1
         self.num_rows = min(desired_rows, max_file_rows, target_rows)
 
-        # Precompute frequency-domain BPF/BSF response mask matching zero-phase filtfilt (|H|^2)
-        self.freq_mask = _compute_zero_phase_freq_mask(
+        # Precompute frequency-domain BPF/BSF response mask
+        self.freq_mask = _compute_freq_mask(
             filter_mode, sample_rate, fft_size, f_min, f_max, **kwargs
         )
 
@@ -636,8 +634,8 @@ class MultiRowProcessor(QThread):
         self.time_offset_s = (self.window_size / 2.0 - self.step_size / 2.0) / max(float(self.sample_rate), 1e-12)
         self.row_span_s    = (self.num_cols * self.step_size) / max(float(self.sample_rate), 1e-12)
 
-        # Precompute frequency-domain BPF/BSF mask matching zero-phase filtfilt (|H|^2)
-        self.freq_mask = _compute_zero_phase_freq_mask(
+        # Precompute frequency-domain BPF/BSF mask
+        self.freq_mask = _compute_freq_mask(
             filter_mode, sample_rate, fft_size, f_min, f_max, **kwargs
         )
 
