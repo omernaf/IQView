@@ -1,6 +1,6 @@
 Metadata-Version: 2.4
 Name: iqview
-Version: 0.7.3
+Version: 0.8.0
 Summary: High-performance Static RF Spectrogram Viewer
 Author-email: Omer Naftali <omernaftali1@gmail.com>
 License: MIT
@@ -16,14 +16,13 @@ Classifier: Intended Audience :: Telecommunications Industry
 Classifier: License :: OSI Approved :: MIT License
 Classifier: Operating System :: OS Independent
 Classifier: Programming Language :: Python :: 3
-Classifier: Programming Language :: Python :: 3.9
 Classifier: Programming Language :: Python :: 3.10
 Classifier: Programming Language :: Python :: 3.11
 Classifier: Programming Language :: Python :: 3.12
 Classifier: Programming Language :: Python :: 3.13
 Classifier: Topic :: Scientific/Engineering
 Classifier: Topic :: Scientific/Engineering :: Visualization
-Requires-Python: >=3.9
+Requires-Python: >=3.10
 Description-Content-Type: text/markdown
 License-File: LICENSE
 Requires-Dist: numpy
@@ -50,7 +49,7 @@ IQView is an advanced, high-performance GUI application designed for deep inspec
   - **Visual Editor**: Create, tune, and chain complex DSP pipelines using `PluginChain`.
   - **Custom Analysis Tabs**: Direct rendering of 1D/2D views via `PluginPlotView` within the main window or detached popouts.
   - **Quick Run & Favorites**: Instant one-click toolbar execution and MRU history for frequently used analysis plugins.
-  - **Built-in Plugins**: Includes Time-Frequency Polygon Mask Filter, Gabor Ellipse Chirp Analyzer, Cross-Correlation Signal Comparator, LoRa Demodulator (automatic OBW and $SF$ detection), and GNSS PRN Detector.
+  - **Built-in Plugins**: Includes Cross-Correlation Signal Comparator, LoRa Demodulator (automatic OBW and $SF$ detection), and GNSS PRN Detector.
 - **Calibrated RF Power Normalization**: Hardware gain calibration via `norm_db` (CLI `--norm`) scaling input samples ($10^{-\text{norm\_db} / 20}$) and decibel normalization with window power compensation ($10 \log_{10}(f_s \sum w^2[n])$).
 - **Maximum Overlap Mode (`MAX`)**: Seamless 1-sample step STFT mode for maximum temporal resolution and ultra-fine transient inspection.
 - **In-App Application Log Viewer**: Real-time diagnostic viewer (`L` shortcut or sidebar button) displaying background thread activity, file I/O timings, and plugin execution logs with severity filtering and search.
@@ -66,7 +65,7 @@ IQView is an advanced, high-performance GUI application designed for deep inspec
   - **Live Stdin Streaming**: Binary pipe ingestion (`--stdin`) for live pipeline integration (e.g. `rtl_sdr - | iqview --stdin`).
 - **Interactive Overlays & Markers**:
   - Point, Delta, and Center-locked markers with adaptive boundary clamping.
-  - Multi-geometry Region Overlays (`X-Region`, `Y-Region`, `Rect`, `Polygon`, `Ellipse`) with vertex manipulation and sidecar persistence.
+  - Multi-geometry Region Overlays (`X-Region`, `Y-Region`, `Rect`, `Line`, `HLine`) with handle manipulation and sidecar persistence.
 - **Detachable Multi-Monitor Windows**: Pop out any analysis tab (Time Domain, Frequency Domain, Eye Diagram, Constellation, or Plugin Plot) into an independent, synchronized window.
 - **Vertically Resizable Controls**: Fully customizable workspace with the top control bar splitter.
 
@@ -290,8 +289,6 @@ IQView computes analytical metrics for complex samples $x[n] = I[n] + jQ[n]$:
 
 IQView features an extensible DSP plugin framework with visual chaining (`PluginChain`) and dedicated result tabs:
 
-- **Polygon Time-Frequency Mask Filter** (`polygon_tf_filter`): Interactively isolate complex hopping or chirped signals across arbitrary polygonal boundaries in the spectrogram, masking or band-passing the time-frequency region and reconstructing the filtered baseband IQ.
-- **Gabor Ellipse Phase & Chirp Analyzer** (`ellipse_gabor_analyzer`): Fit Gabor time-frequency atoms inside an interactive elliptical overlay to estimate instantaneous chirp rate ($k_{\text{chirp}} = \frac{\Delta f}{\Delta t}$), effective RMS duration ($\sigma_t$), and bandwidth ($\sigma_f$).
 - **Signal Comparator** (`signal_comparator`): High-precision cross-correlation engine featuring energy-normalized correlation and differential cross-correlation for comparing signals across time and frequency offsets.
 - **LoRa Modem Demodulator** (`lora_demodulator`): Detects LoRa chirps, measures precise occupied bandwidth (OBW), computes Spreading Factor ($SF$) from symbol duration, de-chirps the spectrogram waterfall, and decodes payload symbols.
 - **GNSS PRN Acquisition** (`gnss_detector`): Performs parallel code-phase search and Doppler estimation across GPS/Galileo satellite constellations.
