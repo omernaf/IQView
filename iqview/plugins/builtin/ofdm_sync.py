@@ -6,6 +6,12 @@ The fit is deliberately standard-agnostic: one useful-symbol length from the
 cyclic-prefix lag, one symbol period, and one occupied carrier span. Phase is
 aligned with an M-th-power estimate, so a single global rotation remains
 (180° for BPSK, 90° for QPSK and square QAM).
+
+When two symbols are constant-amplitude chirps (Zadoff-Chu), their known
+phase is a second timing reference and a channel estimate. Data symbols are
+equalized from that estimate, each with its own residual delay. A burst with
+no such symbol keeps the blind path. On a short capture the prefix metric
+itself ranks the useful-symbol lag.
 """
 
 from __future__ import annotations
@@ -411,7 +417,9 @@ def _estimate_symbol_period(
     periodic the van-de-Beek metric is. The winning ratio's repetition lag
     is the symbol period.
     """
-    if len(y) < nfft * 3 + 8:
+    # Two full symbols are enough to see the repetition. A third is required
+    # only when the prefix peak itself is not already decisive.
+    if len(y) < nfft * 2 + 16:
         return None
     best: Optional[Tuple[float, float, int, float]] = None
     seen = set()
@@ -483,7 +491,12 @@ def _symbol_starts(
     """Locate CP starts. Returns starts, scores, and the fold peak/median ratio."""
     n = int(len(gamma))
     ts_i = int(round(ts))
-    if ts_i < nfft + 4 or n < ts_i * 2:
+    gmax = float(np.max(gamma)) if n else 0.0
+    # A short, clean prefix (a few symbols, lower SNR after a narrow crop)
+    # never fills two full periods of the folded metric. The peak itself is
+    # already near 1, so one period of evidence is enough to try the grid.
+    need = int(ts_i * (1.15 if gmax >= 0.90 else 2.0))
+    if ts_i < nfft + 4 or n < max(need, ts_i + 4):
         return None
     fold = np.zeros(ts_i, dtype=np.float64)
     for i in range(n):
@@ -491,11 +504,40 @@ def _symbol_starts(
     phi = int(np.argmax(fold))
     med = float(np.median(fold))
     ratio = float(fold[phi] / med) if med > 0.0 else 0.0
-    if ratio < 2.2:
+    # The folded peak/median ratio stays near 2 on a 3-symbol burst because
+    # the median is no longer a noise floor. A prefix correlation near 1 is
+    # the stronger test in that case.
+    if ratio < 2.2 and not (gmax >= 0.90 and ratio >= 1.55):
         return None
+    # Two clean prefixes are a burst. A moderate peak still counts when the
+    # folded metric is sharp; one loud sample does not.
+    if gmax >= 0.93 or (gmax >= 0.60 and ratio >= 2.2):
+        min_keep = 2
+    else:
+        min_keep = 3
 
     limit = n - 2
-    n_slots = int((limit - phi) / float(ts))
+    if float(limit) <= float(phi):
+        return None
+    span = float(limit) - float(phi)
+    n_slots = int(np.floor(span / float(ts)))
+    # floor() counts complete steps after the first slot and drops a start
+    # that still lands well inside the metric.
+    if n_slots >= 2 and span - n_slots * float(ts) > 0.15 * float(ts):
+        n_slots += 1
+    elif n_slots < 2 and gmax >= 0.93:
+        n_slots = int(np.floor(span / float(ts))) + 1
+    # A burst that fills the record has one more prefix whose copy runs off
+    # the end of the capture. The metric is still high there. A quiet tail
+    # is the burst ending, and that slot stays out.
+    search_limit = float(limit)
+    if n_slots >= 2 and gmax >= 0.90 and int(ncp) >= 4:
+        zone = gamma[max(0, n - max(4, int(ncp) // 4)) :]
+        nxt = float(phi) + n_slots * float(ts)
+        room = float(n - 2) + float(int(ncp) // 2)
+        if zone.size and float(np.max(zone)) >= 0.80 * gmax and nxt < room:
+            n_slots += 1
+            search_limit = room
     if n_slots < 2:
         return None
     preds = float(phi) + np.arange(n_slots, dtype=np.float64) * float(ts)
@@ -503,7 +545,7 @@ def _symbol_starts(
     found_pos: List[float] = []
     found_score: List[float] = []
     for pred in preds:
-        if pred < 0.0 or pred >= limit:
+        if pred < 0.0 or pred >= search_limit:
             continue
         pos, score = _peak_center(gamma, int(round(pred)) - radius, int(round(pred)) + radius)
         if found_pos and pos < found_pos[-1] + 0.45 * nfft:
@@ -513,7 +555,7 @@ def _symbol_starts(
             continue
         found_pos.append(float(pos))
         found_score.append(float(score))
-    if len(found_pos) < 3:
+    if len(found_pos) < min_keep:
         return None
 
     starts = np.asarray(found_pos, dtype=np.float64)
@@ -524,7 +566,7 @@ def _symbol_starts(
     top = float(np.percentile(gamma, 99.0))
     adaptive = max(float(threshold), min(0.75, 0.62 * top))
     good = scores >= adaptive
-    if int(np.count_nonzero(good)) < 3:
+    if int(np.count_nonzero(good)) < min_keep:
         return None
 
     # Bridge up to two weak slots when those slots still carry burst energy.
@@ -537,12 +579,18 @@ def _symbol_starts(
         if b > a:
             energies[i] = float(np.mean(gamma[a:b]))
     med_e = float(np.median(energies[good])) if np.any(good) else 0.0
+    med_s = float(np.median(scores[good])) if np.any(good) else 0.0
     keep = good.copy()
     idx = np.flatnonzero(good)
     for a, b in zip(idx[:-1], idx[1:]):
         hole = int(b - a - 1)
-        if 1 <= hole <= 2 and med_e > 0.0:
-            if np.all(energies[a + 1 : b] >= med_e * 10 ** (-6.0 / 10.0)):
+        # Mean energy alone bridges two packets that share a period and have
+        # one quiet symbol between them. The hole's own prefix peak has to
+        # be in the same class as the symbols on either side.
+        if 1 <= hole <= 2 and med_e > 0.0 and med_s > 0.0:
+            loud = np.all(energies[a + 1 : b] >= med_e * 10 ** (-6.0 / 10.0))
+            peaked = np.all(scores[a + 1 : b] >= max(0.35, 0.55 * med_s))
+            if loud and peaked:
                 keep[a + 1 : b] = True
 
     best_lo, best_hi = 0, 0
@@ -558,23 +606,24 @@ def _symbol_starts(
         if j - i > best_hi - best_lo:
             best_lo, best_hi = i, j
         i = j
-    if best_hi - best_lo < 3:
+    if best_hi - best_lo < min_keep:
         return None
     # Drop a weak symbol stuck on either end of the run. A noise slot that
     # just cleared the gate should not move the rectangle.
     med_score = float(np.median(scores[best_lo:best_hi]))
     edge = 0.8 * med_score
-    while best_hi - best_lo > 3 and float(scores[best_lo]) < edge:
+    while best_hi - best_lo > min_keep and float(scores[best_lo]) < edge:
         best_lo += 1
-    while best_hi - best_lo > 3 and float(scores[best_hi - 1]) < edge:
+    while best_hi - best_lo > min_keep and float(scores[best_hi - 1]) < edge:
         best_hi -= 1
-    if best_hi - best_lo < 3:
+    if best_hi - best_lo < min_keep:
         return None
     snapped = _snap_symbol_grid(
         starts[best_lo:best_hi],
         scores[best_lo:best_hi],
         float(ts),
         gamma,
+        min_keep,
     )
     if snapped is None:
         return starts[best_lo:best_hi], scores[best_lo:best_hi], ratio
@@ -586,6 +635,7 @@ def _snap_symbol_grid(
     scores: np.ndarray,
     ts: float,
     gamma: np.ndarray,
+    min_keep: int = 3,
 ) -> Optional[Tuple[np.ndarray, np.ndarray]]:
     """Replace jittered CP peaks with one constant-period grid.
 
@@ -595,7 +645,8 @@ def _snap_symbol_grid(
     """
     pos = np.asarray(starts, dtype=np.float64)
     weight = np.maximum(np.asarray(scores, dtype=np.float64), 1e-6)
-    if pos.size < 3 or ts <= 1.0:
+    min_keep = max(2, int(min_keep))
+    if pos.size < min_keep or ts <= 1.0:
         return None
 
     def _offset(p: np.ndarray, w: np.ndarray) -> float:
@@ -607,7 +658,7 @@ def _snap_symbol_grid(
     off = _offset(pos, weight)
     resid = pos - off - ts * np.round((pos - off) / ts)
     inlier = np.abs(resid) <= (0.25 * ts)
-    if int(np.count_nonzero(inlier)) < 3:
+    if int(np.count_nonzero(inlier)) < min_keep:
         inlier[:] = True
     pos_i = pos[inlier]
     w_i = weight[inlier]
@@ -625,12 +676,15 @@ def _snap_symbol_grid(
     n = int(len(gamma))
     keep = (grid >= 0.0) & (grid <= float(n - 2))
     grid = grid[keep]
-    if grid.size < 3:
+    if grid.size < min_keep:
         return None
     # The first line follows the coarse centroids. A narrow argmax around it
     # tracks the real prefix peak, and a second fit removes the period bias
     # that would otherwise walk the FFT window along the burst.
-    refined = _refine_cp_grid(grid, gamma, radius=5)
+    # The prefix correlation is a rounded bump, tens of samples wide on a
+    # short 7% prefix. Search far enough to land on that bump, not so far
+    # that the next symbol is in the window.
+    refined = _refine_cp_grid(grid, gamma, radius=max(6, int(0.025 * float(ts))))
     if refined is not None:
         grid = refined
     gi = np.clip(np.rint(grid).astype(int), 0, n - 1)
@@ -638,11 +692,11 @@ def _snap_symbol_grid(
     med = float(np.median(gs))
     edge = 0.8 * med
     lo, hi = 0, int(grid.size)
-    while hi - lo > 3 and float(gs[lo]) < edge:
+    while hi - lo > min_keep and float(gs[lo]) < edge:
         lo += 1
-    while hi - lo > 3 and float(gs[hi - 1]) < edge:
+    while hi - lo > min_keep and float(gs[hi - 1]) < edge:
         hi -= 1
-    if hi - lo < 3:
+    if hi - lo < min_keep:
         return None
     return grid[lo:hi], gs[lo:hi]
 
@@ -664,24 +718,44 @@ def _refine_cp_grid(
             continue
         seg = gamma[lo : hi + 1]
         k = int(np.argmax(seg))
+        peak = float(seg[k])
+        if peak <= 0.0:
+            continue
+        # Parabolic peak of the prefix. The flat middle of a short prefix is
+        # handled afterwards: when the peaks already sit on one line the line
+        # is used, and a Zadoff-Chu symbol removes whatever delay remains.
         delta = 0.0
         if 0 < k < int(seg.size) - 1:
-            left, mid, right = float(seg[k - 1]), float(seg[k]), float(seg[k + 1])
-            denom = left - 2.0 * mid + right
+            a, mid, c = float(seg[k - 1]), float(seg[k]), float(seg[k + 1])
+            denom = a - 2.0 * mid + c
             if abs(denom) > 1e-12:
-                delta = float(np.clip(0.5 * (left - right) / denom, -0.5, 0.5))
+                delta = float(np.clip(0.5 * (a - c) / denom, -0.5, 0.5))
         peaks.append(float(lo + k) + delta)
-        weights.append(float(seg[k]))
-    if len(peaks) < 3:
+        weights.append(peak)
+    if len(peaks) < 2:
         return None
     idx = np.arange(len(peaks), dtype=np.float64)
     pos = np.asarray(peaks, dtype=np.float64)
     w = np.maximum(np.asarray(weights, dtype=np.float64), 1e-6)
+    if pos.size < 3:
+        return pos
     slope, intercept = np.polyfit(idx, pos, 1, w=w)
     base = float(grid[1] - grid[0]) if len(grid) > 1 else slope
     if not np.isfinite(slope) or abs(slope - base) > max(1.0, 0.02 * abs(base)):
-        return None
-    return intercept + idx * float(slope)
+        return pos
+    # The measured prefix peak is the timing reference. A single straight line
+    # pulls a long-prefix symbol and its neighbors off by many samples, which
+    # is a different cyclic shift on the outer carriers. The line only replaces
+    # a peak that has left the period entirely.
+    line = intercept + idx * float(slope)
+    resid = np.abs(pos - line)
+    # A 1/4 prefix is already sharp: the peaks sit on the line and the line
+    # is the stabler window. A short 7% prefix wanders by several samples,
+    # and that wander is real, so the measured peaks stay.
+    if float(np.median(resid)) < 0.6:
+        return line
+    gate = max(4.0, 0.02 * abs(float(slope)))
+    return np.where(resid > gate, line, pos)
 
 
 def _remove_cfo(y: np.ndarray, fs: float, lag: int) -> Tuple[np.ndarray, float]:
@@ -991,24 +1065,272 @@ def _global_rotation(symbols: np.ndarray, points: np.ndarray, order: int) -> np.
     return symbols * np.exp(1j * delta / float(order))
 
 
-def _equalize_and_demap(
-    spectra: np.ndarray,
-    active_index: np.ndarray,
+def _second_diff_coherence(symbols: np.ndarray) -> Tuple[float, float]:
+    """Coherence and cycle-mean of the phase second difference.
+
+    A Zadoff-Chu sequence has a constant second difference. Square QAM does not.
+    """
+    z = np.asarray(symbols, dtype=np.complex128).ravel()
+    if z.size < 12:
+        return 0.0, 0.0
+    step = z[2:] * np.conj(z[1:-1]) ** 2 * z[:-2]
+    denom = float(np.mean(np.abs(step)))
+    if denom <= 0.0 or not np.isfinite(denom):
+        return 0.0, 0.0
+    mean = np.mean(step)
+    return float(np.abs(mean) / denom), float(np.angle(mean) / (2.0 * np.pi))
+
+
+def _zc_sequence(root: int, length: int) -> np.ndarray:
+    """Unit-amplitude Zadoff-Chu sequence. ``length`` may be even or odd."""
+    n = int(length)
+    k = np.arange(n, dtype=np.float64)
+    u = int(root) % n
+    if n % 2:
+        phase = -np.pi * float(u) * k * (k + 1.0) / float(n)
+    else:
+        phase = -np.pi * float(u) * k * k / float(n)
+    return np.exp(1j * phase)
+
+
+def _match_zadoff(
+    symbol: np.ndarray,
+    nfft: Optional[int] = None,
+) -> Optional[Tuple[float, int, np.ndarray]]:
+    """Fit one carrier vector to a Zadoff-Chu sequence.
+
+    Returns ``(correlation, root, aligned reference)`` when the second
+    difference is constant and a cyclic shift of that root matches.
+    """
+    y = np.asarray(symbol, dtype=np.complex128).ravel()
+    n = int(y.size)
+    coh, ang = _second_diff_coherence(y)
+    if coh < 0.85 or n < 16:
+        return None
+    u0 = int(np.round(-ang * float(n))) % n
+    roots: List[int] = []
+    for u in (u0, (-u0) % n):
+        if u != 0 and u not in roots:
+            roots.append(int(u))
+    if not roots:
+        return None
+    yn = float(np.linalg.norm(y))
+    if yn <= 0.0:
+        return None
+    best_score = 0.0
+    best: Optional[Tuple[float, int, np.ndarray]] = None
+    direct_score = -1.0
+    direct: Optional[Tuple[float, int, np.ndarray]] = None
+    scale = yn * np.sqrt(float(n))
+    # Cyclic shift already absorbs an integer sample delay. A free linear
+    # phase on top of that shift aliases (many slopes score the same) and
+    # the two chirp symbols stop sharing one channel.
+    for u in roots:
+        base = _zc_sequence(u, n)
+        for conj in (False, True):
+            seq0 = np.conj(base) if conj else base
+            for rev in (False, True):
+                seq = seq0[::-1].copy() if rev else seq0
+                corr = np.fft.ifft(np.fft.fft(y) * np.conj(np.fft.fft(seq)))
+                k = int(np.argmax(np.abs(corr)))
+                score = float(np.abs(corr[k]) / scale)
+                reported = (n - int(u)) % n if conj else int(u)
+                if reported == 0:
+                    reported = int(u)
+                cand = (score, int(reported), np.roll(seq, k))
+                if score > best_score:
+                    best_score = score
+                    best = cand
+                if reported == u0 and score > direct_score:
+                    direct_score = score
+                    direct = cand
+    def _prefer() -> Optional[Tuple[float, int, np.ndarray]]:
+        if best is None or best[0] < 0.80:
+            return None
+        if direct is not None and direct[0] >= best[0] - 0.04:
+            return direct
+        return best
+
+    found = _prefer()
+    if found is not None:
+        return found
+    # The integer cyclic shift was not enough, but the second difference is
+    # still a chirp. A residual of a few dozen FFT samples is a linear phase
+    # the shift does not absorb. Keep that ramp in the reference.
+    if best is None or best[0] < 0.50 or coh < 0.95:
+        return None
+    nfft_use = float(nfft) if nfft and int(nfft) > 0 else float(n)
+    max_alpha = float(np.clip(36.0 / nfft_use, 0.01, 0.20))
+    idx = np.arange(n, dtype=np.float64)
+    best_score = 0.0
+    best = None
+    direct_score = -1.0
+    direct = None
+    for u in roots:
+        base = _zc_sequence(u, n)
+        for conj in (False, True):
+            seq0 = np.conj(base) if conj else base
+            for rev in (False, True):
+                seq = seq0[::-1].copy() if rev else seq0
+                reported = (n - int(u)) % n if conj else int(u)
+                if reported == 0:
+                    reported = int(u)
+                local_alpha = 0.0
+                local_score = -1.0
+                for alpha in np.linspace(-max_alpha, max_alpha, 19):
+                    y2 = y * np.exp(-1j * 2.0 * np.pi * float(alpha) * idx)
+                    corr = np.fft.ifft(np.fft.fft(y2) * np.conj(np.fft.fft(seq)))
+                    score = float(np.max(np.abs(corr)) / scale)
+                    if score > local_score:
+                        local_score = score
+                        local_alpha = float(alpha)
+                for alpha in np.linspace(local_alpha - 0.15 * max_alpha, local_alpha + 0.15 * max_alpha, 7):
+                    y2 = y * np.exp(-1j * 2.0 * np.pi * float(alpha) * idx)
+                    corr = np.fft.ifft(np.fft.fft(y2) * np.conj(np.fft.fft(seq)))
+                    k = int(np.argmax(np.abs(corr)))
+                    score = float(np.abs(corr[k]) / scale)
+                    ref = np.roll(seq, k) * np.exp(1j * 2.0 * np.pi * float(alpha) * idx)
+                    cand = (score, int(reported), ref)
+                    if score > best_score:
+                        best_score = score
+                        best = cand
+                    if reported == u0 and score > direct_score:
+                        direct_score = score
+                        direct = cand
+    return _prefer()
+
+
+def _fit_row_delay(
+    row: np.ndarray,
+    bins: np.ndarray,
+    nfft: int,
+    order: int,
+    limit: float,
+) -> float:
+    """Sample delay that maximizes one symbol's M-th-power coherence."""
+    bins = np.asarray(bins, dtype=np.float64)
+    row = np.asarray(row, dtype=np.complex128)
+    span = max(1.0, float(limit))
+    grid = np.linspace(-span, span, int(round(span * 4.0)) + 1)
+
+    def score(tau: float) -> float:
+        z = row * np.exp(1j * 2.0 * np.pi * bins * float(tau) / float(nfft))
+        unit = z / np.maximum(np.abs(z), 1e-12)
+        return float(np.abs(np.mean(unit ** int(order))))
+
+    best_s = -1.0
+    best_t = 0.0
+    for tau in grid:
+        s = score(float(tau))
+        if s > best_s:
+            best_s, best_t = s, float(tau)
+    for tau in np.linspace(best_t - 0.35, best_t + 0.35, 9):
+        s = score(float(tau))
+        if s > best_s:
+            best_s, best_t = s, float(tau)
+    return best_t
+
+
+def _zadoff_equalize(
+    raw: np.ndarray,
+    bins: np.ndarray,
+    nfft: int,
+) -> Optional[dict]:
+    """Equalize data resource elements from Zadoff-Chu symbols.
+
+    Each data symbol gets its own residual delay (the prefix peak is a wide
+    bump). The chirp symbols supply the channel and the absolute phase.
+    """
+    raw = np.asarray(raw, dtype=np.complex128)
+    nsym = int(raw.shape[0])
+    if nsym < 2 or raw.shape[1] < 16:
+        return None
+    coh = np.array([_second_diff_coherence(raw[i])[0] for i in range(nsym)])
+    zc_idx = [int(i) for i in np.flatnonzero(coh >= 0.85)]
+    if not zc_idx:
+        return None
+    # Every symbol looking like a chirp is not a pilot-plus-data burst.
+    if len(zc_idx) >= nsym:
+        return None
+    matches = []
+    for i in zc_idx:
+        hit = _match_zadoff(raw[i], nfft)
+        if hit is None:
+            continue
+        matches.append((i, hit))
+    if not matches:
+        return None
+
+    bins = np.asarray(bins, dtype=np.float64)
+    href = matches[0][1][2]
+    h0 = raw[matches[0][0]] * np.conj(href)
+    acc = np.array(h0, dtype=np.complex128, copy=True)
+    roots = [int(matches[0][1][1])]
+    used = [int(matches[0][0])]
+    scores = [float(matches[0][1][0])]
+    for i, hit in matches[1:]:
+        h = raw[i] * np.conj(hit[2])
+        rot = np.exp(-1j * np.angle(np.sum(h * np.conj(acc))))
+        acc = acc + h * rot
+        roots.append(int(hit[1]))
+        used.append(int(i))
+        scores.append(float(hit[0]))
+    channel = acc / float(len(matches))
+    phase = np.unwrap(np.angle(channel))
+    slope, intercept = np.polyfit(bins, phase, 1)
+    channel = channel * np.exp(-1j * (slope * bins + intercept))
+    mag = np.abs(channel)
+    floor = max(float(np.median(mag)) * 0.2, 1e-8)
+    channel = np.maximum(mag, floor) * np.exp(1j * np.angle(channel))
+
+    # A short FFT (the narrow packets) still has a few dozen samples of
+    # residual delay after the prefix peak. The long FFT is already within
+    # a couple of dozen samples, and a wider search starts fitting noise.
+    if int(nfft) <= 512:
+        limit = 36.0
+    else:
+        limit = float(np.clip(0.025 * float(nfft), 4.0, 24.0))
+    rows = []
+    keep_index = []
+    for i in range(nsym):
+        if i in used:
+            continue
+        tau = _fit_row_delay(raw[i], bins, nfft, 4, limit)
+        timed = raw[i] * np.exp(1j * 2.0 * np.pi * bins * tau / float(nfft))
+        eq = timed / channel
+        # The chirp reference already set the absolute phase. What remains on
+        # a data symbol is a common rotation inside ±45°, which is what the
+        # fourth power can see without guessing a quadrant.
+        unit = eq / np.maximum(np.abs(eq), 1e-12)
+        twist = float(np.angle(np.mean(unit ** 4)) / 4.0)
+        rows.append(eq * np.exp(-1j * twist))
+        keep_index.append(i)
+    if len(rows) < 1:
+        return None
+    symbols = np.vstack(rows)
+    power = float(np.mean(np.abs(symbols) ** 2))
+    if power <= 0.0:
+        return None
+    symbols = symbols / np.sqrt(power)
+    return {
+        "symbols": symbols,
+        "zc_count": int(len(used)),
+        "zc_roots": roots,
+        "zc_symbol_index": used,
+        "zc_corr": float(np.mean(scores)),
+        "data_symbol_index": keep_index,
+    }
+
+
+def _classify_symbols(
+    symbols: np.ndarray,
+    bins: np.ndarray,
     nfft: int,
     modulation: str,
     max_evm_pct: float,
-    _snr_db: float,
+    already_aligned: bool,
 ) -> dict:
-    signed = active_index.astype(np.int64) - (nfft // 2)
-    order = np.argsort(signed)
-    bins = signed[order]
-    cols = active_index[order]
-    raw = np.asarray(spectra[:, cols], dtype=np.complex128)
-    rms = np.sqrt(np.mean(np.abs(raw) ** 2, axis=0))
-    symbols = raw / np.maximum(rms, 1e-12)[None, :]
-
-    # Pick M from the data when modulation is automatic. A forced choice
-    # still uses that constellation's order so the grid matches the slicer.
+    """Pick a constellation and measure EVM. Bits stay empty above the gate."""
     forced = str(modulation).upper()
     if forced in _PHASE_ORDER:
         phase_order = _PHASE_ORDER[forced]
@@ -1021,17 +1343,16 @@ def _equalize_and_demap(
                 best_m, best_coh = m, coh
         phase_order = best_m
 
-    # Delay slope from the order the data actually supports. Each candidate
-    # then takes its own global rotation, so BPSK is not left on a QPSK angle.
-    aligned = {
-        phase_order: _align_carrier_phase(symbols, bins, nfft, phase_order),
-    }
-
-    if forced in _PHASE_ORDER:
-        names = [forced]
+    if already_aligned:
+        aligned = {phase_order: symbols}
     else:
-        names = list(MODULATIONS)
+        # Delay slope from the order the data actually supports. Each candidate
+        # then takes its own global rotation, so BPSK is not left on a QPSK angle.
+        aligned = {
+            phase_order: _align_carrier_phase(symbols, bins, nfft, phase_order),
+        }
 
+    names = [forced] if forced in _PHASE_ORDER else list(MODULATIONS)
     best_name = names[0]
     best_ll = -1e300
     best_syms = symbols
@@ -1039,11 +1360,15 @@ def _equalize_and_demap(
     for name in names:
         order = _PHASE_ORDER[name]
         if order not in aligned:
-            aligned[order] = _align_carrier_phase(symbols, bins, nfft, order)
+            if already_aligned:
+                aligned[order] = symbols
+            else:
+                aligned[order] = _align_carrier_phase(symbols, bins, nfft, order)
         pts = constellation_points(name)
-        # One rotation for the whole burst. A per-symbol 4th-power tweak spins
-        # square QAM: the prefix-fraction phase walk is already removed, and
-        # what is left is the global 2π/M ambiguity.
+        # One rotation for the whole burst. On the blind path the prefix
+        # fraction is already removed, and what is left is the global 2π/M
+        # ambiguity. The Zadoff-Chu path has already removed the per-symbol
+        # common phase against the known chirp.
         trial = _global_rotation(aligned[order], pts, order)
         decided = _slice_nearest(trial, pts)
         err = float(np.mean(np.abs(trial - decided) ** 2))
@@ -1069,18 +1394,206 @@ def _equalize_and_demap(
         "modulation": best_name,
         "evm_pct": float(evm),
         "phase_ambiguity_deg": float(ambiguity),
+        "phase_ref": "blind",
         "demod_status": status,
         "bits": bits,
         "constellation": np.asarray(best_syms, dtype=np.complex128).ravel(),
-        "carrier_bins": bins.astype(int),
+        "carrier_bins": np.asarray(bins, dtype=int),
+        "zc_count": 0,
+        "zc_roots": [],
+        "zc_symbol_index": [],
+        "zc_corr": 0.0,
     }
+
+
+def _equalize_and_demap(
+    spectra: np.ndarray,
+    active_index: np.ndarray,
+    nfft: int,
+    modulation: str,
+    max_evm_pct: float,
+    _snr_db: float,
+    span_index: Optional[np.ndarray] = None,
+) -> dict:
+    signed = active_index.astype(np.int64) - (nfft // 2)
+    order = np.argsort(signed)
+    bins = signed[order]
+    cols = active_index[order]
+    raw = np.asarray(spectra[:, cols], dtype=np.complex128)
+    rms = np.sqrt(np.mean(np.abs(raw) ** 2, axis=0))
+    symbols = raw / np.maximum(rms, 1e-12)[None, :]
+    blind = _classify_symbols(
+        symbols, bins, nfft, modulation, max_evm_pct, already_aligned=False,
+    )
+
+    # A faded carrier inside the allocation is still part of a Zadoff-Chu
+    # sequence. Dropping it breaks the chirp. The blind fit keeps the
+    # stronger carriers only.
+    zc_index = active_index if span_index is None else np.asarray(span_index, dtype=np.int64)
+    z_signed = zc_index.astype(np.int64) - (nfft // 2)
+    z_order = np.argsort(z_signed)
+    z_bins = z_signed[z_order]
+    z_raw = np.asarray(spectra[:, zc_index[z_order]], dtype=np.complex128)
+    zc = _zadoff_equalize(z_raw, z_bins, nfft)
+    if zc is None:
+        return blind
+    refined = _classify_symbols(
+        zc["symbols"], z_bins, nfft, modulation, max_evm_pct, already_aligned=True,
+    )
+    # Keep the blind fit unless the chirp channel actually tightens the cloud.
+    if float(refined["evm_pct"]) + 3.0 >= float(blind["evm_pct"]):
+        return blind
+    refined["phase_ref"] = "zadoff-chu"
+    if float(zc["zc_corr"]) >= 0.90:
+        refined["phase_ambiguity_deg"] = 0.0
+    refined["zc_count"] = int(zc["zc_count"])
+    refined["zc_roots"] = [int(v) for v in zc["zc_roots"]]
+    refined["zc_symbol_index"] = [int(v) for v in zc["zc_symbol_index"]]
+    refined["zc_corr"] = float(zc["zc_corr"])
+    return refined
 
 
 def _fail(reason: str) -> dict:
     return {"detected": False, "reason": str(reason)}
 
 
-def synchronize_ofdm(
+def _isolate_burst_time(y: np.ndarray, fs: float) -> Tuple[np.ndarray, float]:
+    """Drop quiet samples around one hot burst. Returns ``(slice, seconds skipped)``.
+
+    A transmission that already fills the capture is left as it is. The skip
+    is the time removed from the front, at the same rate as ``y``.
+    """
+    y = np.asarray(y)
+    n = int(y.size)
+    fs = float(fs)
+    if n < 256 or fs <= 0.0:
+        return y, 0.0
+    win = int(np.clip(round(4.0e-5 * fs), 32, max(32, n // 8)))
+    if n < win * 4:
+        return y, 0.0
+    smooth = _sliding_sum(np.abs(y) ** 2, win) / float(win)
+    db = 10.0 * np.log10(np.maximum(np.asarray(smooth, dtype=np.float64), 1e-30))
+    hot = np.flatnonzero(db >= float(np.median(db)) + 8.0)
+    if int(hot.size) < win:
+        return y, 0.0
+    a = max(0, int(hot[0]) - win)
+    b = min(n, int(hot[-1]) + 2 * win)
+    if (b - a) > 0.85 * n or (b - a) < win * 2:
+        return y, 0.0
+    return np.asarray(y[a:b], dtype=np.complex128).copy(), float(a) / fs
+
+
+def _cp_lag_metric(y: np.ndarray, lag: int) -> float:
+    """How much ``lag`` behaves like a useful-symbol length on a short capture.
+
+    The score needs a repeating prefix, not one lucky correlation sample, and
+    it ignores a 4-sample prefix that a band-limited noise record always has.
+    """
+    lag = int(lag)
+    best = 0.0
+    ratios = (72.0 / 1024.0, 80.0 / 1024.0, 0.25, 0.125, 1.0 / 16.0)
+    for ratio in ratios:
+        ncp = int(round(lag * ratio))
+        if ncp < max(6, int(0.045 * lag)) or ncp >= max(6, lag // 2):
+            continue
+        if lag < 16 or lag + ncp + 8 >= len(y):
+            continue
+        gamma, _prod = _cp_metric(y, lag, ncp)
+        if gamma.size < lag + ncp:
+            continue
+        ts = lag + ncp
+        g = np.asarray(gamma, dtype=np.float64)
+        fold = np.bincount(np.arange(g.size) % ts, weights=g, minlength=ts)
+        med = float(np.median(fold))
+        if med <= 0.0:
+            continue
+        folded = float(np.max(fold) / med)
+        gmax = float(np.percentile(g, 99.0))
+        if folded < 1.65 or gmax < 0.75:
+            continue
+        thr = 0.70 * float(np.max(g))
+        peaks = 0
+        i = 1
+        hop = max(4, lag // 2)
+        limit = int(g.size) - 1
+        while i < limit:
+            if g[i] >= g[i - 1] and g[i] > g[i + 1] and g[i] >= thr:
+                peaks += 1
+                i += hop
+            else:
+                i += 1
+        if peaks < 2:
+            continue
+        metric = float(gmax * folded * min(peaks, 4))
+        if metric > best:
+            best = metric
+    return best
+
+
+def _cp_search_lags(
+    y: np.ndarray,
+    min_lag: int,
+    max_lag: int,
+    cancel: Optional[Callable[[], bool]] = None,
+) -> List[float]:
+    """Useful-symbol lags ranked by the cyclic-prefix metric.
+
+    Used on a short capture, where the tallest autocorrelation peak is often
+    not the prefix lag. A long capture keeps the autocorrelation search.
+    """
+    n = int(len(y))
+    if n > 8000 or n < 128:
+        return []
+    lo = max(24, int(min_lag))
+    hi = min(int(max_lag), n // 3)
+    if hi <= lo + 8:
+        return []
+    coarse: List[Tuple[float, int]] = []
+    lag = lo
+    step_i = 0
+    while lag <= hi:
+        if step_i % 24 == 0 and _cancelled(cancel):
+            return []
+        step_i += 1
+        metric = _cp_lag_metric(y, lag)
+        if metric > 0.0:
+            coarse.append((metric, int(lag)))
+        lag += 4
+    if not coarse:
+        return []
+    coarse.sort(key=lambda item: item[0], reverse=True)
+    seeds: List[Tuple[float, int]] = []
+    for metric, lag in coarse:
+        if any(abs(lag - prev) <= max(4, int(0.05 * prev)) for _m, prev in seeds):
+            continue
+        seeds.append((metric, lag))
+        if len(seeds) >= 4:
+            break
+    refined: List[Tuple[float, int]] = []
+    for _metric, lag in seeds:
+        best_m = 0.0
+        best_lag = int(lag)
+        for trial in range(int(lag) - 6, int(lag) + 7):
+            if trial < lo or trial > hi:
+                continue
+            metric = _cp_lag_metric(y, trial)
+            if metric > best_m:
+                best_m = metric
+                best_lag = int(trial)
+        if best_m >= 5.0:
+            refined.append((best_m, best_lag))
+    refined.sort(key=lambda item: item[0], reverse=True)
+    found: List[float] = []
+    for _metric, lag in refined:
+        if any(abs(float(lag) - prev) < 4.0 for prev in found):
+            continue
+        found.append(float(lag))
+        if len(found) >= 4:
+            break
+    return found
+
+
+def _synchronize_band(
     samples: np.ndarray,
     fs: float,
     t0: float,
@@ -1122,8 +1635,11 @@ def synchronize_ofdm(
     y, fw = _mix_crop(x, fs, f_mid - float(fc), bw)
     if len(y) < 64 or fw <= 0.0:
         return _fail("band crop failed")
+    y, t_bias = _isolate_burst_time(y, fw)
     f_dc = float(f_mid)
-    t_origin = float(t0)
+    # ``t0`` stays the time of ``x[0]``. ``t_origin`` is the time of ``y[0]``
+    # after a quiet lead-in has been dropped.
+    t_origin = float(t0) + float(t_bias)
 
     min_lag = max(8, int(round(min_carriers * fw / max(bw, 1.0))))
     max_lag = min(len(y) // 3, int(round(max_fft * fw / max(bw, 1.0))))
@@ -1134,6 +1650,18 @@ def synchronize_ofdm(
     # and noise can do the same. Candidates stay easy to enter. The repeating
     # prefix grid below is what rejects noise.
     candidates = _estimate_tu_candidates(y, min_lag, max_lag, detect_threshold)
+    # The autocorrelation lag is tried first. A 1/4 prefix (Wi-Fi) already
+    # locks there. The prefix-metric scan is only the fallback for a short,
+    # lower-SNR packet whose tallest autocorrelation peak is not the symbol.
+    scan = _cp_search_lags(y, min_lag, max_lag, cancel)
+    merged: List[float] = []
+    for lag in list(candidates) + list(scan):
+        if any(abs(float(lag) - prev) < max(4.0, 0.03 * prev) for prev in merged):
+            continue
+        merged.append(float(lag))
+        if len(merged) >= 8:
+            break
+    candidates = merged
     if not candidates:
         return _fail("no cyclic-prefix lag")
 
@@ -1151,9 +1679,20 @@ def synchronize_ofdm(
         if period is None:
             continue
         ts_samp, ncp = period
+        # A prefix shorter than about 1/40 of the useful symbol is the
+        # autocorrelation of a smooth crop, not a cyclic prefix.
+        if int(ncp) < max(6, int(round(0.025 * float(nfft_p)))):
+            continue
         gamma, prod = _cp_metric(y_l, nfft_p, ncp)
         located = _symbol_starts(gamma, ts_samp, nfft_p, ncp, cp_threshold)
         if located is None:
+            continue
+        # A false period can still draw a grid. Keep looking when that grid
+        # has no carrier plateau, so a later lag can be the real symbol.
+        spec_try, _, _ = _symbol_spectra(y_l, located[0], nfft_p, ncp)
+        if spec_try.shape[0] < 2:
+            continue
+        if _carrier_span(np.mean(np.abs(spec_try) ** 2, axis=0), min_carriers) is None:
             continue
         locked = (y_l, fr, nfft_p, tu_s, cfo, ts_samp, ncp, gamma, prod, located)
         tu_guess_used = guess
@@ -1183,7 +1722,7 @@ def synchronize_ofdm(
 
     delta_f = float(fr) / float(nfft_p)
     spectra, used_starts, window_i0 = _symbol_spectra(y_l, starts, nfft_p, ncp)
-    if spectra.shape[0] < 3:
+    if spectra.shape[0] < 2:
         return _fail("symbols fell outside the capture")
     if _cancelled(cancel):
         return _fail("cancelled")
@@ -1261,6 +1800,11 @@ def synchronize_ofdm(
         spectra = spectra * walk[:, None]
 
     snr_db = float(span["contrast_db"])
+    span_index = np.arange(
+        int(k_lo) + (nfft_p // 2),
+        int(k_hi) + (nfft_p // 2) + 1,
+        dtype=np.int64,
+    )
     demod = _equalize_and_demap(
         spectra,
         active_index,
@@ -1268,11 +1812,12 @@ def synchronize_ofdm(
         modulation,
         max_evm,
         snr_db,
+        span_index=span_index,
     )
 
     # Cached baseband of the fitted rectangle, from the original file-rate slice.
-    i0 = int(np.clip(round((t_start - t_origin) * fs), 0, len(x) - 1))
-    i1 = int(np.clip(round((t_end - t_origin) * fs), i0 + 1, len(x)))
+    i0 = int(np.clip(round((t_start - float(t0)) * fs), 0, len(x) - 1))
+    i1 = int(np.clip(round((t_end - float(t0)) * fs), i0 + 1, len(x)))
     f_box = 0.5 * (f_lo + f_hi)
     iq, iq_fs = _mix_crop(x[i0:i1], fs, f_box - float(fc), max(f_hi - f_lo, delta_f))
 
@@ -1363,9 +1908,268 @@ def synchronize_ofdm(
         "snr_est_db": snr_db,
         "modulation": demod["modulation"],
         "evm_pct": float(demod["evm_pct"]),
-        "phase_ref": "blind",
+        "phase_ref": str(demod.get("phase_ref") or "blind"),
         "phase_ambiguity_deg": float(demod["phase_ambiguity_deg"]),
         "demod_status": demod["demod_status"],
         "bits": demod["bits"],
+        "zc_count": int(demod.get("zc_count") or 0),
+        "zc_roots": [int(v) for v in (demod.get("zc_roots") or [])],
+        "zc_symbol_index": [int(v) for v in (demod.get("zc_symbol_index") or [])],
+        "zc_corr": float(demod.get("zc_corr") or 0.0),
         "debug": debug,
     }
+
+
+_RETRY_REASONS = {
+    "no cyclic-prefix lag",
+    "no OFDM symbol grid",
+    "no occupied carriers",
+    "symbols fell outside the capture",
+    "frequency fit collapsed",
+}
+
+
+def synchronize_ofdm(
+    samples: np.ndarray,
+    fs: float,
+    t0: float,
+    fc: float,
+    f_lo_search: float,
+    f_hi_search: float,
+    params: Optional[dict] = None,
+    cancel: Optional[Callable[[], bool]] = None,
+    want_debug: bool = False,
+    _depth: int = 0,
+) -> dict:
+    """Fit one capture slice, then split a wide band that did not lock.
+
+    A narrow OFDM packet inside a much wider box is invisible to one
+    full-band prefix correlation. Halving the band a couple of times
+    brings the prefix back above the noise. The first lock is returned.
+    """
+    found = _synchronize_band(
+        samples, fs, t0, fc, f_lo_search, f_hi_search,
+        params=params, cancel=cancel, want_debug=want_debug,
+    )
+    if _cancelled(cancel):
+        return found
+    f_lo = float(min(f_lo_search, f_hi_search))
+    f_hi = float(max(f_lo_search, f_hi_search))
+    bw = f_hi - f_lo
+    # A lock that uses the whole crop has not seen a noise floor, so a
+    # narrower packet may be hiding in one part of a wide box. A lock that
+    # already has edges inside the box is done.
+    crop_limited = False
+    if found.get("detected") and bw > 0.0:
+        occupied = abs(float(found["f_hi"]) - float(found["f_lo"]))
+        crop_limited = occupied > 0.80 * bw
+    if found.get("detected") and not crop_limited:
+        return found
+    if int(_depth) >= 2:
+        return found
+    if not found.get("detected") and str(found.get("reason") or "") not in _RETRY_REASONS:
+        return found
+    # Below ~6% of the sample clock the crop is already a narrow channel.
+    if bw < 0.06 * float(fs):
+        return found
+    width = 0.5 * bw
+    step = 0.25 * bw
+    best = found
+    f = f_lo
+    while f < f_hi - width * 0.5:
+        if _cancelled(cancel):
+            return best
+        hit = synchronize_ofdm(
+            samples, fs, t0, fc, f, min(f_hi, f + width),
+            params=params, cancel=cancel, want_debug=want_debug,
+            _depth=int(_depth) + 1,
+        )
+        if hit.get("detected"):
+            hit_occ = abs(float(hit["f_hi"]) - float(hit["f_lo"]))
+            hit_bw = max(min(f_hi, f + width) - f, 1.0)
+            hit_filled = hit_occ > 0.80 * hit_bw
+            best_filled = False
+            if best.get("detected"):
+                best_occ = abs(float(best["f_hi"]) - float(best["f_lo"]))
+                best_filled = best_occ > 0.80 * max(bw, 1.0)
+            # An unfilled child is a real edge. Prefer it over a crop-sized box.
+            better = False
+            if not best.get("detected"):
+                better = True
+            elif (not hit_filled) and best_filled:
+                better = True
+            elif hit_filled == best_filled and int(hit.get("n_symbols") or 0) > int(best.get("n_symbols") or 0):
+                better = True
+            if better:
+                best = hit
+        f += step
+    return best
+
+
+def _burst_overlap(a: dict, b: dict) -> float:
+    """Fraction of the shorter burst that sits inside the other, in time."""
+    lo = max(float(a["t_start"]), float(b["t_start"]))
+    hi = min(float(a["t_end"]), float(b["t_end"]))
+    if hi <= lo:
+        return 0.0
+    da = max(float(a["t_end"]) - float(a["t_start"]), 1e-12)
+    db = max(float(b["t_end"]) - float(b["t_start"]), 1e-12)
+    return float((hi - lo) / min(da, db))
+
+
+def discover_ofdm_bursts(
+    samples: np.ndarray,
+    fs: float,
+    t0: float,
+    fc: float,
+    f_lo: float,
+    f_hi: float,
+    params: Optional[dict] = None,
+    cancel: Optional[Callable[[], bool]] = None,
+    skip: Optional[List[dict]] = None,
+) -> List[dict]:
+    """Find OFDM bursts in a capture that the user did not box individually.
+
+    Frequency tiles are narrow enough that a 1 MHz packet is not lost in a
+    50 MHz record, and wide enough that a 9 MHz packet still shows a prefix.
+    Tiles that overlap in time are re-fit once on their combined band.
+    ``skip`` holds bursts already locked from a user rectangle.
+    """
+    x = np.asarray(samples, dtype=np.complex128)
+    fs = float(fs)
+    if x.size < 256 or fs <= 0.0 or _cancelled(cancel):
+        return []
+    f_lo = float(f_lo)
+    f_hi = float(f_hi)
+    if f_hi < f_lo:
+        f_lo, f_hi = f_hi, f_lo
+    span = f_hi - f_lo
+    if span <= 0.0:
+        return []
+    width = float(min(span, max(0.05 * fs, 0.08 * fs)))
+    if span <= width * 1.15:
+        tiles = [(f_lo, f_hi)]
+    else:
+        step = width * 0.55
+        tiles = []
+        f = f_lo
+        while f < f_hi - width * 0.3 and len(tiles) < 28:
+            tiles.append((f, min(f_hi, f + width)))
+            f += step
+    chunk = 48000
+    hop = 32000
+    if x.size <= int(chunk * 1.25):
+        spans = [(0, int(x.size))]
+    else:
+        spans = []
+        s = 0
+        while s < x.size and len(spans) < 8:
+            spans.append((s, min(int(x.size), s + chunk)))
+            if s + chunk >= x.size:
+                break
+            s += hop
+
+    def _covered(t_a: float, t_b: float, f_a: float, f_b: float) -> bool:
+        for prev in skip or []:
+            if _burst_overlap(
+                {"t_start": t_a, "t_end": t_b},
+                prev,
+            ) > 0.55:
+                plo = min(float(prev["f_lo"]), float(prev["f_hi"]))
+                phi = max(float(prev["f_lo"]), float(prev["f_hi"]))
+                if min(f_b, phi) - max(f_a, plo) > 0.0:
+                    return True
+        return False
+
+    seeds: List[dict] = []
+    calls = 0
+    # One spectrum of the chunk's first samples misses a burst that starts
+    # later. A few windows spread across the chunk catch it.
+    call_cap = 64
+    for s0, s1 in spans:
+        if _cancelled(cancel) or calls >= call_cap:
+            break
+        piece = x[s0:s1]
+        if piece.size < 256:
+            continue
+        nfft_e = 1 << int(np.floor(np.log2(min(4096, piece.size))))
+        if nfft_e < 64:
+            continue
+        power = np.zeros(nfft_e, dtype=np.float64)
+        n_win = 0
+        step_e = max(nfft_e, int(piece.size) // 4)
+        for hop_e in range(0, int(piece.size) - nfft_e + 1, step_e):
+            spec = np.fft.fft(piece[hop_e : hop_e + nfft_e])
+            power += np.abs(np.fft.fftshift(spec)) ** 2
+            n_win += 1
+            if n_win >= 4:
+                break
+        if n_win < 1:
+            continue
+        power /= float(n_win)
+        freqs = np.fft.fftshift(np.fft.fftfreq(nfft_e, 1.0 / fs)) + float(fc)
+        tile_pwr = []
+        for a, b in tiles:
+            m = (freqs >= a) & (freqs < b)
+            tile_pwr.append(float(np.mean(power[m])) if np.any(m) else 0.0)
+        med = float(np.median(tile_pwr)) if tile_pwr else 0.0
+        t_piece0 = float(t0) + s0 / fs
+        for (a, b), pwr in zip(tiles, tile_pwr):
+            if calls >= call_cap or _cancelled(cancel):
+                break
+            if med > 0.0 and pwr < med * 4.0:
+                continue
+            t_a = t_piece0
+            t_b = float(t0) + s1 / fs
+            if _covered(t_a, t_b, a, b):
+                continue
+            hit = _synchronize_band(
+                piece, fs, t_piece0, fc, a, b,
+                params=params, cancel=cancel, want_debug=False,
+            )
+            calls += 1
+            if hit.get("detected"):
+                seeds.append(hit)
+
+    if not seeds:
+        return []
+    # Group seeds that are the same packet seen through neighboring tiles.
+    clusters: List[List[dict]] = []
+    for hit in seeds:
+        placed = False
+        for group in clusters:
+            if any(_burst_overlap(hit, other) > 0.45 for other in group):
+                group.append(hit)
+                placed = True
+                break
+        if not placed:
+            clusters.append([hit])
+
+    found: List[dict] = []
+    for group in clusters:
+        if _cancelled(cancel):
+            break
+        t_a = min(float(h["t_start"]) for h in group)
+        t_b = max(float(h["t_end"]) for h in group)
+        f_a = min(float(h["f_lo"]) for h in group)
+        f_b = max(float(h["f_hi"]) for h in group)
+        pad_f = 0.15 * max(f_b - f_a, 1.0)
+        pad_t = 0.15 * max(t_b - t_a, 1.0 / fs)
+        f_a = max(f_lo, f_a - pad_f)
+        f_b = min(f_hi, f_b + pad_f)
+        t_a = max(float(t0), t_a - pad_t)
+        t_b = min(float(t0) + x.size / fs, t_b + pad_t)
+        i0 = int(np.clip(round((t_a - float(t0)) * fs), 0, x.size - 1))
+        i1 = int(np.clip(round((t_b - float(t0)) * fs), i0 + 1, x.size))
+        best = max(group, key=lambda h: int(h.get("n_symbols") or 0))
+        refit = _synchronize_band(
+            x[i0:i1], fs, float(t0) + i0 / fs, fc, f_a, f_b,
+            params=params, cancel=cancel, want_debug=False,
+        )
+        choose = refit if refit.get("detected") else best
+        if any(_burst_overlap(choose, prev) > 0.25 for prev in found):
+            continue
+        if _covered(float(choose["t_start"]), float(choose["t_end"]), float(choose["f_lo"]), float(choose["f_hi"])):
+            continue
+        found.append(choose)
+    return found

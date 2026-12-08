@@ -17,6 +17,7 @@ import sys
 import numpy as np
 
 from iqview import PluginResult
+from iqview.overlays import Rect
 from iqview.plugins.format_utils import format_hover_bits
 
 
@@ -28,8 +29,8 @@ def _import_synchronize():
     """
     pkg_name = "iqview.plugins.builtin.ofdm_sync"
     existing = sys.modules.get(pkg_name)
-    if existing is not None and hasattr(existing, "synchronize_ofdm"):
-        return existing.synchronize_ofdm
+    if existing is not None and hasattr(existing, "synchronize_ofdm") and hasattr(existing, "discover_ofdm_bursts"):
+        return existing
     path = os.path.normpath(
         os.path.join(os.path.dirname(os.path.abspath(__file__)), "ofdm_sync.py")
     )
@@ -44,10 +45,12 @@ def _import_synchronize():
     except Exception:
         sys.modules.pop(pkg_name, None)
         raise
-    return module.synchronize_ofdm
+    return module
 
 
-synchronize_ofdm = _import_synchronize()
+_sync_module = _import_synchronize()
+synchronize_ofdm = _sync_module.synchronize_ofdm
+discover_ofdm_bursts = _sync_module.discover_ofdm_bursts
 
 
 PLUGIN_NAME = "OFDM Detector"
@@ -67,6 +70,12 @@ Draw the box around the suspect. The plugin reads a little outside the box (`sea
 The lag search scores a short normal prefix of about 7% (72 samples on a 1024-point FFT, and the slightly longer 80-sample symbol) along with 1/4, 1/8, 1/16, and 1/32. Those are ratios. At 50 Msps the same 15 kHz symbol is about 3333 samples with a 234-sample prefix, and `Nfft` is still 1024 when about 600 carriers are occupied.
 
 `Nfft` is the next power of two strictly above the occupied carrier count (52 or 53 carriers → 64, 1200 → 2048). That value is reported. Demodulation stays on the FFT grid that made one useful symbol an integer number of samples.
+
+Each symbol is timed from its own cyclic-prefix peak. A short prefix is a wide correlation bump, so a single straight line through every symbol leaves a residual delay. When the burst also contains constant-amplitude chirp symbols (Zadoff-Chu), those symbols are left out of the constellation fit and used as the channel estimate and the absolute phase. Each data symbol then gets its own residual delay. `zc_count` and `zc_roots` record the chirps. A burst with no chirp symbol keeps the blind M-th-power path.
+
+A short capture is also scored directly on the prefix metric. The tallest autocorrelation peak on a narrow, lower-SNR packet is often not the useful-symbol lag.
+
+A wide box is split into narrower bands when the full box does not lock, so a narrower, lower-SNR OFDM packet is not buried in the rest of the band. The active view is scanned the same way when it is short enough to read, and each extra burst is added as its own rectangle.
 
 ### Bits
 
@@ -209,6 +218,11 @@ def _summary_line(sync: dict) -> str:
     status = str(sync.get("demod_status") or "")
     if status and status != "ok":
         parts.append(status)
+    zc_count = int(sync.get("zc_count") or 0)
+    if zc_count:
+        roots = sync.get("zc_roots") or []
+        root_txt = ",".join(str(int(v)) for v in roots[:4])
+        parts.append(f"ZC {zc_count}" + (f" ({root_txt})" if root_txt else ""))
     return " | ".join(parts)
 
 
@@ -247,9 +261,13 @@ def _metadata(previous: dict, sync: dict) -> dict:
         "snr_est_db": float(sync["snr_est_db"]),
         "modulation": sync.get("modulation"),
         "evm_pct": None if sync.get("evm_pct") is None else float(sync["evm_pct"]),
-        "phase_ref": "blind",
+        "phase_ref": str(sync.get("phase_ref") or "blind"),
         "phase_ambiguity_deg": float(sync["phase_ambiguity_deg"]),
         "demod_status": str(sync["demod_status"]),
+        "zc_count": int(sync.get("zc_count") or 0),
+        "zc_roots": [int(v) for v in (sync.get("zc_roots") or [])],
+        "zc_symbol_index": [int(v) for v in (sync.get("zc_symbol_index") or [])],
+        "zc_corr": float(sync.get("zc_corr") or 0.0),
     })
     bits = sync.get("bits")
     if bits:
@@ -328,12 +346,38 @@ def _add_debug(result: PluginResult, index: int, sync: dict) -> None:
         )
 
 
+def _remember(found: list, sync: dict) -> None:
+    found.append({
+        "t_start": float(sync["t_start"]),
+        "t_end": float(sync["t_end"]),
+        "f_lo": float(sync["f_lo"]),
+        "f_hi": float(sync["f_hi"]),
+    })
+
+
+def _add_burst(result: PluginResult, sync: dict, obw_percent: float, max_hover_bits: int) -> None:
+    sync = dict(sync)
+    sync["obw_percent"] = obw_percent
+    meta = _metadata({}, sync)
+    hover = _hover("", sync, max_hover_bits)
+    rect = Rect(
+        float(sync["t_start"]),
+        float(sync["f_lo"]),
+        float(sync["t_end"]),
+        float(sync["f_hi"]),
+        color="#00c853",
+        display_str=_label(sync),
+        hover_str=hover,
+        locked=False,
+        metadata=meta,
+        iq=sync.get("iq"),
+        fs=float(sync["fs"]) if sync.get("fs") is not None else None,
+    )
+    result.add(rect)
+
+
 def run(samples: np.ndarray, info) -> PluginResult:
     result = PluginResult()
-    if not info.overlays:
-        result.warning("No overlays exist in the current session.", title="OFDM Detector")
-        return result
-
     params = info.params
     margin_pct = float(np.clip(params.get("search_margin_pct", 15.0), 0.0, 50.0))
     max_hover_bits = max(8, int(params.get("max_hover_bits", 64)))
@@ -350,11 +394,6 @@ def run(samples: np.ndarray, info) -> PluginResult:
     }
 
     candidates = _candidate_rects(info)
-    if not candidates:
-        result.log("No Rect overlays found in active scope.")
-        result.warning("No Rect overlays found in active scope.", title="OFDM Detector")
-        return result
-
     fs = float(info.sample_rate)
     fc = float(info.center_freq)
     file_dur = float(getattr(info, "file_duration", 0.0) or 0.0)
@@ -366,6 +405,7 @@ def run(samples: np.ndarray, info) -> PluginResult:
     n_bits = 0
     n_debug = 0
     total = len(candidates)
+    locked_boxes: list = []
 
     for index, overlay in enumerate(candidates):
         if info.is_cancelled():
@@ -428,6 +468,7 @@ def run(samples: np.ndarray, info) -> PluginResult:
             display_str=_label(sync),
             hover_str=hover,
         )
+        _remember(locked_boxes, sync)
         n_sync += 1
         if sync.get("bits"):
             n_bits += 1
@@ -438,13 +479,46 @@ def run(samples: np.ndarray, info) -> PluginResult:
             _add_debug(result, index + 1, sync)
             n_debug += 1
 
+    # Packets the user did not box: scan the active view when it is short
+    # enough to read. A long recording stays rectangle-driven.
+    n_extra = 0
+    scope_samples = int(max(0.0, float(info.t_end) - float(info.t_start)) * fs)
+    if not info.is_cancelled() and 256 <= scope_samples <= 1_500_000:
+        info.progress(96, "Looking for more OFDM…")
+        view = info.extract_iq(float(info.t_start), float(info.t_end))
+        if view is not None and len(view) >= 256:
+            extra = discover_ofdm_bursts(
+                view,
+                fs,
+                float(info.t_start),
+                fc,
+                float(info.f_start),
+                float(info.f_end),
+                params=sync_params,
+                cancel=info.is_cancelled,
+                skip=locked_boxes,
+            )
+            for sync in extra:
+                if info.is_cancelled():
+                    break
+                _add_burst(result, sync, obw_percent, max_hover_bits)
+                _remember(locked_boxes, sync)
+                n_extra += 1
+                n_sync += 1
+                if sync.get("bits"):
+                    n_bits += 1
+                result.log(f"Extra burst: {_label(sync)} | {_summary_line(sync)}")
+
     if n_debug:
         result.set_plot_tab_title("OFDM Debug")
 
-    result.log(f"OFDM sync locked {n_sync}/{total} Rect(s); bits on {n_bits}.")
-    if n_sync == 0 and total > 0 and not info.is_cancelled():
+    result.log(
+        f"OFDM sync locked {n_sync} burst(s)"
+        f" ({n_extra} outside the drawn box); bits on {n_bits}."
+    )
+    if n_sync == 0 and not info.is_cancelled():
         result.warning(
-            "No OFDM cyclic-prefix signature in the selected box(es).\n\n"
+            "No OFDM cyclic-prefix signature in the selected view.\n\n"
             "Widen the box so it covers the whole burst, or lower the CP lag threshold.",
             title="OFDM Detector",
         )
