@@ -544,23 +544,32 @@ class CustomViewBox(pg.ViewBox):
                     found_near = True
                     break
 
-        # ── 4. STATS mode: region bounds and single line ─────────────────────
+        # ── 4. STATS mode: region bounds and draggable region body ──────────
         if not found_near and mode == 'STATS':
-            stats_bounds = getattr(self.ui_controller, 'stats_bounds', [])
-            stats_region = getattr(self.ui_controller, 'stats_region', None)
-            stats_line   = getattr(self.ui_controller, 'stats_line', None)
-
-            if stats_region and stats_region.isVisible():
-                for b_val in stats_bounds:
-                    if dist_to_vertical(b_val) < HIT:
-                        self.setCursor(Qt.CursorShape.SizeHorCursor)
-                        found_near = True
-                        break
-
-            if not found_near and stats_line and stats_line.isVisible():
-                if dist_to_vertical(stats_line.value()) < HIT:
+            if hasattr(self.ui_controller, '_hit_test_stats'):
+                hit_kind, _ = self.ui_controller._hit_test_stats(scene_pos, source_vb=self)
+                if hit_kind == "bound":
                     self.setCursor(Qt.CursorShape.SizeHorCursor)
                     found_near = True
+                elif hit_kind == "region":
+                    self.setCursor(Qt.CursorShape.SizeAllCursor)
+                    found_near = True
+            else:
+                stats_bounds = getattr(self.ui_controller, 'stats_bounds', [])
+                stats_region = getattr(self.ui_controller, 'stats_region', None)
+                stats_line   = getattr(self.ui_controller, 'stats_line', None)
+
+                if stats_region and stats_region.isVisible():
+                    for b_val in stats_bounds:
+                        if dist_to_vertical(b_val) < HIT:
+                            self.setCursor(Qt.CursorShape.SizeHorCursor)
+                            found_near = True
+                            break
+
+                if not found_near and stats_line and stats_line.isVisible():
+                    if dist_to_vertical(stats_line.value()) < HIT:
+                        self.setCursor(Qt.CursorShape.SizeHorCursor)
+                        found_near = True
 
         # ── Fallback: crosshair ───────────────────────────────────────────────
         if not found_near:
@@ -819,6 +828,8 @@ class CustomViewBox(pg.ViewBox):
                             self.ui_controller.active_drag_filter_bound_idx = -1
                         if getattr(self.ui_controller, 'active_drag_stats_bound_idx', -1) != -1:
                             self.ui_controller.active_drag_stats_bound_idx = -1
+                        if getattr(self.ui_controller, '_active_drag_stats_region', None) is not None:
+                            self.ui_controller._active_drag_stats_region = None
                         if hasattr(self.ui_controller, 'update_marker_info'):
                             self.ui_controller.update_marker_info()
                     else:

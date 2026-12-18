@@ -568,6 +568,8 @@ class Base1DPlotView(QWidget):
 
         self.stats_bounds.clear()
         self.stats_marker_order.clear()
+        self.active_drag_stats_bound_idx = -1
+        self._active_drag_stats_region = None
         if getattr(self, "stats_region", None):
             self.stats_region.hide()
         if getattr(self, "stats_line", None):
@@ -588,44 +590,118 @@ class Base1DPlotView(QWidget):
 
         self.update_marker_info()
 
-    def _place_stats_bound(self, scene_pos, val, drag_mode):
-        if self.stats_bounds:
-            best_idx = -1
-            min_dist = 20  # pixels
-            for i, b_val in enumerate(self.stats_bounds):
-                pi = self.view_box.mapViewToScene(pg.Point(b_val, 0))
-                dist = abs(scene_pos.x() - pi.x())
-                if dist < min_dist:
-                    min_dist = dist
-                    best_idx = i
+    def _hit_test_stats(self, scene_pos, source_vb=None):
+        """Hit-test the STATS region edges and interior body in pixel space.
 
-            if best_idx != -1:
-                self.stats_bounds[best_idx] = val
-                self.stats_bounds.sort()
-                self.stats_marker_order = list(self.stats_bounds)
+        Returns:
+            ("bound", idx)   if *scene_pos* is within hit threshold of stats_bounds[idx]
+            ("region", None) if 2 bounds form a visible stats_region and *scene_pos* is inside its body
+            (None, -1)       otherwise
+        """
+        vb = source_vb if source_vb is not None else self.view_box
+        bounds = getattr(self, "stats_bounds", [])
+        if not bounds:
+            return None, -1
+
+        OUTER_HIT = 20.0  # pixels — matches regular marker hit threshold
+
+        if len(bounds) == 1:
+            stats_line = getattr(self, "stats_line", None)
+            if stats_line is None or stats_line.isVisible():
+                p0 = vb.mapViewToScene(pg.Point(bounds[0], 0)).x()
+                if abs(scene_pos.x() - p0) < OUTER_HIT:
+                    return "bound", 0
+            return None, -1
+
+        b0, b1 = bounds[0], bounds[1]
+        p0 = vb.mapViewToScene(pg.Point(b0, 0)).x()
+        p1 = vb.mapViewToScene(pg.Point(b1, 0)).x()
+        lo_x, hi_x = (p0, p1) if p0 <= p1 else (p1, p0)
+        lo_idx, hi_idx = (0, 1) if p0 <= p1 else (1, 0)
+        sx = scene_pos.x()
+        px_width = hi_x - lo_x
+
+        if px_width >= 4.0 and lo_x <= sx <= hi_x:
+            inner_hit = min(OUTER_HIT, px_width * 0.25)
+            d_lo = sx - lo_x
+            d_hi = hi_x - sx
+            if d_lo <= d_hi and d_lo < inner_hit:
+                return "bound", lo_idx
+            if d_hi < inner_hit:
+                return "bound", hi_idx
+            stats_region = getattr(self, "stats_region", None)
+            if stats_region is None or stats_region.isVisible():
+                return "region", None
+            return None, -1
+
+        d_lo = abs(sx - lo_x)
+        d_hi = abs(sx - hi_x)
+        if d_lo <= d_hi and d_lo < OUTER_HIT:
+            return "bound", lo_idx
+        if d_hi < OUTER_HIT:
+            return "bound", hi_idx
+        return None, -1
+
+    def _place_stats_bound(self, scene_pos, val, drag_mode, source_vb=None):
+        hit_kind, hit_idx = self._hit_test_stats(scene_pos, source_vb=source_vb)
+
+        if hit_kind == "bound":
+            self._active_drag_stats_region = None
+            if len(self.stats_bounds) >= 2:
+                other_val = self.stats_bounds[1 - hit_idx]
+                self.stats_bounds = sorted([other_val, val])
+                self.stats_marker_order = [other_val, val]
                 if drag_mode:
-                    self.active_drag_stats_bound_idx = (
-                        self.stats_bounds.index(val) if val in self.stats_bounds else 0
-                    )
-                if len(self.stats_bounds) == 1:
-                    if self.stats_line:
-                        self.stats_line.setPos(val)
-                else:
-                    self.stats_region.setRegion(self.stats_bounds)
-                self.update_statistics()
-                return
+                    self.active_drag_stats_bound_idx = 0 if val <= other_val else 1
+                self.stats_region.blockSignals(True)
+                self.stats_region.setRegion(self.stats_bounds)
+                self.stats_region.blockSignals(False)
+            else:
+                self.stats_bounds = [val]
+                self.stats_marker_order = [val]
+                if drag_mode:
+                    self.active_drag_stats_bound_idx = 0
+                if self.stats_line:
+                    self.stats_line.setPos(val)
+            self.update_statistics()
+            return
 
-        if len(self.stats_marker_order) >= 2:
-            oldest_v = self.stats_marker_order.pop(0)
-            if oldest_v in self.stats_bounds:
-                self.stats_bounds.remove(oldest_v)
+        if hit_kind == "region":
+            self.active_drag_stats_bound_idx = -1
+            if drag_mode and len(self.stats_bounds) >= 2:
+                b0, b1 = self.stats_bounds[0], self.stats_bounds[1]
+                self._active_drag_stats_region = {
+                    "start_val": val,
+                    "orig_bounds": (b0, b1),
+                }
+            else:
+                self._active_drag_stats_region = None
+            return
 
-        self.stats_marker_order.append(val)
+        self._active_drag_stats_region = None
+
+        if len(self.stats_bounds) >= 2:
+            removed = False
+            while self.stats_marker_order:
+                oldest_v = self.stats_marker_order.pop(0)
+                if oldest_v in self.stats_bounds:
+                    self.stats_bounds.remove(oldest_v)
+                    removed = True
+                    break
+            if not removed or len(self.stats_bounds) > 1:
+                self.stats_bounds = [self.stats_bounds[-1]]
+                self.stats_marker_order = list(self.stats_bounds)
+
+        other_val = self.stats_bounds[0] if self.stats_bounds else None
         self.stats_bounds.append(val)
         self.stats_bounds.sort()
+        self.stats_marker_order = [other_val, val] if other_val is not None else [val]
 
         if drag_mode:
-            self.active_drag_stats_bound_idx = self.stats_bounds.index(val)
+            if other_val is None:
+                self.active_drag_stats_bound_idx = 0
+            else:
+                self.active_drag_stats_bound_idx = 0 if val <= other_val else 1
 
         if len(self.stats_bounds) == 1:
             if getattr(self, "stats_line", None) is None:
@@ -656,7 +732,9 @@ class Base1DPlotView(QWidget):
         else:
             if self.stats_line:
                 self.stats_line.hide()
+            self.stats_region.blockSignals(True)
             self.stats_region.setRegion(self.stats_bounds)
+            self.stats_region.blockSignals(False)
             self.stats_region.show()
             self.stats_markers.show()
             show_p10 = self.marker_panel.cb_p10.isChecked() if hasattr(self.marker_panel, "cb_p10") else True
@@ -701,7 +779,7 @@ class Base1DPlotView(QWidget):
             )
 
         if self.interaction_mode == "STATS":
-            self._place_stats_bound(scene_pos, val, drag_mode)
+            self._place_stats_bound(scene_pos, val, drag_mode, source_vb=vb)
             return
 
         if self.interaction_mode in ["ZOOM", "MOVE"]:
@@ -972,22 +1050,47 @@ class Base1DPlotView(QWidget):
             self.update_marker_info()
             return
 
-        # 2. Handle STATS Region bound dragging (strictly in STATS mode)
+        # 2. Handle STATS Region dragging (strictly in STATS mode)
         if self.interaction_mode == "STATS":
+            x_axis = self._get_x_axis()
+            if len(x_axis) == 0:
+                return
+            x_min, x_max = float(x_axis[0]), float(x_axis[-1])
+
+            region_drag = getattr(self, "_active_drag_stats_region", None)
+            if region_drag is not None and len(self.stats_bounds) >= 2:
+                b0, b1 = region_drag["orig_bounds"]
+                shift = v_pos.x() - region_drag["start_val"]
+                shift_min = x_min - b0
+                shift_max = x_max - b1
+                if shift_min <= shift_max:
+                    shift = max(shift_min, min(shift_max, shift))
+                    new_b0, new_b1 = b0 + shift, b1 + shift
+                else:
+                    new_b0, new_b1 = x_min, x_max
+                self.stats_bounds = [new_b0, new_b1]
+                self.stats_marker_order = [new_b0, new_b1]
+                self.stats_region.blockSignals(True)
+                self.stats_region.setRegion(self.stats_bounds)
+                self.stats_region.blockSignals(False)
+                self.update_statistics()
+                return
+
             if getattr(self, "active_drag_stats_bound_idx", -1) != -1:
                 idx = self.active_drag_stats_bound_idx
-                x_axis = self._get_x_axis()
-                x_min, x_max = float(x_axis[0]), float(x_axis[-1])
                 val = max(x_min, min(x_max, v_pos.x()))
 
-                if len(self.stats_bounds) == 2:
-                    self.stats_bounds[idx] = val
-                    self.stats_bounds.sort()
-                    if val in self.stats_bounds:
-                        self.active_drag_stats_bound_idx = self.stats_bounds.index(val)
+                if len(self.stats_bounds) >= 2 and 0 <= idx < 2:
+                    other_val = self.stats_bounds[1 - idx]
+                    self.stats_bounds = sorted([other_val, val])
+                    self.active_drag_stats_bound_idx = 0 if val <= other_val else 1
+                    self.stats_marker_order = [other_val, val]
+                    self.stats_region.blockSignals(True)
                     self.stats_region.setRegion(self.stats_bounds)
+                    self.stats_region.blockSignals(False)
                 elif len(self.stats_bounds) == 1:
                     self.stats_bounds[0] = val
+                    self.stats_marker_order = [val]
                     if self.stats_line:
                         self.stats_line.setPos(val)
 
@@ -1129,11 +1232,14 @@ class Base1DPlotView(QWidget):
                     self.stats_bounds = [ct - half, ct + half]
 
                 self.stats_bounds.sort()
+                self.stats_marker_order = list(self.stats_bounds)
                 if len(self.stats_bounds) == 1:
                     if self.stats_line:
                         self.stats_line.setPos(self.stats_bounds[0])
                 else:
+                    self.stats_region.blockSignals(True)
                     self.stats_region.setRegion(self.stats_bounds)
+                    self.stats_region.blockSignals(False)
                 self.update_statistics()
                 return
 
@@ -1358,6 +1464,8 @@ class Base1DPlotView(QWidget):
         elif mode == "STATS":
             self.stats_bounds.clear()
             self.stats_marker_order.clear()
+            self.active_drag_stats_bound_idx = -1
+            self._active_drag_stats_region = None
             if getattr(self, "stats_line", None):
                 self.plot_item.removeItem(self.stats_line)
                 self.stats_line = None

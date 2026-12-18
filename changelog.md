@@ -5,6 +5,9 @@
 ### Removed
 - **Automatic `.overlays` Sidecar Persistence (`iqview/ui/main_window/overlay_manager.py`, `iqview/ui/main_window/__init__.py`, `iqview/ui/main_window/data_handler.py`, `iqview/ui/main_window/view_controller.py`)**: Removed automatic saving and loading of `<file>.overlays` sidecar files on window close, file switching, plugin overlay promotion, and initial spectrogram load so IQView no longer leaves `.overlays` files beside IQ captures. Manual JSON overlay export and import (`File -> Overlays -> Export Overlays...` / `Import Overlays...`) remain available.
 
+### Fixed
+- **1D Stats Window Whole-Region Dragging & Stale Bound State (`iqview/ui/base_1d/view.py`, `iqview/ui/widgets.py`, `iqview/ui/time_domain/view.py`)**: Added interior hit-testing (`_hit_test_stats()`) with `SizeAllCursor` hover feedback and boundary-clamped whole-region translation when dragging inside an active Region Statistics window in Time Domain, Frequency Domain, and Plugin Plot views, and kept `stats_marker_order` synchronized with `stats_bounds` across edge drags, region drags, and panel edits so `stats_bounds` can never accumulate >2 entries and lock out subsequent edge dragging.
+
 ## [0.8.0] - 2026-12-04
 
 ### Added
