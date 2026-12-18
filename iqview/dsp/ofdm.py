@@ -1025,12 +1025,24 @@ def _detect_carrier_span(power: np.ndarray, min_carriers: int) -> Optional[dict]
     if n_span < max(4, int(min_carriers) // 2):
         return None
 
-    # Interior nulls sit > 12 dB below plateau (or <= noise + 3 dB)
+    # Interior nulls:
+    #  1) Wide or deep nulls > 12 dB below global plateau (or <= noise + 3 dB), AND
+    #  2) Sharp 1–2 carrier notches >= 6 dB below immediate neighbors (e.g. punctured DC carrier
+    #     with -9..-10 dB transmitter LO leakage that would sit above a -12 dB global floor).
     null_thr = max(10.0 ** ((plat_db - 12.0) / 10.0), 10.0 ** ((noise_db + 3.0) / 10.0))
     span_mask = pwr[k0 : k1 + 1] >= null_thr
     # Outer edge carriers are active by definition
     span_mask[0] = True
     span_mask[-1] = True
+    span_pwr_db = 10.0 * np.log10(np.maximum(pwr[k0 : k1 + 1], 1e-30))
+    for j in range(1, n_span - 1):
+        if not span_mask[j]:
+            continue
+        nb_idx = [q for q in (j - 2, j - 1, j + 1, j + 2) if 0 <= q < n_span and span_mask[q]]
+        if len(nb_idx) >= 2:
+            local_ref_db = float(np.median(span_pwr_db[nb_idx]))
+            if span_pwr_db[j] < local_ref_db - 6.0:
+                span_mask[j] = False
     n_active = int(np.count_nonzero(span_mask))
     if n_active < max(4, int(min_carriers) // 2) or n_active > int(0.96 * n):
         return None
@@ -1986,6 +1998,7 @@ def _equalize_and_demodulate(
     if not data_indices or active_local.size < 4:
         return {
             "modulation": None,
+            "symbol_modulations": ["ZC" if i in zc_idx_set else None for i in range(n_sym)],
             "evm_pct": None,
             "mer_db": None,
             "phase_ref": "none",
@@ -1993,7 +2006,9 @@ def _equalize_and_demodulate(
             "demod_status": "no data symbols",
             "bits": None,
             "bits_per_symbol_row": 0,
+            "symbol_bits_per_row": [],
             "constellation": None,
+            "constellation_groups": [],
             "zc_raw_constellation": None,
             "sym_evms": np.full(n_sym, np.nan, dtype=np.float64),
             "n_data_symbols": 0,
@@ -2075,6 +2090,7 @@ def _equalize_and_demodulate(
     # If ZC path somehow produced much worse EVM than blind, gracefully verify blind fallback
     phase_ref = "zadoff-chu" if use_zc else "blind"
     phase_amb = 0.0 if use_zc else (360.0 / float(_PHASE_ORDER[best_name]))
+    Z_src_for_mixed = Z_base
     if use_zc and best_evm > float(max_evm_pct):
         H_blind, _ = _blind_channel_estimate(Y_data_act, bins_act, nfft_p, modulation)
         Z_b0 = Y_data_act / H_blind[None, :]
@@ -2105,9 +2121,125 @@ def _equalize_and_demodulate(
             best_sym_evms = b_sym_evms
             phase_ref = "blind"
             phase_amb = 360.0 / float(_PHASE_ORDER[best_name])
+            Z_src_for_mixed = Z_b0
 
-    # Apply 1-pass per-carrier DD channel refinement ONLY on the winning modulation
-    if len(data_indices) >= 6 and best_evm < 22.0:
+    bps_table = {"BPSK": 1, "QPSK": 2, "8PSK": 3, "16QAM": 4, "64QAM": 6, "256QAM": 8}
+    n_data = len(data_indices)
+    n_act = int(active_local.size)
+    row_mods: List[str] = [best_name] * n_data
+    is_mixed = False
+
+    # Stage 9.2b: Per-symbol (changing) modulation order detection in Auto mode.
+    # Handles bursts whose modulation changes symbol-to-symbol (e.g. DJI 128-FFT uplink
+    # QPSK + 16QAM, Wi-Fi BPSK SIGNAL + QAM DATA, LTE PBCH QPSK + PDSCH 64QAM).
+    # Fast guard skips clean uniform BPSK/QPSK bursts at zero cost while still checking
+    # denser modulations (8PSK/16/64/256QAM) that could mask embedded lower-order symbols.
+    sym_med = float(np.median(best_sym_evms)) if best_sym_evms.size > 0 else best_evm
+    sym_max = float(np.max(best_sym_evms)) if best_sym_evms.size > 0 else best_evm
+    needs_per_sym = (
+        (best_evm > 8.0)
+        or (sym_max > max(12.0, 1.6 * sym_med))
+        or (
+            best_name not in ("BPSK", "QPSK")
+            and ((best_evm > 5.0) or (sym_max > max(9.0, 1.45 * sym_med)))
+        )
+    )
+    if forced not in _PHASE_ORDER and n_data >= 2 and n_act >= 16 and needs_per_sym:
+        preserve_abs = (phase_ref == "zadoff-chu")
+        cand_row_mods: List[str] = []
+        cand_row_Z: List[np.ndarray] = []
+        cand_row_D: List[np.ndarray] = []
+        cand_row_evms = np.zeros(n_data, dtype=np.float64)
+        total_ll_unif = 0.0
+        total_ll_mix = 0.0
+        ll_margin = max(8.0, 0.15 * float(n_act))
+        sub_margin = max(12.0, 0.35 * float(n_act))
+
+        for si in range(n_data):
+            if n_data > 32 and best_name in ("BPSK", "QPSK") and float(best_sym_evms[si]) < 8.0:
+                pts_u = constellation_points(best_name)
+                z_u = best_Z[si]
+                d_u = _slice_nearest(z_u, pts_u)
+                cand_row_mods.append(best_name)
+                cand_row_Z.append(z_u)
+                cand_row_D.append(d_u)
+                cand_row_evms[si] = float(best_sym_evms[si])
+                continue
+
+            z_raw = Z_src_for_mixed[si : si + 1]
+            p_r = float(np.mean(np.abs(z_raw) ** 2))
+            z_norm = (z_raw / math.sqrt(p_r)) if p_r > 1e-30 else z_raw
+
+            # Baseline uniform modulation on this row
+            z_u_arr, evm_u_arr = _dd_track_and_refine(
+                z_norm, bins_act, nfft_p, best_name,
+                preserve_abs_phase=preserve_abs, max_tau=max_tau, refine_per_carrier=False,
+            )
+            pts_u = constellation_points(best_name)
+            d_u_arr = _slice_nearest(z_u_arr, pts_u)
+            err_u = float(np.mean(np.abs(z_u_arr - d_u_arr) ** 2))
+            ll_u = _gaussian_ll(z_u_arr, pts_u, max(err_u, 1e-8))
+            evm_u = float(evm_u_arr[0])
+            total_ll_unif += ll_u
+
+            best_alt = None
+            for cand in MODULATIONS:
+                if cand == best_name:
+                    continue
+                z_c_arr, evm_c_arr = _dd_track_and_refine(
+                    z_norm, bins_act, nfft_p, cand,
+                    preserve_abs_phase=preserve_abs, max_tau=max_tau, refine_per_carrier=False,
+                )
+                pts_c = constellation_points(cand)
+                d_c_arr = _slice_nearest(z_c_arr, pts_c)
+                err_c = float(np.mean(np.abs(z_c_arr - d_c_arr) ** 2))
+                ll_c = _gaussian_ll(z_c_arr, pts_c, max(err_c, 1e-8))
+                evm_c = float(evm_c_arr[0])
+                ident_c = (cand in ("BPSK", "QPSK")) or ((evm_c / 100.0) < (0.32 * _CONSTELLATION_DMIN[cand]))
+                if not ident_c:
+                    continue
+                # Require clear log-likelihood AND EVM evidence (or strong subset LL evidence for lower-order mod)
+                std_win = (ll_c > ll_u + ll_margin) and (evm_c < evm_u * 0.75)
+                sub_win = (
+                    (bps_table[cand] < bps_table[best_name])
+                    and (ll_c > ll_u + sub_margin)
+                    and (evm_c <= evm_u + 2.0)
+                )
+                if std_win or sub_win:
+                    if best_alt is None or ll_c > best_alt[0]:
+                        best_alt = (ll_c, evm_c, cand, z_c_arr[0], d_c_arr[0])
+
+            if best_alt is not None:
+                ll_w, evm_w, mod_w, z_w, d_w = best_alt
+                cand_row_mods.append(mod_w)
+                cand_row_Z.append(z_w)
+                cand_row_D.append(d_w)
+                cand_row_evms[si] = evm_w
+                total_ll_mix += ll_w
+            else:
+                cand_row_mods.append(best_name)
+                cand_row_Z.append(z_u_arr[0])
+                cand_row_D.append(d_u_arr[0])
+                cand_row_evms[si] = evm_u
+                total_ll_mix += ll_u
+
+        if len(set(cand_row_mods)) > 1:
+            Z_mix = np.vstack(cand_row_Z)
+            D_mix = np.vstack(cand_row_D)
+            evm_mix = _evm_pct(Z_mix, D_mix)
+            if (evm_mix < best_evm - 1.5) or (
+                total_ll_mix > total_ll_unif + max(12.0, 0.25 * float(n_act))
+                and evm_mix <= best_evm + 1.0
+            ):
+                is_mixed = True
+                row_mods = cand_row_mods
+                best_Z = Z_mix
+                decided_mixed = D_mix
+                best_evm = evm_mix
+                best_sym_evms = cand_row_evms
+
+    # Apply 1-pass per-carrier DD channel refinement ONLY on uniform bursts
+    if not is_mixed and len(data_indices) >= 6 and best_evm < 22.0:
         Z_ref, sym_evms_ref = _dd_track_and_refine(
             best_Z, bins_act, nfft_p, best_name, preserve_abs_phase=(phase_ref == "zadoff-chu"),
             max_tau=max_tau * 0.25, refine_per_carrier=True,
@@ -2119,21 +2251,60 @@ def _equalize_and_demodulate(
             best_evm = evm_ref
             best_sym_evms = sym_evms_ref
 
-    pts_final = constellation_points(best_name)
-    decided_final = _slice_nearest(best_Z, pts_final)
-    evm_final = _evm_pct(best_Z, decided_final)
-    mer_db = float(-20.0 * math.log10(max(evm_final / 100.0, 1e-6)))
-    status = "ok" if evm_final <= float(max_evm_pct) else "EVM too high"
-    bits = demap_symbols(decided_final, best_name) if status == "ok" else None
-    bps_mod = {"BPSK": 1, "QPSK": 2, "8PSK": 3, "16QAM": 4, "64QAM": 6, "256QAM": 8}[best_name]
-    bits_per_row = int(active_local.size * bps_mod)
+    if is_mixed:
+        unique_mods: List[str] = []
+        for m in row_mods:
+            if m not in unique_mods:
+                unique_mods.append(m)
+        mod_label = "+".join(unique_mods)
+        evm_final = float(_evm_pct(best_Z, decided_mixed))
+        mer_db = float(-20.0 * math.log10(max(evm_final / 100.0, 1e-6)))
+        status = "ok" if evm_final <= float(max_evm_pct) else "EVM too high"
+        if status == "ok":
+            bits = "".join(demap_symbols(decided_mixed[si], row_mods[si]) for si in range(n_data))
+        else:
+            bits = None
+        sym_bits_list = [int(n_act * bps_table[m]) for m in row_mods]
+        bits_per_row = int(round(float(np.mean(sym_bits_list)))) if sym_bits_list else 0
+        if phase_ref != "zadoff-chu":
+            phase_amb = float(max(360.0 / float(_PHASE_ORDER[m]) for m in unique_mods))
+        constellation_groups = []
+        for m in unique_mods:
+            idxs = [si for si, rm in enumerate(row_mods) if rm == m]
+            Z_grp = best_Z[idxs]
+            D_grp = decided_mixed[idxs]
+            constellation_groups.append({
+                "modulation": m,
+                "n_symbols": len(idxs),
+                "evm_pct": float(_evm_pct(Z_grp, D_grp)),
+                "samples": Z_grp.ravel(),
+            })
+    else:
+        mod_label = best_name
+        pts_final = constellation_points(best_name)
+        decided_final = _slice_nearest(best_Z, pts_final)
+        evm_final = _evm_pct(best_Z, decided_final)
+        mer_db = float(-20.0 * math.log10(max(evm_final / 100.0, 1e-6)))
+        status = "ok" if evm_final <= float(max_evm_pct) else "EVM too high"
+        bits = demap_symbols(decided_final, best_name) if status == "ok" else None
+        bits_per_row = int(n_act * bps_table[best_name])
+        sym_bits_list = [bits_per_row] * n_data
+        constellation_groups = [{
+            "modulation": best_name,
+            "n_symbols": n_data,
+            "evm_pct": float(evm_final),
+            "samples": best_Z.ravel(),
+        }]
 
     full_sym_evms = np.full(n_sym, np.nan, dtype=np.float64)
+    symbol_modulations: List[Optional[str]] = ["ZC" if i in zc_idx_set else None for i in range(n_sym)]
     for loc_i, sym_i in enumerate(data_indices):
         full_sym_evms[sym_i] = best_sym_evms[loc_i]
+        symbol_modulations[sym_i] = row_mods[loc_i]
 
     return {
-        "modulation": best_name,
+        "modulation": mod_label,
+        "symbol_modulations": symbol_modulations,
         "evm_pct": float(evm_final),
         "mer_db": mer_db,
         "phase_ref": phase_ref,
@@ -2141,7 +2312,9 @@ def _equalize_and_demodulate(
         "demod_status": status,
         "bits": bits,
         "bits_per_symbol_row": bits_per_row,
+        "symbol_bits_per_row": sym_bits_list,
         "constellation": best_Z.ravel(),
+        "constellation_groups": constellation_groups,
         "zc_raw_constellation": zc_raw_const,
         "sym_evms": full_sym_evms,
         "n_data_symbols": len(data_indices),
@@ -2498,8 +2671,10 @@ def synchronize_ofdm(
             "sym_evms": demod["sym_evms"],
             "zc_threshold": float(zc_coherence),
             "constellation": demod["constellation"],
+            "constellation_groups": demod["constellation_groups"],
             "zc_raw_constellation": demod["zc_raw_constellation"],
             "modulation": demod["modulation"],
+            "symbol_modulations": demod["symbol_modulations"],
             "evm_pct": demod["evm_pct"],
         }
 
@@ -2537,10 +2712,12 @@ def synchronize_ofdm(
         "phase_ref": str(demod["phase_ref"]),
         "phase_ambiguity_deg": float(demod["phase_ambiguity_deg"]),
         "modulation": demod["modulation"],
+        "symbol_modulations": list(demod["symbol_modulations"]),
         "evm_pct": demod["evm_pct"],
         "mer_db": demod["mer_db"],
         "demod_status": str(demod["demod_status"]),
         "bits": demod["bits"],
         "bits_per_symbol_row": int(demod["bits_per_symbol_row"]),
+        "symbol_bits_per_row": list(demod["symbol_bits_per_row"]),
         "debug": debug,
     }

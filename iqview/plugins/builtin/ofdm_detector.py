@@ -37,7 +37,7 @@ Blindly synchronizes, equalizes, and demodulates every `Rect` overlay in the act
 3. **Symbol Grid & Variable CP**: Resamples onto the provisional `Nfft_p` grid, removes fractional CFO from CP correlation phase, estimates `Ts` / `Ncp`, and refines each symbol individually (preserving LTE/DJI variable-CP patterns). Optionally extends time bounds outward for non-CP preambles (`extend_with_energy`).
 4. **Carriers, Integer CFO & Numerology**: Extracts per-symbol FFTs with CP backoff, centers integer CFO in the time domain (removing inter-symbol phase walk), detects active carriers and interior nulls, computes Welch OBW, and reports `Nfft = 2^ceil(log2(N_span + 1))`.
 5. **Zadoff-Chu (ZC) Equalization / Blind Fallback**: Searches each symbol's local sliding 2nd-difference chirp coherence to detect full-band or sub-band ZC symbols (including punctured DC). When found, ZC symbols provide time-interpolated channel estimation and **absolute phase alignment** (`phase_ref = "zadoff-chu"`, `0°` ambiguity). Otherwise falls back to unwrapped per-carrier M-th-power blind equalization (`phase_ref = "blind"`, `360°/M` global ambiguity).
-6. **Per-Symbol Tracking & Demapping**: Runs fast FFT timing-slope alignment + decision-directed CPE/slope tracking and per-carrier DD refinement, classifies modulation via Gaussian-mixture log-likelihood (`BPSK`, `QPSK`, `8PSK`, `16QAM`, `64QAM`, `256QAM`), and writes Gray-demapped bits when `EVM <= max_evm_pct`.
+6. **Per-Symbol Tracking & Demapping**: Runs fast FFT timing-slope alignment + decision-directed CPE/slope tracking and per-carrier DD refinement, classifies modulation via Gaussian-mixture log-likelihood (`BPSK`, `QPSK`, `8PSK`, `16QAM`, `64QAM`, `256QAM`) with automatic **per-symbol (mixed) modulation detection** in `Auto` mode (e.g. `QPSK+16QAM` within one burst), and writes Gray-demapped bits when `EVM <= max_evm_pct`.
 
 ### Bit Mapping Conventions
 - **Order**: Data symbols sequentially (ZC symbols and interior nulls excluded), carriers from low to high frequency within each symbol. Unknown scattered pilots are demapped as data.
@@ -213,7 +213,15 @@ def _summary_line(sync: dict) -> str:
     parts = [f"OFDM: {nfft}/{ncp}", f"{n_sym} sym", f"Δf {delta:,.1f} Hz"]
     mod = sync.get("modulation")
     if mod:
-        parts.append(str(mod))
+        sym_mods = [m for m in (sync.get("symbol_modulations") or []) if m and m != "ZC"]
+        if "+" in str(mod) and sym_mods:
+            counts = {}
+            for m in sym_mods:
+                counts[m] = counts.get(m, 0) + 1
+            detail = ", ".join(f"{cnt}×{m}" for m, cnt in counts.items())
+            parts.append(f"{mod} ({detail})")
+        else:
+            parts.append(str(mod))
     evm = sync.get("evm_pct")
     if evm is not None:
         parts.append(f"EVM {float(evm):.1f}%")
@@ -261,10 +269,12 @@ def _metadata(previous: dict, sync: dict) -> dict:
         "phase_ref": str(sync["phase_ref"]),
         "phase_ambiguity_deg": float(sync["phase_ambiguity_deg"]),
         "modulation": sync.get("modulation"),
+        "symbol_modulations": list(sync.get("symbol_modulations") or []),
         "evm_pct": None if sync.get("evm_pct") is None else round(float(sync["evm_pct"]), 2),
         "mer_db": None if sync.get("mer_db") is None else round(float(sync["mer_db"]), 2),
         "demod_status": str(sync["demod_status"]),
         "bits_per_symbol_row": int(sync.get("bits_per_symbol_row") or 0),
+        "symbol_bits_per_row": list(sync.get("symbol_bits_per_row") or []),
     })
 
     bits = sync.get("bits")
@@ -373,21 +383,40 @@ def _add_debug_plots(result: PluginResult, box_idx: int, sync: dict) -> None:
             primary_mode="TIME",
         )
 
-    # 5. Native Constellation Scatter(s)
-    const = debug.get("constellation")
-    if const is not None and len(const) > 0:
-        mod = debug.get("modulation") or sync.get("modulation") or "QAM"
-        evm = debug.get("evm_pct")
-        evm_txt = f" EVM {float(evm):.1f}%" if evm is not None else ""
-        pts = np.asarray(const)
-        if pts.size > 20000:
-            stride = int(np.ceil(pts.size / 20000.0))
-            pts = pts[::stride]
-        result.open_constellation(
-            pts.astype(np.complex64, copy=False),
-            fs=1.0,
-            title=f"OFDM B#{box_idx} {mod}{evm_txt}",
-        )
+    # 5. Native Constellation Scatter(s) — split per modulation group on mixed-modulation bursts
+    const_groups = debug.get("constellation_groups") or []
+    if len(const_groups) > 1:
+        for grp in const_groups:
+            pts = np.asarray(grp.get("samples"))
+            if pts.size == 0:
+                continue
+            if pts.size > 20000:
+                stride = int(np.ceil(pts.size / 20000.0))
+                pts = pts[::stride]
+            g_mod = grp.get("modulation") or "QAM"
+            g_cnt = int(grp.get("n_symbols") or 0)
+            g_evm = grp.get("evm_pct")
+            evm_txt = f" EVM {float(g_evm):.1f}%" if g_evm is not None else ""
+            result.open_constellation(
+                pts.astype(np.complex64, copy=False),
+                fs=1.0,
+                title=f"OFDM B#{box_idx} {g_mod} ({g_cnt}sym){evm_txt}",
+            )
+    else:
+        const = debug.get("constellation")
+        if const is not None and len(const) > 0:
+            mod = debug.get("modulation") or sync.get("modulation") or "QAM"
+            evm = debug.get("evm_pct")
+            evm_txt = f" EVM {float(evm):.1f}%" if evm is not None else ""
+            pts = np.asarray(const)
+            if pts.size > 20000:
+                stride = int(np.ceil(pts.size / 20000.0))
+                pts = pts[::stride]
+            result.open_constellation(
+                pts.astype(np.complex64, copy=False),
+                fs=1.0,
+                title=f"OFDM B#{box_idx} {mod}{evm_txt}",
+            )
 
     zc_raw = debug.get("zc_raw_constellation")
     if zc_raw is not None and len(zc_raw) > 0:
