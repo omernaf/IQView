@@ -28,10 +28,14 @@ from iqview.dsp.domain_transforms import (
 from iqview.utils.helpers import (
     load_mat_file,
     load_r3f_file,
+    load_sigmf_file,
     load_audio_file,
+    resolve_binary_type,
+    normalize_raw_samples,
     detect_params_from_filename,
     detect_type_from_ext,
     AUDIO_EXTENSIONS,
+    SIGMF_EXTENSIONS,
 )
 
 
@@ -165,6 +169,26 @@ def _load_signal2(path: str, default_fs: float, default_fc: float, max_samples: 
         if r3f_fc is not None:
             fc = float(r3f_fc)
 
+    # 1c. SigMF recordings (.sigmf-meta / .sigmf-data)
+    elif ext in SIGMF_EXTENSIONS:
+        data_path, comp_dtype, _disp, sigmf_fs, sigmf_fc, is_c, _meta = load_sigmf_file(norm_path)
+        if sigmf_fs and sigmf_fs > 0:
+            fs = float(sigmf_fs)
+        if sigmf_fc is not None:
+            fc = float(sigmf_fc)
+        dt = np.dtype(comp_dtype)
+        elem_mult = dt.itemsize * (2 if is_c else 1)
+        file_size = os.path.getsize(data_path)
+        read_bytes = file_size if not max_samples else min(file_size, max_samples * elem_mult)
+        valid_bytes = (read_bytes // elem_mult) * elem_mult
+        with open(data_path, "rb") as f:
+            raw_buf = np.frombuffer(f.read(valid_bytes), dtype=dt)
+        raw = normalize_raw_samples(raw_buf, dt, target_float=np.float32)
+        if is_c:
+            samples = (raw[0::2] + 1j * raw[1::2]).astype(np.complex64)
+        else:
+            samples = raw.astype(np.complex64)
+
     # 2. Audio files (standard real mono audio, matching IQView's default audio loader)
     elif ext in AUDIO_EXTENSIONS:
         data_bytes, type_str, aud_fs, _aud_fc, is_c = load_audio_file(norm_path, complex_iq=False)
@@ -181,52 +205,25 @@ def _load_signal2(path: str, default_fs: float, default_fc: float, max_samples: 
         arr = np.load(norm_path)
         samples = np.asarray(arr, dtype=np.complex64).ravel()
 
-    # 4. Raw binary formats (.32fc, .64fc, .16tc, .16t, .32f, .64f, etc.)
+    # 4. Raw binary formats (.cf32, .cf64, .cs32, .cs16, .cs8, .cu8, .f32, .f64, .s16, .s8, .u8, etc.)
     else:
         type_str = detect_type_from_ext(norm_path) or "complex64"
+        try:
+            comp_dtype, is_c, _canon = resolve_binary_type(type_str)
+        except KeyError:
+            comp_dtype, is_c = np.float32, True
+        dt = np.dtype(comp_dtype)
+        elem_mult = dt.itemsize * (2 if is_c else 1)
         file_size = os.path.getsize(norm_path)
-
-        if ext in (".16t", ".16s", ".s16", ".i16") or type_str in ("int16_real", "16t", "16s", "s16"):
-            item_size = 2
-            read_bytes = file_size if not max_samples else min(file_size, max_samples * item_size)
-            valid_bytes = (read_bytes // item_size) * item_size
-            with open(norm_path, "rb") as f:
-                raw = np.frombuffer(f.read(valid_bytes), dtype=np.int16).astype(np.float32) / 32768.0
-            samples = raw.astype(np.complex64)
-        elif type_str in ("int16", "cs16", "16tc", "16sc"):
-            item_size = 2
-            read_bytes = file_size if not max_samples else min(file_size, max_samples * item_size * 2)
-            valid_bytes = (read_bytes // (item_size * 2)) * (item_size * 2)
-            with open(norm_path, "rb") as f:
-                raw = np.frombuffer(f.read(valid_bytes), dtype=np.int16).astype(np.float32) / 32768.0
+        read_bytes = file_size if not max_samples else min(file_size, max_samples * elem_mult)
+        valid_bytes = (read_bytes // elem_mult) * elem_mult
+        with open(norm_path, "rb") as f:
+            raw_buf = np.frombuffer(f.read(valid_bytes), dtype=dt)
+        raw = normalize_raw_samples(raw_buf, dt, target_float=np.float32)
+        if is_c:
             samples = (raw[0::2] + 1j * raw[1::2]).astype(np.complex64)
-        elif type_str in ("complex128", "64fc", "cf64") or ext in (".64fc", ".cf64"):
-            item_size = 16
-            read_bytes = file_size if not max_samples else min(file_size, max_samples * item_size)
-            valid_bytes = (read_bytes // item_size) * item_size
-            with open(norm_path, "rb") as f:
-                samples = np.frombuffer(f.read(valid_bytes), dtype=np.complex128).astype(np.complex64)
-        elif type_str in ("float64", "64f") or ext == ".64f":
-            item_size = 8
-            read_bytes = file_size if not max_samples else min(file_size, max_samples * item_size)
-            valid_bytes = (read_bytes // item_size) * item_size
-            with open(norm_path, "rb") as f:
-                raw = np.frombuffer(f.read(valid_bytes), dtype=np.float64)
-            samples = raw.astype(np.complex64)
-        elif type_str in ("float32", "32f") or ext == ".32f":
-            item_size = 4
-            read_bytes = file_size if not max_samples else min(file_size, max_samples * item_size)
-            valid_bytes = (read_bytes // item_size) * item_size
-            with open(norm_path, "rb") as f:
-                raw = np.frombuffer(f.read(valid_bytes), dtype=np.float32)
-            samples = raw.astype(np.complex64)
         else:
-            # Default to complex64 (.32fc)
-            item_size = 8
-            read_bytes = file_size if not max_samples else min(file_size, max_samples * item_size)
-            valid_bytes = (read_bytes // item_size) * item_size
-            with open(norm_path, "rb") as f:
-                samples = np.frombuffer(f.read(valid_bytes), dtype=np.complex64)
+            samples = raw.astype(np.complex64)
 
     if max_samples and len(samples) > max_samples:
         samples = samples[:max_samples]

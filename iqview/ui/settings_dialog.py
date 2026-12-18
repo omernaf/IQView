@@ -14,7 +14,14 @@ from .dialog_utils import (
 )
 from .widgets import KeyBindEdit
 from .themes import get_palette
-from iqview.utils.helpers import debug_print
+from iqview.utils.helpers import (
+    debug_print,
+    TYPE_SPECS,
+    RAW_BINARY_TYPES,
+    FILE_TYPE_CHOICES,
+    TYPE_CATEGORIES,
+    canonicalize_type_str,
+)
 
 class ColorButton(QPushButton):
     colorChanged = pyqtSignal(str)
@@ -314,8 +321,11 @@ class SettingsDialog(QDialog):
         self.fc_edit = QLineEdit(str(0.0 if fc_raw is None else fc_raw))
         
         self.type_combo = QComboBox()
-        self.type_combo.addItems(["int16", "float32", "float64", "complex64", "complex128"])
-        self.type_combo.setCurrentText(str(self.mgr.get("core/type", "complex64")))
+        self.type_combo.addItems(RAW_BINARY_TYPES)
+        saved_type = canonicalize_type_str(self.mgr.get("core/type", "complex64")) or "complex64"
+        if saved_type not in RAW_BINARY_TYPES:
+            saved_type = "complex64"
+        self.type_combo.setCurrentText(saved_type)
         
         self.fft_combo = QComboBox()
         powers = [2**i for i in range(16, 4, -1)]
@@ -730,23 +740,53 @@ class SettingsDialog(QDialog):
         # --- File Types Tab ---
         self.file_types_tab = QWidget()
         self.file_types_layout = QVBoxLayout(self.file_types_tab)
+        self.file_types_layout.setSpacing(6)
         
-        ft_help = QLabel("Map file extensions (e.g. '.32f') to a data type. These are used when auto-detecting the data type of an opened file.")
+        ft_help = QLabel("Map file extensions (e.g. '.cf32', '.cu8', '.sigmf-meta') to a data type for automatic detection.")
         ft_help.setWordWrap(True)
         ft_help.setStyleSheet("font-style: italic;")
         self.file_types_layout.addWidget(ft_help)
+
+        # Search & category filter bar
+        filter_layout = QHBoxLayout()
+        filter_layout.setContentsMargins(0, 0, 0, 0)
+        filter_layout.setSpacing(6)
+
+        self.ext_search_edit = QLineEdit()
+        self.ext_search_edit.setPlaceholderText("Search extension, type, or format (e.g. .cu8, RTL-SDR, SigMF)...")
+        self.ext_search_edit.setClearButtonEnabled(True)
+        self.ext_search_edit.installEventFilter(self)
+        self.ext_search_edit.textChanged.connect(self._apply_ext_filter)
+        filter_layout.addWidget(self.ext_search_edit, 1)
+
+        self.ext_category_combo = QComboBox()
+        self.ext_category_combo.addItems(TYPE_CATEGORIES)
+        self.ext_category_combo.setToolTip("Filter file types by category")
+        self.ext_category_combo.currentIndexChanged.connect(self._apply_ext_filter)
+        filter_layout.addWidget(self.ext_category_combo)
+
+        self.ext_count_label = QLabel("")
+        self.ext_count_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        filter_layout.addWidget(self.ext_count_label)
+        self.file_types_layout.addLayout(filter_layout)
         
         self.ext_table = QTableWidget()
-        self.ext_table.setColumnCount(2)
-        self.ext_table.setHorizontalHeaderLabels(["Extension", "Data Type"])
-        self.ext_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
-        self.ext_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        self.ext_table.setColumnCount(3)
+        self.ext_table.setHorizontalHeaderLabels(["Extension", "Data Type", "Description"])
+        self.ext_table.verticalHeader().setVisible(False)
+        self.ext_table.setAlternatingRowColors(True)
+        header = self.ext_table.horizontalHeader()
+        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Interactive)
+        header.setSectionResizeMode(1, QHeaderView.ResizeMode.Interactive)
+        header.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        self.ext_table.setColumnWidth(0, 110)
+        self.ext_table.setColumnWidth(1, 118)
         self.ext_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.ext_table.installEventFilter(self)
         self.ext_table.viewport().installEventFilter(self)
         self.ext_table.itemDelegate().commitData.connect(self._on_ext_editor_commit)
         self.ext_table.itemDelegate().closeEditor.connect(self._on_ext_editor_closed)
-        self.file_types_layout.addWidget(self.ext_table)
+        self.file_types_layout.addWidget(self.ext_table, 1)
         
         btn_layout = QHBoxLayout()
         add_btn = QPushButton("Add")
@@ -919,12 +959,12 @@ class SettingsDialog(QDialog):
                             pending.append(("core/psd_algorithm", data.get("psd_algo", "Welch")))
             pending.append(("core/frequency_plots", active_freq_plots))
             
-            # Save Extension Mappings
+            # Save Extension Mappings (includes hidden/filtered-out rows)
             focus = QApplication.focusWidget()
             if isinstance(focus, QLineEdit) and self.ext_table.isAncestorOf(focus):
                 index = self.ext_table.currentIndex()
-                if index.isValid():
-                    item = self.ext_table.item(index.row(), index.column())
+                if index.isValid() and index.column() == 0:
+                    item = self.ext_table.item(index.row(), 0)
                     if item is not None:
                         item.setText(focus.text())
             self.ext_table.clearFocus()
@@ -1008,6 +1048,16 @@ class SettingsDialog(QDialog):
         reset_icon = make_monochrome_svg_icon("reset", p.text_main, 14)
         for btn in self._reset_buttons:
             btn.setIcon(reset_icon)
+
+        # Update File Types muted labels & description column colors
+        if hasattr(self, 'ext_count_label'):
+            self.ext_count_label.setStyleSheet(f"color: {p.text_dim}; font-size: 11px;")
+        if hasattr(self, 'ext_table'):
+            dim_color = QColor(p.text_dim)
+            for row in range(self.ext_table.rowCount()):
+                desc_item = self.ext_table.item(row, 2)
+                if desc_item is not None:
+                    desc_item.setForeground(dim_color)
 
     def _update_sidebar_style(self, theme_text):
         theme = theme_text.lower()
@@ -1150,6 +1200,11 @@ class SettingsDialog(QDialog):
         elif event_type == QEvent.Type.KeyPress and event.key() in (
             Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Escape
         ):
+            if obj is getattr(self, "ext_search_edit", None) and event.key() in (
+                Qt.Key.Key_Return, Qt.Key.Key_Enter
+            ):
+                # Keep Enter inside the File Types search box from submitting the dialog
+                return True
             if obj is self.ext_table or isinstance(obj, QLineEdit):
                 key_name = "Escape" if event.key() == Qt.Key.Key_Escape else "Enter"
                 editing = self.ext_table.state() == QAbstractItemView.State.EditingState
@@ -1198,12 +1253,29 @@ class SettingsDialog(QDialog):
         )
 
     def _on_add_ext_clicked(self):
+        cat = self.ext_category_combo.currentText() if hasattr(self, 'ext_category_combo') else "All Categories"
+        default_dtype = {
+            'Real': 'float32',
+            'Audio': 'audio',
+            'Container / Hardware': 'sigmf',
+        }.get(cat, 'complex64')
         row = self.ext_table.rowCount()
-        self._add_ext_mapping_row()
+        self._add_ext_mapping_row(ext="", dtype=default_dtype)
+        # Always keep the newly added row visible even if a search query is active
+        self.ext_table.setRowHidden(row, False)
+        self._update_ext_count_label()
+        ext_item = self.ext_table.item(row, 0)
+        if ext_item is not None:
+            self.ext_table.scrollToItem(ext_item)
+            self.ext_table.setCurrentCell(row, 0)
+            self.ext_table.editItem(ext_item)
         self._log_file_types(f"add row {row}; {self._file_types_snapshot()}")
 
     def _on_remove_ext_clicked(self):
-        selected = sorted({index.row() for index in self.ext_table.selectedIndexes()})
+        selected = sorted({
+            index.row() for index in self.ext_table.selectedIndexes()
+            if not self.ext_table.isRowHidden(index.row())
+        })
         self._log_file_types(f"remove clicked rows={selected}")
         self._remove_ext_mapping_row()
         self._log_file_types(f"remove done; {self._file_types_snapshot()}")
@@ -1216,8 +1288,11 @@ class SettingsDialog(QDialog):
     def _load_extension_mappings(self):
         self.ext_table.setRowCount(0)
         mappings = self.mgr.get("core/extension_mapping", self.mgr.get_default("core/extension_mapping"))
+        if not isinstance(mappings, dict):
+            mappings = self.mgr.get_default("core/extension_mapping")
         for ext, dtype in mappings.items():
             self._add_ext_mapping_row(ext, dtype)
+        self._apply_ext_filter()
 
     def _add_ext_mapping_row(self, ext="", dtype="complex64"):
         row = self.ext_table.rowCount()
@@ -1226,27 +1301,89 @@ class SettingsDialog(QDialog):
         ext_item = QTableWidgetItem(ext)
         self.ext_table.setItem(row, 0, ext_item)
         
+        canon_dtype = canonicalize_type_str(dtype) or "complex64"
+        if canon_dtype not in FILE_TYPE_CHOICES:
+            canon_dtype = "complex64"
+
         dtype_combo = QComboBox()
-        valid_types = [
-            "int16", "float32", "float64", "complex64", "complex128",
-            "audio", "caudio",
-        ]
-        dtype_combo.addItems(valid_types)
-        
-        # In case an invalid type somehow got saved, default to complex64
-        if dtype not in valid_types:
-            dtype = "complex64"
-        dtype_combo.setCurrentText(dtype)
-        
+        dtype_combo.addItems(FILE_TYPE_CHOICES)
+        dtype_combo.setCurrentText(canon_dtype)
+        dtype_combo.currentTextChanged.connect(
+            lambda new_type, combo=dtype_combo: self._on_ext_row_type_changed(combo, new_type)
+        )
         self.ext_table.setCellWidget(row, 1, dtype_combo)
 
+        spec = TYPE_SPECS.get(canon_dtype, {})
+        desc = spec.get('description', '')
+        desc_item = QTableWidgetItem(desc)
+        desc_item.setFlags(desc_item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+        desc_item.setToolTip(f"{spec.get('category', '')}: {desc}" if spec else "")
+        if hasattr(self, 'p'):
+            desc_item.setForeground(QColor(self.p.text_dim))
+        self.ext_table.setItem(row, 2, desc_item)
+
+    def _on_ext_row_type_changed(self, combo, new_type):
+        spec = TYPE_SPECS.get(new_type, {})
+        desc = spec.get('description', '')
+        for row in range(self.ext_table.rowCount()):
+            if self.ext_table.cellWidget(row, 1) is combo:
+                desc_item = self.ext_table.item(row, 2)
+                if desc_item is not None:
+                    desc_item.setText(desc)
+                    desc_item.setToolTip(f"{spec.get('category', '')}: {desc}" if spec else "")
+                break
+
+    def _update_ext_count_label(self):
+        if not hasattr(self, 'ext_count_label'):
+            return
+        total = self.ext_table.rowCount()
+        visible = sum(1 for r in range(total) if not self.ext_table.isRowHidden(r))
+        if visible == total:
+            self.ext_count_label.setText(f"{total} types")
+        else:
+            self.ext_count_label.setText(f"{visible} / {total}")
+
+    def _apply_ext_filter(self, *_args):
+        query = self.ext_search_edit.text().strip().lower() if hasattr(self, 'ext_search_edit') else ""
+        tokens = query.split() if query else []
+        selected_cat = (
+            self.ext_category_combo.currentText()
+            if hasattr(self, 'ext_category_combo') else "All Categories"
+        )
+
+        for row in range(self.ext_table.rowCount()):
+            ext_item = self.ext_table.item(row, 0)
+            combo = self.ext_table.cellWidget(row, 1)
+            ext_text = (ext_item.text() if ext_item is not None else "").strip().lower()
+            dtype_text = (combo.currentText() if combo is not None else "").strip().lower()
+            spec = TYPE_SPECS.get(dtype_text, {})
+            cat = spec.get('category', '')
+            desc = spec.get('description', '').lower()
+            kw = spec.get('keywords', '').lower()
+
+            cat_ok = (selected_cat == "All Categories") or (cat == selected_cat)
+            if tokens:
+                haystack = f"{ext_text} {dtype_text} {cat.lower()} {desc} {kw}"
+                search_ok = all(tok in haystack for tok in tokens)
+            else:
+                search_ok = True
+
+            self.ext_table.setRowHidden(row, not (cat_ok and search_ok))
+
+        self._update_ext_count_label()
+
     def _remove_ext_mapping_row(self):
-        selected_rows = set(index.row() for index in self.ext_table.selectedIndexes())
+        selected_rows = {
+            index.row() for index in self.ext_table.selectedIndexes()
+            if not self.ext_table.isRowHidden(index.row())
+        }
         for row in sorted(selected_rows, reverse=True):
             self.ext_table.removeRow(row)
+        self._update_ext_count_label()
             
     def _reset_ext_mappings(self):
         self.ext_table.setRowCount(0)
         defaults = self.mgr.get_default("core/extension_mapping")
         for ext, dtype in defaults.items():
             self._add_ext_mapping_row(ext, dtype)
+        self._apply_ext_filter()

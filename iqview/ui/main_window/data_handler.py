@@ -678,10 +678,12 @@ class DataHandlerMixin:
                 if reply == QMessageBox.StandardButton.No:
                     return None
 
-            item_size = np.dtype(self.data_type).itemsize
+            dt = np.dtype(self.data_type)
+            item_size = dt.itemsize
             read_multiplier = 2 if self.is_complex else 1
             offset = start_sample * read_multiplier * item_size
-            target_float = np.float64 if self.data_type == np.float64 else np.float32
+            is_f64 = (dt.kind == 'f' and dt.itemsize == 8)
+            target_float = np.float64 if is_f64 else np.float32
 
             # Open the source — either an in-memory BytesIO or a real file
             elem_mult = read_multiplier * item_size
@@ -693,32 +695,32 @@ class DataHandlerMixin:
                     chunk_bytes = chunk_bytes[:(len(chunk_bytes) // elem_mult) * elem_mult]
                 if not chunk_bytes:
                     return None
-                raw_data = np.frombuffer(chunk_bytes, dtype=self.data_type).astype(target_float)
+                raw_buf = np.frombuffer(chunk_bytes, dtype=dt)
             else:
                 with open(self.data_source, 'rb') as f:
                     f.seek(offset)
-                    raw_data = np.fromfile(f, dtype=self.data_type, count=num_samples * read_multiplier).astype(target_float)
-                if self.is_complex and (len(raw_data) % 2 != 0):
-                    raw_data = raw_data[:-1]
-                if len(raw_data) == 0:
+                    raw_buf = np.fromfile(f, dtype=dt, count=num_samples * read_multiplier)
+                if self.is_complex and (len(raw_buf) % 2 != 0):
+                    raw_buf = raw_buf[:-1]
+                if len(raw_buf) == 0:
                     return None
 
-            if self.data_type == np.int16:
-                raw_data /= 32768.0
+            from iqview.utils.helpers import normalize_raw_samples
+            raw_data = normalize_raw_samples(raw_buf, dt, target_float=target_float)
 
             norm_db = float(getattr(self, 'norm_db', 0.0))
             if np.isfinite(norm_db) and norm_db != 0.0:
                 max_abs_db = 6000.0 if target_float is np.float64 else 600.0
                 safe_norm_db = float(np.clip(norm_db, -max_abs_db, max_abs_db))
-                raw_data *= target_float(10.0 ** (-safe_norm_db / 20.0))
+                raw_data = raw_data * target_float(10.0 ** (-safe_norm_db / 20.0))
 
             if self.is_complex:
-                if self.data_type == np.float64:
+                if is_f64:
                     complex_data = raw_data[0::2] + 1j * raw_data[1::2]
                 else:
                     complex_data = raw_data[0::2].astype(np.float32) + 1j * raw_data[1::2].astype(np.float32)
             else:
-                out_cplx = np.complex128 if self.data_type == np.float64 else np.complex64
+                out_cplx = np.complex128 if is_f64 else np.complex64
                 complex_data = raw_data.astype(out_cplx)
 
             # Apply Filter if enabled (uses pre-captured _filter_snapshot on worker threads)

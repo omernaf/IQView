@@ -4,9 +4,12 @@ import numpy as np
 from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtWidgets import QFileDialog, QMessageBox
 from iqview.utils.helpers import (
-    DTYPE_MAP, AUDIO_EXTENSIONS, detect_type_from_ext, detect_params_from_filename,
+    DTYPE_MAP, AUDIO_EXTENSIONS, SIGMF_EXTENSIONS,
+    canonicalize_type_str, resolve_binary_type,
+    detect_type_from_ext, detect_params_from_filename,
     load_mat_file, load_audio_file, MatFileFormatError,
-    load_r3f_file, R3FFileFormatError
+    load_r3f_file, R3FFileFormatError,
+    load_sigmf_file, SigMFFileFormatError,
 )
 from ..detached_window import DetachedViewWindow
 
@@ -1135,17 +1138,27 @@ class ViewControllerMixin:
     def open_file_dialog(self):
         """Show a native Open File dialog and load the selected IQ file."""
         mapping = self.settings_mgr.get("core/extension_mapping", {})
-        exts = " ".join([f"*{ext}" for ext in mapping.keys()])
-        if not exts:
-            exts = "*.32f *.64f *.16tc *.16sc *.64fc *.32fc *.bin *.iq *.raw"
+        all_exts_set = set(mapping.keys()) | AUDIO_EXTENSIONS | SIGMF_EXTENSIONS | {'.mat', '.r3f'}
+        all_exts = " ".join(f"*{ext}" for ext in sorted(all_exts_set))
 
+        iq_exts_list = [
+            f"*{ext}" for ext, t in sorted(mapping.items())
+            if canonicalize_type_str(t) not in ('audio', 'caudio', 'sigmf', 'mat', 'r3f')
+        ]
+        iq_exts = " ".join(iq_exts_list) or "*.cf32 *.fc32 *.cfile *.32fc *.cs16 *.sc16 *.16tc *.cs8 *.cu8 *.f32 *.f64 *.s16 *.s8 *.u8 *.bin *.iq"
         audio_exts_str = " ".join([f"*{e}" for e in sorted(AUDIO_EXTENSIONS)])
 
         path, _ = QFileDialog.getOpenFileName(
             self,
-            "Open IQ / Audio / Tektronix File",
+            "Open IQ / SigMF / Audio / Hardware File",
             os.path.dirname(self.file_path) if isinstance(self.file_path, str) else "",
-            f"IQ Files ({exts});;Tektronix Files (*.r3f);;Audio Files ({audio_exts_str});;All Files (*)"
+            f"All Supported Files ({all_exts});;"
+            f"IQ Binary Files ({iq_exts});;"
+            f"SigMF Recordings (*.sigmf-meta *.sigmf-data);;"
+            f"MATLAB Files (*.mat);;"
+            f"Tektronix Files (*.r3f);;"
+            f"Audio Files ({audio_exts_str});;"
+            f"All Files (*)"
         )
         if path:
             self.load_new_file(path)
@@ -1205,8 +1218,37 @@ class ViewControllerMixin:
         new_data_type = self.data_type
         new_type_str = type_str
 
-        if os.path.splitext(path)[1].lower() in AUDIO_EXTENSIONS:
-            data_bytes, err_or_type, loaded_fs, loaded_fc, is_complex = load_audio_file(path)
+        ext = os.path.splitext(path)[1].lower()
+        effective_type = (
+            canonicalize_type_str(type_str) if type_str is not None else detect_type_from_ext(path)
+        )
+
+        # 1. SigMF recordings (.sigmf-meta / .sigmf-data)
+        if effective_type == 'sigmf' or ext == '.sigmf-meta':
+            try:
+                sigmf_data = load_sigmf_file(path)
+            except SigMFFileFormatError as exc:
+                QMessageBox.critical(
+                    self,
+                    "Unsupported SigMF Recording",
+                    f"<b>{exc}</b><br><br><pre style='font-family:Consolas;'>{exc.detail}</pre>",
+                )
+                return
+            data_path, comp_dtype, display_type, loaded_fs, loaded_fc, is_complex, _meta = sigmf_data
+            new_data_source = data_path
+            new_file_path = path
+            new_rate = fs if fs is not None else (loaded_fs if loaded_fs is not None else self.rate)
+            new_fc = fc if fc is not None else (loaded_fc if loaded_fc is not None else self.fc)
+            new_is_complex = is_complex
+            new_data_type = comp_dtype
+            new_type_str = display_type
+
+        # 2. Audio files (mono real or interleaved IQ via 'caudio')
+        elif effective_type in ('audio', 'caudio') or (type_str is None and ext in AUDIO_EXTENSIONS):
+            is_caudio = (effective_type == 'caudio')
+            data_bytes, err_or_type, loaded_fs, loaded_fc, is_complex = load_audio_file(
+                path, complex_iq=is_caudio
+            )
             if data_bytes is not None:
                 new_data_source = data_bytes
                 new_file_path = path
@@ -1214,7 +1256,7 @@ class ViewControllerMixin:
                 new_fc = fc if fc is not None else loaded_fc
                 new_is_complex = is_complex
                 new_data_type = np.float32
-                new_type_str = err_or_type  # 'float32' on success
+                new_type_str = err_or_type
             else:
                 QMessageBox.critical(
                     self,
@@ -1225,8 +1267,8 @@ class ViewControllerMixin:
                 )
                 return
 
-        # Check if it's a .mat file
-        elif path.lower().endswith('.mat'):
+        # 3. MATLAB / Keysight .mat file
+        elif effective_type == 'mat' or ext == '.mat':
             try:
                 mat_data = load_mat_file(path)
             except MatFileFormatError as exc:
@@ -1244,19 +1286,16 @@ class ViewControllerMixin:
                 new_fc = fc if fc is not None else loaded_fc
                 new_is_complex = is_complex
                 new_type_str = loaded_type_str
-                
-                dtype = DTYPE_MAP.get(new_type_str, np.complex64)
-                if dtype == np.complex64:
+                try:
+                    comp_dtype, _c, _canon = resolve_binary_type(new_type_str)
+                    new_data_type = comp_dtype
+                except KeyError:
                     new_data_type = np.float32
-                elif dtype == np.complex128:
-                    new_data_type = np.float64
-                else:
-                    new_data_type = dtype
             else:
                 return
 
-        # Check if it's a Tektronix .r3f file
-        elif path.lower().endswith('.r3f'):
+        # 4. Tektronix .r3f file
+        elif effective_type == 'r3f' or ext == '.r3f':
             try:
                 r3f_data = load_r3f_file(path)
             except R3FFileFormatError as exc:
@@ -1278,6 +1317,7 @@ class ViewControllerMixin:
             else:
                 return
 
+        # 5. Raw binary IQ / real files
         else:
             new_data_source = path
             new_file_path   = path
@@ -1292,22 +1332,11 @@ class ViewControllerMixin:
                 new_fc = fc_detected
 
             # Priority: 1. Argument, 2. Auto-detection from filename, 3. App Settings
-            if new_type_str is None:
-                auto_type = detect_type_from_ext(path)
-                if auto_type:
-                    new_type_str = auto_type
-                else:
-                    new_type_str = str(self.settings_mgr.get("core/type", "complex64"))
-
-            dtype = DTYPE_MAP.get(new_type_str, np.complex64)
-            new_is_complex = dtype in [np.complex64, np.complex128, np.int16]
-            
-            if dtype == np.complex64:
-                new_data_type = np.float32
-            elif dtype == np.complex128:
-                new_data_type = np.float64
-            else:
-                new_data_type = dtype
+            raw_type_key = effective_type or str(self.settings_mgr.get("core/type", "complex64"))
+            try:
+                new_data_type, new_is_complex, new_type_str = resolve_binary_type(raw_type_key)
+            except KeyError:
+                new_data_type, new_is_complex, new_type_str = np.float32, True, 'complex64'
 
         # Stop any active render workers and running plugins before replacing data source
         if hasattr(self, '_stop_all_workers'):

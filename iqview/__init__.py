@@ -108,7 +108,11 @@ def view(
     import pyqtgraph as pg
     from PyQt6.QtWidgets import QApplication
     from iqview.ui import SpectrogramWindow
-    from iqview.utils.helpers import DTYPE_MAP, detect_type_from_ext, detect_params_from_filename, set_debug
+    from iqview.utils.helpers import (
+        DTYPE_MAP, RAW_BINARY_TYPES, SIGMF_EXTENSIONS,
+        canonicalize_type_str, resolve_binary_type,
+        detect_type_from_ext, detect_params_from_filename, set_debug,
+    )
 
     if debug:
         set_debug(True)
@@ -136,29 +140,52 @@ def view(
         import os
         from iqview.utils.helpers import (
             AUDIO_EXTENSIONS, load_mat_file, load_audio_file, load_r3f_file,
-            MatFileFormatError, R3FFileFormatError
+            load_sigmf_file, MatFileFormatError, R3FFileFormatError, SigMFFileFormatError,
         )
 
         file_path = os.path.normpath(os.path.abspath(source))
         startup_error = None
         type_str = None
+        ext = os.path.splitext(file_path)[1].lower()
 
         auto_type = detect_type_from_ext(file_path)
-        _audio_types = ('aud', 'audio', 'caud', 'caudio')
-        is_audio_req = (
-            (dtype in _audio_types)
-            if dtype is not None
-            else (os.path.splitext(file_path)[1].lower() in AUDIO_EXTENSIONS or auto_type in _audio_types)
-        )
-        if is_audio_req:
-            is_caudio = (dtype in ('caud', 'caudio')) if dtype is not None else (auto_type in ('caud', 'caudio'))
+        effective_type = canonicalize_type_str(dtype) if dtype is not None else auto_type
+        if dtype is not None and effective_type is None:
+            raise ValueError(
+                f"Unsupported dtype {dtype!r}. "
+                f"Valid options: {RAW_BINARY_TYPES + ['audio', 'caudio', 'sigmf', 'mat', 'r3f']}"
+            )
+
+        if effective_type == 'sigmf' or ext == '.sigmf-meta':
+            try:
+                sigmf_data = load_sigmf_file(file_path)
+            except SigMFFileFormatError as exc:
+                startup_error = {
+                    "title": "Unsupported SigMF Recording",
+                    "message": f"<b>{exc}</b><br><br><pre style='font-family:Consolas;'>{exc.detail}</pre>"
+                }
+                data_source = None
+                data_type = np.float32
+                is_complex = True
+                file_path = None
+                window_name = name
+            else:
+                sigmf_data_path, comp_dtype, display_type, loaded_fs, loaded_fc, is_complex, _meta = sigmf_data
+                data_source = sigmf_data_path
+                data_type = comp_dtype
+                type_str = display_type
+                fs = fs if fs is not None else loaded_fs
+                fc = fc if fc is not None else loaded_fc
+                window_name = name
+        elif effective_type in ('audio', 'caudio') or (dtype is None and ext in AUDIO_EXTENSIONS):
+            is_caudio = (effective_type == 'caudio')
             data_bytes, err_or_type, loaded_fs, loaded_fc, is_complex = load_audio_file(
                 file_path, complex_iq=is_caudio
             )
             if data_bytes is not None:
                 data_source = data_bytes
                 data_type = np.float32
-                type_str = err_or_type  # 'float32' on success
+                type_str = err_or_type
                 fs = fs if fs is not None else loaded_fs
                 fc = fc if fc is not None else loaded_fc
                 window_name = name
@@ -174,7 +201,7 @@ def view(
                 is_complex = True
                 file_path = None
                 window_name = name
-        elif file_path.lower().endswith('.mat'):
+        elif effective_type == 'mat' or ext == '.mat':
             try:
                 mat_data = load_mat_file(file_path)
             except MatFileFormatError as exc:
@@ -193,8 +220,10 @@ def view(
                     type_str = loaded_type_str
                     fs = fs if fs is not None else loaded_fs
                     fc = fc if fc is not None else loaded_fc
-                    dtype_resolved = DTYPE_MAP.get(loaded_type_str, np.complex64)
-                    data_type = np.float32 if dtype_resolved == np.complex64 else (np.float64 if dtype_resolved == np.complex128 else dtype_resolved)
+                    try:
+                        data_type, _c, _canon = resolve_binary_type(loaded_type_str)
+                    except KeyError:
+                        data_type = np.float32
                     window_name = name
                 else:
                     data_source = None
@@ -202,7 +231,7 @@ def view(
                     is_complex = True
                     file_path = None
                     window_name = name
-        elif file_path.lower().endswith('.r3f'):
+        elif effective_type == 'r3f' or ext == '.r3f':
             try:
                 r3f_data = load_r3f_file(file_path)
             except R3FFileFormatError as exc:
@@ -231,8 +260,7 @@ def view(
                     window_name = name
         else:
             # Explicit caller dtype always overrides extension auto-detection
-            resolved_type = dtype if dtype is not None else (auto_type or "complex64")
-            type_str = resolved_type
+            resolved_type = effective_type or "complex64"
 
             # Auto-detect fs / fc from filename only when the caller did not
             # explicitly supply a value (fs/fc are None when left at default).
@@ -242,22 +270,13 @@ def view(
             fs = resolved_fs
             fc = resolved_fc
 
-            if resolved_type not in DTYPE_MAP:
+            try:
+                data_type, is_complex, type_str = resolve_binary_type(resolved_type)
+            except KeyError:
                 raise ValueError(
                     f"Unsupported dtype {resolved_type!r}. "
-                    f"Valid options: {list(DTYPE_MAP)}"
+                    f"Valid options: {RAW_BINARY_TYPES}"
                 )
-
-            raw_dtype  = DTYPE_MAP[resolved_type]
-            is_complex = raw_dtype in (np.complex64, np.complex128, np.int16)
-
-            # De-alias complex types to their float counterparts (same as main.py)
-            if raw_dtype == np.complex64:
-                data_type = np.float32
-            elif raw_dtype == np.complex128:
-                data_type = np.float64
-            else:
-                data_type = raw_dtype
 
             data_source = file_path
             window_name = name  # None → SpectrogramWindow uses the file path

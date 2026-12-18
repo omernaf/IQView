@@ -253,24 +253,19 @@ class ExportDialog(QtWidgets.QDialog):
             fmt_layout = QtWidgets.QVBoxLayout(fmt_group)
             self.radio_mat = QtWidgets.QRadioButton("MATLAB (.mat)")
             _is_cplx = bool(getattr(self.ui_controller, 'is_complex', True))
-            _dt = getattr(self.ui_controller, 'data_type', np.float32)
+            _dt = np.dtype(getattr(self.ui_controller, 'data_type', np.float32))
+            _is_f64 = (_dt.kind == 'f' and _dt.itemsize == 8)
             if not _is_cplx:
-                _npy_label = "float64" if _dt == np.float64 else "float32"
+                _npy_label = "float64" if _is_f64 else "float32"
             else:
-                _npy_label = "complex128" if _dt == np.float64 else "complex64"
+                _npy_label = "complex128" if _is_f64 else "complex64"
             self.radio_npy = QtWidgets.QRadioButton(f"NumPy (.npy)  —  {_npy_label} array")
             s = self.ui_controller
-            if not s.is_complex:
-                bin_ext = ".32f" if s.data_type == np.float32 else ".64f"
-                bin_label = f"Raw Binary (Real, {bin_ext})"
-            else:
-                if s.data_type == np.int16:
-                    bin_ext = ".16tc"
-                elif s.data_type == np.float64:
-                    bin_ext = ".64fc"
-                else:
-                    bin_ext = ".32fc"
-                bin_label = f"Raw Binary IQ (Complex, {bin_ext})"
+            bin_ext = "." + self._raw_bin_ext(s.data_type, s.is_complex)
+            bin_label = (
+                f"Raw Binary IQ (Complex, {bin_ext})" if s.is_complex
+                else f"Raw Binary (Real, {bin_ext})"
+            )
             self.radio_bin = QtWidgets.QRadioButton(bin_label)
             self.radio_mat.setChecked(True)
             fmt_layout.addWidget(self.radio_mat)
@@ -878,10 +873,7 @@ class ExportDialog(QtWidgets.QDialog):
             ext = "npy"
             filter_str = "NumPy Files (*.npy)"
         else:
-            if not s.is_complex:
-                ext = "32f" if s.data_type == np.float32 else "64f"
-            else:
-                ext = "16tc" if s.data_type == np.int16 else ("64fc" if s.data_type == np.float64 else "32fc")
+            ext = self._raw_bin_ext(s.data_type, s.is_complex)
             filter_str = f"Binary Files (*.{ext})"
 
         path, _ = QtWidgets.QFileDialog.getSaveFileName(self, "Export Data", "", filter_str)
@@ -889,6 +881,8 @@ class ExportDialog(QtWidgets.QDialog):
         if not path.lower().endswith(f".{ext}"): path += f".{ext}"
 
         try:
+            dt = np.dtype(s.data_type)
+            is_f64 = (dt.kind == 'f' and dt.itemsize == 8)
             if is_mat:
                 source_str = self._get_source_name()
                 scipy.io.savemat(path, {
@@ -901,26 +895,25 @@ class ExportDialog(QtWidgets.QDialog):
                 })
             elif is_npy:
                 if not s.is_complex:
-                    out_dtype = np.float64 if s.data_type == np.float64 else np.float32
+                    out_dtype = np.float64 if is_f64 else np.float32
                     np.save(path, data.real.astype(out_dtype, copy=False))
                 else:
-                    out_dtype = np.complex128 if s.data_type == np.float64 else np.complex64
+                    out_dtype = np.complex128 if is_f64 else np.complex64
                     np.save(path, data.astype(out_dtype, copy=False))
             else:
                 if not s.is_complex:
-                    if s.data_type == np.int16:
-                        np.clip(np.round(data.real * 32768.0), -32768, 32767).astype(np.int16).tofile(path)
-                    else:
-                        data.real.astype(s.data_type).tofile(path)
+                    self._quantize_to_dtype(data.real, dt).tofile(path)
                 else:
-                    if s.data_type == np.int16:
-                        interleaved = np.empty(len(data) * 2, dtype=np.int16)
-                        interleaved[0::2] = np.clip(np.round(data.real * 32768.0), -32768, 32767).astype(np.int16)
-                        interleaved[1::2] = np.clip(np.round(data.imag * 32768.0), -32768, 32767).astype(np.int16)
+                    if dt.kind in ('i', 'u'):
+                        interleaved = np.empty(len(data) * 2, dtype=dt)
+                        interleaved[0::2] = self._quantize_to_dtype(data.real, dt)
+                        interleaved[1::2] = self._quantize_to_dtype(data.imag, dt)
                         interleaved.tofile(path)
                     else:
-                        out_dtype = np.complex128 if s.data_type == np.float64 else np.complex64
-                        data.astype(out_dtype).tofile(path)
+                        interleaved = np.empty(len(data) * 2, dtype=dt)
+                        interleaved[0::2] = data.real.astype(dt, copy=False)
+                        interleaved[1::2] = data.imag.astype(dt, copy=False)
+                        interleaved.tofile(path)
                         
             if self.chk_auto_metadata.isChecked():
                 json_path = os.path.splitext(path)[0] + '.json'
@@ -929,6 +922,43 @@ class ExportDialog(QtWidgets.QDialog):
             QtWidgets.QMessageBox.information(self, "Export Successful", f"Data exported to {os.path.basename(path)}")
         except Exception as e:
             QtWidgets.QMessageBox.critical(self, "Export Error", f"Failed to export data: {str(e)}")
+
+    @staticmethod
+    def _raw_bin_ext(data_type, is_complex: bool) -> str:
+        dt = np.dtype(data_type)
+        key = (bool(is_complex), dt.kind, dt.itemsize)
+        return {
+            (True,  'f', 4): 'cf32',
+            (True,  'f', 8): 'cf64',
+            (True,  'i', 4): 'cs32',
+            (True,  'i', 2): 'cs16',
+            (True,  'i', 1): 'cs8',
+            (True,  'u', 1): 'cu8',
+            (False, 'f', 4): 'f32',
+            (False, 'f', 8): 'f64',
+            (False, 'i', 2): 's16',
+            (False, 'i', 1): 's8',
+            (False, 'u', 1): 'u8',
+        }.get(key, 'cf32' if is_complex else 'f32')
+
+    @staticmethod
+    def _quantize_to_dtype(values: np.ndarray, dt: np.dtype) -> np.ndarray:
+        dt = np.dtype(dt)
+        if dt.kind == 'i':
+            if dt.itemsize == 1:
+                return np.clip(np.round(values * 128.0), -128, 127).astype(dt)
+            if dt.itemsize == 2:
+                return np.clip(np.round(values * 32768.0), -32768, 32767).astype(dt)
+            if dt.itemsize == 4:
+                return np.clip(np.round(values.astype(np.float64) * 2147483648.0), -2147483648, 2147483647).astype(dt)
+        elif dt.kind == 'u':
+            if dt.itemsize == 1:
+                return np.clip(np.round(values * 127.5 + 127.5), 0, 255).astype(dt)
+            if dt.itemsize == 2:
+                return np.clip(np.round(values.astype(np.float64) * 32767.5 + 32767.5), 0, 65535).astype(dt)
+            if dt.itemsize == 4:
+                return np.clip(np.round(values.astype(np.float64) * 2147483647.5 + 2147483647.5), 0, 4294967295).astype(dt)
+        return values.astype(dt, copy=False)
 
     def export_metadata_json(self, auto_path=None):
         import json
