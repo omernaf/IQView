@@ -2322,7 +2322,11 @@ class PluginConfigDialog(QDialog):
                 lbl_hdr = QLabel(f"<b>{step_title or f'Step {step_idx + 1}'}</b>")
                 hdr_lay.addWidget(lbl_hdr)
                 hdr_lay.addStretch()
-                btn_step = QPushButton("▶ Run Step Only")
+                from .widgets import make_monochrome_svg_icon
+                run_green = "#00994d" if theme == "Light" else "#00cc66"
+                btn_step = QPushButton("Run Step Only")
+                btn_step.setIcon(make_monochrome_svg_icon("play", run_green, 12))
+                btn_step.setIconSize(QSize(12, 12))
                 btn_step.setCursor(Qt.CursorShape.PointingHandCursor)
                 btn_step.setToolTip(
                     f"Apply parameters and run only {step_title or f'Step {step_idx + 1}'} "

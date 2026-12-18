@@ -1,7 +1,8 @@
 from PyQt6.QtWidgets import QMainWindow, QWidget, QVBoxLayout, QToolBar
-from PyQt6.QtCore import Qt, QEvent, QTimer
+from PyQt6.QtCore import Qt, QEvent, QTimer, QSize
 from PyQt6.QtGui import QAction
 from iqview.ui.themes import get_main_stylesheet, get_palette
+from iqview.ui.widgets import make_monochrome_svg_icon
 
 class DetachedViewWindow(QMainWindow):
     """
@@ -58,9 +59,11 @@ class DetachedViewWindow(QMainWindow):
         self._toolbar.setObjectName("detached_toolbar")
         self._toolbar.setMovable(False)
         self._toolbar.setFloatable(False)
+        self._toolbar.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self._toolbar.setIconSize(QSize(14, 14))
 
         # Dock Back action
-        self._dock_action = QAction("↩  Dock Back", self)
+        self._dock_action = QAction("Dock Back", self)
         self._dock_action.setToolTip("Return this view to the main window's tab bar")
         self._dock_action.triggered.connect(self.dock_back)
         self._toolbar.addAction(self._dock_action)
@@ -91,6 +94,9 @@ class DetachedViewWindow(QMainWindow):
 
         # Apply base stylesheet
         self.setStyleSheet(get_main_stylesheet(theme) + self._toolbar_stylesheet(theme))
+        if hasattr(self, '_dock_action'):
+            p = get_palette(theme)
+            self._dock_action.setIcon(make_monochrome_svg_icon("dock_back", p.text_main, 14))
 
         # Also ensure the view refreshes its theme
         if hasattr(self.view, 'refresh_theme'):

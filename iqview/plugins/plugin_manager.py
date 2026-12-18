@@ -328,9 +328,16 @@ class PluginManagerMixin:
 
         # Dynamic: one action per loaded plugin
         if self._loaded_plugins:
+            from iqview.ui.widgets import make_monochrome_svg_icon
+            theme = (
+                str(self.settings_mgr.get("ui/theme", "Dark"))
+                if hasattr(self, "settings_mgr") else "Dark"
+            )
+            run_green = "#00994d" if theme == "Light" else "#00cc66"
+            play_icon = make_monochrome_svg_icon("play", run_green, 13)
             menu.addSeparator()
             for name, info in self._loaded_plugins.items():
-                action = QAction(f"▶  {name}", self)
+                action = QAction(play_icon, name, self)
                 desc = info.get("description", "")
                 tip  = f"Run plugin: {name}"
                 if desc:

@@ -2,6 +2,9 @@
 
 ## [0.8.1] - 2026-12-18
 
+### Changed
+- **Remaining Unicode Button & Menu Glyphs Replaced with SVG Icons (`iqview/ui/widgets.py`, `iqview/ui/overlay_inspector.py`, `iqview/plugins/plugin_manager.py`, `iqview/ui/main_window/__init__.py`, `iqview/ui/marker_panel.py`, `iqview/ui/detached_window.py`)**: Added `"check"` and `"dock_back"` monochrome SVG paths and replaced the remaining Unicode glyphs — the `"✓ Copied"` feedback checkmark in `OverlayInspectorDialog`, `"▶"` runnable plugin entries in the top-level **Plugins** menu (with live Dark/Light theme re-tinting), `"▶ Run Step Only"` in `PluginConfigDialog`, and `"↩ Dock Back"` in `DetachedViewWindow` — with crisp theme-adaptive vector icons.
+
 ### Removed
 - **Automatic `.overlays` Sidecar Persistence (`iqview/ui/main_window/overlay_manager.py`, `iqview/ui/main_window/__init__.py`, `iqview/ui/main_window/data_handler.py`, `iqview/ui/main_window/view_controller.py`)**: Removed automatic saving and loading of `<file>.overlays` sidecar files on window close, file switching, plugin overlay promotion, and initial spectrogram load so IQView no longer leaves `.overlays` files beside IQ captures. Manual JSON overlay export and import (`File -> Overlays -> Export Overlays...` / `Import Overlays...`) remain available.
 

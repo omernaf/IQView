@@ -18,8 +18,8 @@ from __future__ import annotations
 import json
 from typing import Any, Optional
 
-from PyQt6.QtCore import Qt, QTimer
-from PyQt6.QtGui import QFont
+from PyQt6.QtCore import Qt, QTimer, QSize
+from PyQt6.QtGui import QFont, QIcon
 from PyQt6.QtWidgets import (
     QApplication,
     QDialog,
@@ -103,11 +103,14 @@ class OverlayInspectorDialog(QDialog):
             self.setWindowState(self.windowState() & ~Qt.WindowState.WindowMinimized)
         super().changeEvent(event)
 
-    def _get_theme_palette(self):
+    def _get_theme_name(self) -> str:
         theme = "Dark"
         if self.parent_window and hasattr(self.parent_window, "settings_mgr"):
-            theme = self.parent_window.settings_mgr.get("ui/theme", "Dark")
-        return get_palette(theme)
+            theme = str(self.parent_window.settings_mgr.get("ui/theme", "Dark"))
+        return theme
+
+    def _get_theme_palette(self):
+        return get_palette(self._get_theme_name())
 
     @staticmethod
     def _detect_markup(text: str) -> str:
@@ -136,11 +139,28 @@ class OverlayInspectorDialog(QDialog):
         return "plain"
 
     def _copy_with_feedback(self, text: str, btn: QPushButton, orig_label: str = "Copy") -> None:
+        from .widgets import make_monochrome_svg_icon
+
         clipboard = QApplication.clipboard()
         if clipboard is not None:
             clipboard.setText(str(text))
-        btn.setText("✓ Copied")
-        QTimer.singleShot(1200, lambda: btn.setText(orig_label) if btn else None)
+        theme = self._get_theme_name()
+        check_green = "#00994d" if theme == "Light" else "#00cc66"
+        gen = int(btn.property("_copy_gen") or 0) + 1
+        btn.setProperty("_copy_gen", gen)
+        btn.setIcon(make_monochrome_svg_icon("check", check_green, 13))
+        btn.setIconSize(QSize(13, 13))
+        btn.setText("Copied")
+
+        def _restore() -> None:
+            try:
+                if btn and int(btn.property("_copy_gen") or 0) == gen:
+                    btn.setIcon(QIcon())
+                    btn.setText(orig_label)
+            except RuntimeError:
+                pass
+
+        QTimer.singleShot(1200, _restore)
 
     def _setup_ui(self) -> None:
         p = self._get_theme_palette()
@@ -322,7 +342,7 @@ class OverlayInspectorDialog(QDialog):
                 json.dumps(geom_dict, indent=2), btn_copy_geom, "Copy Geometry JSON"
             )
         )
-        ensure_button_fits(btn_copy_geom, alt_texts=("✓ Copied",))
+        ensure_button_fits(btn_copy_geom, alt_texts=("Copied",))
         geom_hdr.addWidget(btn_copy_geom)
         gl_outer.addLayout(geom_hdr)
 
@@ -391,7 +411,7 @@ class OverlayInspectorDialog(QDialog):
             btn_copy_hover.clicked.connect(
                 lambda: self._copy_with_feedback(o.hover_str, btn_copy_hover, "Copy Text")
             )
-            ensure_button_fits(btn_copy_hover, alt_texts=("✓ Copied",))
+            ensure_button_fits(btn_copy_hover, alt_texts=("Copied",), extra_horizontal_px=34)
             h_hdr.addWidget(btn_copy_hover)
             hl_vbox.addLayout(h_hdr)
 
@@ -474,7 +494,7 @@ class OverlayInspectorDialog(QDialog):
                     self._serialize_metadata(), btn_copy_all_meta, "Copy All Metadata (JSON)"
                 )
             )
-            ensure_button_fits(btn_copy_all_meta, alt_texts=("✓ Copied",))
+            ensure_button_fits(btn_copy_all_meta, alt_texts=("Copied",))
             m_hdr.addWidget(btn_copy_all_meta)
 
         ml_vbox.addLayout(m_hdr)
@@ -535,7 +555,7 @@ class OverlayInspectorDialog(QDialog):
                     row_l.addWidget(val_widget, 1)
 
                 btn_cp = QPushButton("Copy")
-                ensure_button_fits(btn_cp, alt_texts=("Copy", "✓ Copied"))
+                ensure_button_fits(btn_cp, alt_texts=("Copy", "Copied"), extra_horizontal_px=34)
                 btn_cp.clicked.connect(
                     lambda _checked=False, s=val_str, b=btn_cp: self._copy_with_feedback(
                         s, b, "Copy"

@@ -138,6 +138,8 @@ class SpectrogramWindow(QMainWindow, UIComponentsMixin, MarkerManagerMixin, Over
             self.sidebar.update_button_tooltips()
         if hasattr(self, 'marker_panel'):
             self.marker_panel.refresh_theme()
+        if hasattr(self, '_plugins_menu') and hasattr(self, '_rebuild_plugins_menu'):
+            self._rebuild_plugins_menu()
         if hasattr(self, 'spec_v_splitter') and hasattr(self.spec_v_splitter, 'refresh_theme'):
             self.spec_v_splitter.refresh_theme()
         if hasattr(self, 'spectrogram_view'):

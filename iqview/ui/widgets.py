@@ -1328,6 +1328,16 @@ _MONOCHROME_SVG_PATHS = {
         '<circle cx="10.6" cy="10.4" r="2.7" fill="none" stroke="{c}" stroke-width="1.35"/>'
         '<path d="M12.6 12.4L14.2 14.0" stroke="{c}" stroke-width="1.6" stroke-linecap="round"/>'
     ),
+    "check": (
+        '<path d="M3.0 8.4L6.4 11.8L13.0 4.6" '
+        'fill="none" stroke="{c}" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round"/>'
+    ),
+    "dock_back": (
+        '<path d="M6.2 3.2L3.0 6.2L6.2 9.2" '
+        'fill="none" stroke="{c}" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>'
+        '<path d="M3.4 6.2H9.6A3.2 3.2 0 0 1 9.6 12.6H6.2" '
+        'fill="none" stroke="{c}" stroke-width="1.65" stroke-linecap="round"/>'
+    ),
 }
 
 
