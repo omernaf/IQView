@@ -20,7 +20,7 @@ PLUGIN_NAME              = "Chop"
 PLUGIN_DESCRIPTION       = (
     "Skips M leading bits, then removes the next N bits from each burst bitstream."
 )
-PLUGIN_CATEGORY          = "Bit Manipulation"
+PLUGIN_CATEGORY          = "Bit Processing"
 PLUGIN_NEEDS_WIDEBAND_IQ = False
 
 PLUGIN_DOC = """# Chop

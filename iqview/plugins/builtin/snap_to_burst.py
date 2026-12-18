@@ -16,6 +16,7 @@ from scipy import fft as sp_fft
 from scipy import ndimage as sp_ndimage
 
 from iqview import PluginResult
+from iqview.dsp.burst_snr import estimate_inband_burst_snr
 
 
 PLUGIN_NAME        = "Snap to Burst"
@@ -41,8 +42,9 @@ Inspects every `Rect` overlay in the active scope, searches for a signal burst i
 3. **Frequency-Domain Tight Fitting (OBW)**:
    - Computes the windowed FFT power spectral density of the time-cropped burst and subtracts the spectral noise floor.
    - Locates the lower and upper frequency edges containing `obw_percent`% of the burst's spectral power, then widens that span by `freq_margin_percent`% of the measured bandwidth (default 10%), split equally above and below the center. The result is clamped to the original overlay.
-4. **Baseband IQ Refinement & Parameter Extraction**:
+4. **Baseband IQ Refinement & Exact-BW SNR Extraction**:
    - Down-converts, filters, and resamples the cropped burst to the new tight frequency bounds so `o.iq` and `o.fs` match the reshaped `Rect`.
+   - Measures true in-band SNR `10 * log10((P_burst - P_noise) / P_noise)` over the burst's exact un-margined time bounds and occupied bandwidth (`OBW`), estimating in-band noise power from guarded flanking time windows outside the burst passed through the identical narrowband filter (with a local out-of-band PSD fallback for continuous signals).
    - Extracts and stores `fc_hz`, `bw_hz`, `obw_hz`, `cfo_hz`, `t_start_s`, `t_end_s`, `duration_ms`, `snr_db`, `peak_snr_db`, `papr_db`, `rms_dbfs`, `num_samples`, and `sample_rate_hz` in `o.metadata`.
 """
 
@@ -187,11 +189,12 @@ def _find_tight_burst_time(
     if raw_s1 <= raw_s0:
         return None
 
-    # Recompute noise floor from samples strictly outside [raw_s0, raw_s1] if available
+    # Recompute unbiased noise floor from samples strictly outside [raw_s0, raw_s1] if available
+    # For complex AWGN, median(|n|^2) = sigma^2 * ln(2), so divide by ln(2) to remove -1.59 dB bias.
     outside_mask = np.ones(n, dtype=bool)
     outside_mask[raw_s0:raw_s1] = False
     if np.count_nonzero(outside_mask) >= 4:
-        noise_floor = max(float(np.median(pwr[outside_mask])), 1e-20)
+        noise_floor = max(float(np.median(pwr[outside_mask])) / float(np.log(2.0)), 1e-20)
 
     s0 = max(0, raw_s0 - margin)
     s1 = min(n, raw_s1 + margin)
@@ -218,7 +221,7 @@ def _fit_tight_burst_freq(
     """
     n = len(burst_iq)
     if n < 8 or fs <= 0:
-        return orig_f0, orig_f1, orig_f1 - orig_f0, 0.0, None
+        return orig_f0, orig_f1, orig_f1 - orig_f0, 0.0, None, orig_f0, orig_f1
 
     nfft = min(4096, max(64, 1 << int(np.ceil(np.log2(min(n, 2048))))))
     # Use Welch-style overlapping segments if burst_iq is longer than nfft, else single windowed FFT
@@ -280,6 +283,11 @@ def _fit_tight_burst_freq(
     obw_hz = max(df, float(rel_freqs[idx_hi] - rel_freqs[idx_lo]))
     cfo_hz = float(np.sum(rel_freqs * sig_spec) / total_spec_pwr)
 
+    obw_f0 = max(orig_f0, orig_fc + float(rel_freqs[idx_lo]))
+    obw_f1 = min(orig_f1, orig_fc + float(rel_freqs[idx_hi]))
+    if obw_f1 <= obw_f0:
+        obw_f0, obw_f1 = orig_f0, orig_f1
+
     f_center_est = orig_fc + 0.5 * float(rel_freqs[idx_lo] + rel_freqs[idx_hi])
     # Widen the measured occupied bandwidth by freq_margin_fraction (0.10 = 10% extra).
     pad = max(0.0, float(freq_margin_fraction))
@@ -288,9 +296,9 @@ def _fit_tight_burst_freq(
     new_f0 = max(orig_f0, f_center_est - 0.5 * bw_fit)
     new_f1 = min(orig_f1, f_center_est + 0.5 * bw_fit)
     if new_f1 <= new_f0:
-        return orig_f0, orig_f1, obw_hz, cfo_hz, est_time_noise_floor
+        return orig_f0, orig_f1, obw_hz, cfo_hz, est_time_noise_floor, obw_f0, obw_f1
 
-    return new_f0, new_f1, obw_hz, cfo_hz, est_time_noise_floor
+    return new_f0, new_f1, obw_hz, cfo_hz, est_time_noise_floor, obw_f0, obw_f1
 
 
 def _subband_ddc(
@@ -361,18 +369,9 @@ def run(samples: np.ndarray, info) -> PluginResult:
     obw_fraction = obw_percent / 100.0
     freq_margin_fraction = freq_margin_percent / 100.0
 
-    t_start_scope = float(info.t_start)
-    t_end_scope   = float(info.t_end)
-    f_start_scope = float(info.f_start)
-    f_end_scope   = float(info.f_end)
-
     candidates = [
-        o for o in info.overlays
-        if o._shape_name() == "RECT"
-        and o.duration > 0
-        and o.bandwidth > 0
-        and o.t_end >= t_start_scope and o.t_start <= t_end_scope
-        and o.f_end >= f_start_scope and o.f_start <= f_end_scope
+        o for o in info.overlays_in_scope(shapes=("RECT",))
+        if o.duration > 0 and o.bandwidth > 0
     ]
     total = len(candidates)
     if total == 0:
@@ -400,7 +399,7 @@ def run(samples: np.ndarray, info) -> PluginResult:
 
         # Pass 1: Initial time detection on full-box IQ (or fallback to spectral noise floor
         # if the burst already fills >90% of the time box)
-        _, _, _, _, spec_nf = _fit_tight_burst_freq(
+        _, _, _, _, spec_nf, _, _ = _fit_tight_burst_freq(
             seg,
             fs=float(seg_fs),
             orig_fc=orig_fc,
@@ -427,7 +426,7 @@ def run(samples: np.ndarray, info) -> PluginResult:
         core_iq = seg[raw_s0:raw_s1] if raw_s1 > raw_s0 else burst_time_iq
 
         # Pass 2: Tight frequency fit on the time-cropped burst
-        new_f0, new_f1, obw_hz, rel_cfo_hz, _ = _fit_tight_burst_freq(
+        new_f0, new_f1, obw_hz, rel_cfo_hz, _, obw_f0, obw_f1 = _fit_tight_burst_freq(
             core_iq,
             fs=float(seg_fs),
             orig_fc=orig_fc,
@@ -459,11 +458,15 @@ def run(samples: np.ndarray, info) -> PluginResult:
                 sub_s0, sub_s1, sub_raw_s0, sub_raw_s1, noise_floor, mean_pwr, peak_pwr = sub_time_fit
                 new_t0 = orig_t0 + (sub_s0 / float(sub_full_fs))
                 new_t1 = min(orig_t1, orig_t0 + (sub_s1 / float(sub_full_fs)))
+                core_t0 = orig_t0 + (sub_raw_s0 / float(sub_full_fs))
+                core_t1 = min(orig_t1, orig_t0 + (sub_raw_s1 / float(sub_full_fs)))
                 tight_iq = sub_full_iq[sub_s0:sub_s1].copy()
                 tight_fs = float(sub_full_fs)
             else:
                 new_t0 = orig_t0 + (s0 / float(seg_fs))
                 new_t1 = min(orig_t1, orig_t0 + (s1 / float(seg_fs)))
+                core_t0 = orig_t0 + (raw_s0 / float(seg_fs))
+                core_t1 = min(orig_t1, orig_t0 + (raw_s1 / float(seg_fs)))
                 tight_iq, tight_fs = _subband_ddc(
                     burst_time_iq,
                     in_fs=float(seg_fs),
@@ -474,6 +477,8 @@ def run(samples: np.ndarray, info) -> PluginResult:
         else:
             new_t0 = orig_t0 + (s0 / float(seg_fs))
             new_t1 = min(orig_t1, orig_t0 + (s1 / float(seg_fs)))
+            core_t0 = orig_t0 + (raw_s0 / float(seg_fs))
+            core_t1 = min(orig_t1, orig_t0 + (raw_s1 / float(seg_fs)))
             tight_iq, tight_fs = _subband_ddc(
                 burst_time_iq,
                 in_fs=float(seg_fs),
@@ -485,14 +490,35 @@ def run(samples: np.ndarray, info) -> PluginResult:
         if new_t1 <= new_t0:
             continue
 
+        if core_t1 <= core_t0:
+            core_t0, core_t1 = new_t0, new_t1
+
         new_fc = 0.5 * (new_f0 + new_f1)
         new_bw = max(1.0, new_f1 - new_f0)
         new_dur_ms = (new_t1 - new_t0) * 1e3
 
-        snr_db = float(10.0 * np.log10(max(mean_pwr / max(noise_floor, 1e-20), 1e-12)))
-        peak_snr_db = float(10.0 * np.log10(max(peak_pwr / max(noise_floor, 1e-20), 1e-12)))
-        papr_db = float(10.0 * np.log10(max(peak_pwr / max(mean_pwr, 1e-20), 1.0)))
-        rms_dbfs = float(10.0 * np.log10(max(mean_pwr, 1e-20)))
+        # Measure true in-band SNR over exact un-margined burst time & exact OBW using
+        # out-of-burst flanking noise filtered to the identical frequency band.
+        snr_est = estimate_inband_burst_snr(
+            t0=core_t0,
+            t1=core_t1,
+            f_lo=obw_f0,
+            f_hi=obw_f1,
+            info=info,
+            fallback_iq=tight_iq,
+            fallback_fs=float(tight_fs),
+        )
+        if snr_est is not None:
+            snr_db = snr_est["snr_db"]
+            peak_snr_db = snr_est["peak_snr_db"]
+            papr_db = snr_est["papr_db"]
+            rms_dbfs = snr_est["rms_dbfs"]
+        else:
+            nf_safe = max(noise_floor, 1e-20)
+            snr_db = float(10.0 * np.log10(max((mean_pwr - nf_safe) / nf_safe, 1e-6)))
+            peak_snr_db = float(10.0 * np.log10(max((peak_pwr - nf_safe) / nf_safe, 1e-6)))
+            papr_db = float(10.0 * np.log10(max(peak_pwr / max(mean_pwr, 1e-20), 1.0)))
+            rms_dbfs = float(10.0 * np.log10(max(mean_pwr, 1e-20)))
         # CFO relative to the snapped overlay center `new_fc` (matching re-centered `o.iq`)
         cfo_hz = float((orig_fc + rel_cfo_hz) - new_fc)
 

@@ -28,7 +28,7 @@ PLUGIN_DESCRIPTION       = (
     "Golay(23,12), Golay(24,12), Reed-Solomon, or custom Generator matrix G), "
     "zero-padding if needed and tracking syndrome correction metrics."
 )
-PLUGIN_CATEGORY          = "Error Correction"
+PLUGIN_CATEGORY          = "Bit Processing"
 PLUGIN_NEEDS_WIDEBAND_IQ = False
 
 PLUGIN_DOC = """# Block FEC Decoder

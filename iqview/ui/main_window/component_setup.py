@@ -308,7 +308,9 @@ class UIComponentsMixin:
         self.marker_panel.interactionModeChanged.connect(self.set_interaction_mode)
         self.marker_panel.resetZoomRequested.connect(self.reset_zoom)
         self.marker_panel.markerClearRequested.connect(self.handle_marker_clear)
-        self.marker_panel.clearOverlaysRequested.connect(self.clear_overlays)
+        self.marker_panel.clearOverlaysRequested.connect(
+            lambda: self.clear_overlays(_record_undo=True)
+        )
         if hasattr(self, '_loaded_plugins') and hasattr(self.marker_panel, 'update_plugins_list'):
             self.marker_panel.update_plugins_list(self._loaded_plugins)
         self.spec_v_splitter.addWidget(self.marker_panel)
@@ -399,7 +401,7 @@ class UIComponentsMixin:
 
         overlays_menu.addSeparator()
         promote_action = QAction("&Promote Plugin Overlays to User Overlays", self)
-        promote_action.setStatusTip("Convert all plugin-generated overlays into permanent user overlays")
+        promote_action.setStatusTip("Convert all plugin-generated overlays into user overlays")
         promote_action.triggered.connect(self.promote_plugin_overlays)
         overlays_menu.addAction(promote_action)
 

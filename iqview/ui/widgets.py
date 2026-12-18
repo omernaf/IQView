@@ -544,23 +544,32 @@ class CustomViewBox(pg.ViewBox):
                     found_near = True
                     break
 
-        # ── 4. STATS mode: region bounds and single line ─────────────────────
+        # ── 4. STATS mode: region bounds and draggable region body ──────────
         if not found_near and mode == 'STATS':
-            stats_bounds = getattr(self.ui_controller, 'stats_bounds', [])
-            stats_region = getattr(self.ui_controller, 'stats_region', None)
-            stats_line   = getattr(self.ui_controller, 'stats_line', None)
-
-            if stats_region and stats_region.isVisible():
-                for b_val in stats_bounds:
-                    if dist_to_vertical(b_val) < HIT:
-                        self.setCursor(Qt.CursorShape.SizeHorCursor)
-                        found_near = True
-                        break
-
-            if not found_near and stats_line and stats_line.isVisible():
-                if dist_to_vertical(stats_line.value()) < HIT:
+            if hasattr(self.ui_controller, '_hit_test_stats'):
+                hit_kind, _ = self.ui_controller._hit_test_stats(scene_pos, source_vb=self)
+                if hit_kind == "bound":
                     self.setCursor(Qt.CursorShape.SizeHorCursor)
                     found_near = True
+                elif hit_kind == "region":
+                    self.setCursor(Qt.CursorShape.SizeAllCursor)
+                    found_near = True
+            else:
+                stats_bounds = getattr(self.ui_controller, 'stats_bounds', [])
+                stats_region = getattr(self.ui_controller, 'stats_region', None)
+                stats_line   = getattr(self.ui_controller, 'stats_line', None)
+
+                if stats_region and stats_region.isVisible():
+                    for b_val in stats_bounds:
+                        if dist_to_vertical(b_val) < HIT:
+                            self.setCursor(Qt.CursorShape.SizeHorCursor)
+                            found_near = True
+                            break
+
+                if not found_near and stats_line and stats_line.isVisible():
+                    if dist_to_vertical(stats_line.value()) < HIT:
+                        self.setCursor(Qt.CursorShape.SizeHorCursor)
+                        found_near = True
 
         # ── Fallback: crosshair ───────────────────────────────────────────────
         if not found_near:
@@ -819,6 +828,8 @@ class CustomViewBox(pg.ViewBox):
                             self.ui_controller.active_drag_filter_bound_idx = -1
                         if getattr(self.ui_controller, 'active_drag_stats_bound_idx', -1) != -1:
                             self.ui_controller.active_drag_stats_bound_idx = -1
+                        if getattr(self.ui_controller, '_active_drag_stats_region', None) is not None:
+                            self.ui_controller._active_drag_stats_region = None
                         if hasattr(self.ui_controller, 'update_marker_info'):
                             self.ui_controller.update_marker_info()
                     else:
@@ -847,6 +858,8 @@ class CustomViewBox(pg.ViewBox):
                         if hasattr(self.ui_controller, 'push_multirow_zoom_state'):
                             self.ui_controller.push_multirow_zoom_state()
                         self.ui_controller._multirow_right_dragging = True
+                    elif hasattr(self.ui_controller, 'push_zoom_state'):
+                        self.ui_controller.push_zoom_state(self.viewRect())
                     elif hasattr(self.ui_controller, 'zoom_history'):
                         self.ui_controller.zoom_history.append(self.viewRect())
 
@@ -971,7 +984,7 @@ class CustomViewBox(pg.ViewBox):
 
                 del_act = menu.addAction("Delete Overlay")
                 del_act.triggered.connect(
-                    lambda _c=False, oid=top_ov.id: self.ui_controller.remove_overlay(oid)
+                    lambda _c=False, oid=top_ov.id: self.ui_controller.remove_overlay(oid, _record_undo=True)
                 )
 
                 if len(hit_overlays) > 1:
@@ -1316,6 +1329,42 @@ _MONOCHROME_SVG_PATHS = {
         '<path d="M4.5 5.5h3.5M4.5 8h2.2" stroke="{c}" stroke-width="1.25" stroke-linecap="round"/>'
         '<circle cx="10.6" cy="10.4" r="2.7" fill="none" stroke="{c}" stroke-width="1.35"/>'
         '<path d="M12.6 12.4L14.2 14.0" stroke="{c}" stroke-width="1.6" stroke-linecap="round"/>'
+    ),
+    "check": (
+        '<path d="M3.0 8.4L6.4 11.8L13.0 4.6" '
+        'fill="none" stroke="{c}" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round"/>'
+    ),
+    "dock_back": (
+        '<path d="M6.2 3.2L3.0 6.2L6.2 9.2" '
+        'fill="none" stroke="{c}" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>'
+        '<path d="M3.4 6.2H9.6A3.2 3.2 0 0 1 9.6 12.6H6.2" '
+        'fill="none" stroke="{c}" stroke-width="1.65" stroke-linecap="round"/>'
+    ),
+    "add_overlay": (
+        '<path d="M2.2 4.0a1.6 1.6 0 0 1 1.6-1.6h7.4a1.6 1.6 0 0 1 1.6 1.6v3.1" '
+        'fill="none" stroke="{c}" stroke-width="1.45" stroke-linecap="round"/>'
+        '<path d="M2.2 4.0v6.8a1.6 1.6 0 0 0 1.6 1.6h3.4" '
+        'fill="none" stroke="{c}" stroke-width="1.45" stroke-linecap="round"/>'
+        '<path d="M11.4 8.4v5.4M8.7 11.1h5.4" '
+        'stroke="{c}" stroke-width="1.75" stroke-linecap="round"/>'
+    ),
+    "clear_all": (
+        '<path d="M13.2 2.2L8.3 7.1" stroke="{c}" stroke-width="1.65" stroke-linecap="round"/>'
+        '<path d="M6.5 5.6L10.4 9.5L6.8 13.8L2.2 11.2Z" '
+        'fill="{c}" fill-opacity="0.18" stroke="{c}" stroke-width="1.35" stroke-linejoin="round"/>'
+        '<path d="M5.1 10.6L3.8 12.1M7.0 11.8L5.8 13.2" '
+        'stroke="{c}" stroke-width="1.3" stroke-linecap="round"/>'
+    ),
+    "plugin_studio": (
+        '<path d="M5.6 2.5a1.5 1.5 0 0 1 3 0h2.9a1 1 0 0 1 1 1v2.9a1.5 1.5 0 0 1 0 3v2.9'
+        'a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1V9.4a1.5 1.5 0 0 0 0-3V3.5a1 1 0 0 1 1-1h2.1z" '
+        'fill="{c}" fill-opacity="0.12" stroke="{c}" stroke-width="1.35" stroke-linejoin="round"/>'
+    ),
+    "load_plugin": (
+        '<path d="M8.0 10.2V2.4M5.2 5.2L8.0 2.4l2.8 2.8" '
+        'fill="none" stroke="{c}" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"/>'
+        '<path d="M2.4 9.6v2.6a1.4 1.4 0 0 0 1.4 1.4h8.4a1.4 1.4 0 0 0 1.4-1.4V9.6" '
+        'fill="none" stroke="{c}" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/>'
     ),
 }
 

@@ -286,7 +286,7 @@ class TimeDomainView(Base1DPlotView):
         cursor = Qt.CursorShape.ArrowCursor
         if mode == 'ZOOM': cursor = Qt.CursorShape.CrossCursor
         elif mode == 'MOVE': cursor = Qt.CursorShape.SizeAllCursor
-        elif mode in ['TIME', 'MAG', 'Y', 'FILTER', 'TIME_ENDLESS', 'MAG_ENDLESS']: cursor = Qt.CursorShape.CrossCursor
+        elif mode in ['TIME', 'MAG', 'Y', 'FILTER', 'STATS', 'TIME_ENDLESS', 'MAG_ENDLESS']: cursor = Qt.CursorShape.CrossCursor
         self.plot_widget.setCursor(cursor)
 
 

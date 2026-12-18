@@ -16,6 +16,8 @@ from ..themes import get_main_stylesheet
 class SpectrogramWindow(QMainWindow, UIComponentsMixin, MarkerManagerMixin, OverlayManagerMixin, ViewControllerMixin, DataHandlerMixin, PluginManagerMixin):
     def __init__(self, data_source, data_type, sample_rate, center_freq, fft_size, profile_enabled=False, is_complex=True, window_name=None, lazy_rendering=None, file_path=None, type_str=None, norm_db=0.0):
         super().__init__()
+        from ..dialog_utils import install_selectable_message_boxes
+        install_selectable_message_boxes()
         self.settings_mgr = SettingsManager()
         self.norm_db = float(norm_db)
         # Per-instance rendering mode override from CLI (None = use QSettings value).
@@ -100,6 +102,7 @@ class SpectrogramWindow(QMainWindow, UIComponentsMixin, MarkerManagerMixin, Over
         self.zoom_mode = False
         self.is_first_load = True
         self.zoom_history = []
+        self._undo_stack = []
         self._last_lazy_enabled = self._lazy_enabled
         
         self.grid_time_enabled = False
@@ -138,6 +141,8 @@ class SpectrogramWindow(QMainWindow, UIComponentsMixin, MarkerManagerMixin, Over
             self.sidebar.update_button_tooltips()
         if hasattr(self, 'marker_panel'):
             self.marker_panel.refresh_theme()
+        if hasattr(self, '_plugins_menu') and hasattr(self, '_rebuild_plugins_menu'):
+            self._rebuild_plugins_menu()
         if hasattr(self, 'spec_v_splitter') and hasattr(self.spec_v_splitter, 'refresh_theme'):
             self.spec_v_splitter.refresh_theme()
         if hasattr(self, 'spectrogram_view'):
@@ -260,12 +265,6 @@ class SpectrogramWindow(QMainWindow, UIComponentsMixin, MarkerManagerMixin, Over
         # Widget is already parented to dv_window and will be destroyed with it.
 
     def closeEvent(self, event):
-        if hasattr(self, 'save_overlay_sidecar'):
-            try:
-                self.save_overlay_sidecar()
-            except Exception as exc:
-                print(f"[IQView] Failed to save overlay sidecar on close: {exc}")
-
         # Close all detached windows first
         for dv in list(self.detached_views):
             dv.close()
@@ -320,7 +319,7 @@ class SpectrogramWindow(QMainWindow, UIComponentsMixin, MarkerManagerMixin, Over
             if getattr(self, 'interaction_mode', None) in ('OVERLAY', 'PLUGINS'):
                 sel_id = getattr(self, 'selected_overlay_id', None)
                 if sel_id and hasattr(self, 'remove_overlay'):
-                    self.remove_overlay(sel_id)
+                    self.remove_overlay(sel_id, _record_undo=True)
                     event.accept()
                     return
 

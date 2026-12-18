@@ -13,9 +13,10 @@ All other shapes (RECT, DOT) use OverlayItem.
 
 from __future__ import annotations
 
+import copy
 import json
 import os
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import pyqtgraph as pg
 from PyQt6.QtCore import Qt
@@ -38,16 +39,90 @@ class OverlayManagerMixin:
     # Initialisation (call from SpectrogramWindow.__init__)
     # ------------------------------------------------------------------
 
+    _MAX_UNDO_STACK = 200
+
     def _init_overlays(self) -> None:
         self.overlays: List[Overlay] = []
         self._overlay_items: Dict[str, Any] = {}   # id → OverlayItem | pg.InfiniteLine
         self.selected_overlay_id: Optional[str] = None
+        if not hasattr(self, '_undo_stack'):
+            self._undo_stack: List[Dict[str, Any]] = []
+
+    def _push_undo_entry(self, entry: Dict[str, Any]) -> None:
+        """Append an undo entry to the shared chronological Ctrl+Z stack."""
+        if not hasattr(self, '_undo_stack') or self._undo_stack is None:
+            self._undo_stack = []
+        self._undo_stack.append(entry)
+        if len(self._undo_stack) > self._MAX_UNDO_STACK:
+            del self._undo_stack[:len(self._undo_stack) - self._MAX_UNDO_STACK]
+
+    @staticmethod
+    def _snapshot_overlay(overlay: Overlay) -> Dict[str, Any]:
+        """Return a deep-copied, lightweight snapshot of *overlay* (excluding transient o.iq)."""
+        snap = overlay.to_dict()
+        try:
+            snap["metadata"] = copy.deepcopy(overlay.metadata)
+        except Exception:
+            snap["metadata"] = dict(overlay.metadata) if isinstance(overlay.metadata, dict) else {}
+        return snap
+
+    def _restore_modified_overlay(self, overlay_id: str, before_snap: Dict[str, Any]) -> bool:
+        """Restore *overlay_id* to the state captured in *before_snap*."""
+        overlay = self._get_overlay_by_id(overlay_id)
+        if overlay is None:
+            return False
+        restored = Overlay.from_dict(before_snap)
+        try:
+            restored_meta = copy.deepcopy(restored.metadata)
+        except Exception:
+            restored_meta = dict(restored.metadata) if isinstance(restored.metadata, dict) else {}
+        self.update_overlay(
+            overlay_id,
+            _refresh_ui=True,
+            _record_undo=False,
+            shape=restored.shape,
+            points=list(restored.points),
+            center=restored.center,
+            color=restored.color,
+            alpha=restored.alpha,
+            border_width=restored.border_width,
+            border_color=restored.border_color,
+            border_style=restored.border_style,
+            display_str=restored.display_str,
+            hover_str=restored.hover_str,
+            tag_pos=restored.tag_pos,
+            visible=restored.visible,
+            locked=restored.locked,
+            z_order=restored.z_order,
+            source=restored.source,
+            metadata=restored_meta,
+        )
+        return True
+
+    def _restore_deleted_overlays(self, items: List[Tuple[int, Dict[str, Any]]]) -> int:
+        """Re-insert deleted overlays in their original list order."""
+        restored_count = 0
+        for orig_idx, snap in sorted(items, key=lambda pair: pair[0]):
+            ov = Overlay.from_dict(snap)
+            try:
+                ov.metadata = copy.deepcopy(ov.metadata)
+            except Exception:
+                pass
+            if any(o.id == ov.id for o in self.overlays):
+                continue
+            insert_at = max(0, min(orig_idx, len(self.overlays)))
+            self.overlays.insert(insert_at, ov)
+            self._sync_overlay_item(ov, _sync_multi_row=False)
+            restored_count += 1
+        if restored_count > 0:
+            self.refresh_overlays_ui()
+        return restored_count
 
     # ------------------------------------------------------------------
     # Public API
     # ------------------------------------------------------------------
 
-    def add_overlay(self, overlay: Overlay, _refresh_ui: bool = True) -> str:
+    def add_overlay(self, overlay: Overlay, _refresh_ui: bool = True, _record_undo: bool = False) -> str:
         """
         Add an overlay to the spectrogram.  Returns the overlay's id.
         Safe to call before the plot is initialised (items are created lazily).
@@ -59,6 +134,12 @@ class OverlayManagerMixin:
 
         self.overlays.append(overlay)
         self._sync_overlay_item(overlay, _sync_multi_row=_refresh_ui)
+
+        if _record_undo:
+            self._push_undo_entry({
+                "type": "overlay_add",
+                "overlay_ids": [overlay.id],
+            })
 
         if _refresh_ui:
             self.refresh_overlays_ui()
@@ -189,7 +270,7 @@ class OverlayManagerMixin:
             z_order=8,
             source='user',
         )
-        self.add_overlay(overlay)
+        self.add_overlay(overlay, _record_undo=True)
 
     def place_overlay_by_drag(self, start_view, end_view) -> None:
         """
@@ -248,13 +329,20 @@ class OverlayManagerMixin:
             z_order=8,
             source='user',
         )
-        self.add_overlay(overlay)
+        self.add_overlay(overlay, _record_undo=True)
 
-    def remove_overlay(self, overlay_id: str, _refresh_ui: bool = True) -> None:
+    def remove_overlay(self, overlay_id: str, _refresh_ui: bool = True, _record_undo: bool = False) -> None:
         """Remove an overlay by id, cleaning up its graphics item."""
         overlay = self._get_overlay_by_id(overlay_id)
         if overlay is None:
             return
+
+        if _record_undo:
+            orig_idx = next((i for i, o in enumerate(self.overlays) if o.id == overlay_id), len(self.overlays))
+            self._push_undo_entry({
+                "type": "overlay_delete",
+                "items": [(orig_idx, self._snapshot_overlay(overlay))],
+            })
 
         if getattr(self, 'selected_overlay_id', None) == overlay_id:
             self.selected_overlay_id = None
@@ -266,7 +354,7 @@ class OverlayManagerMixin:
         if _refresh_ui:
             self.refresh_overlays_ui()
 
-    def update_overlay(self, overlay_id: str, _refresh_ui: bool = True, **kwargs) -> None:
+    def update_overlay(self, overlay_id: str, _refresh_ui: bool = True, _record_undo: bool = False, **kwargs) -> None:
         """
         Partial update of an overlay's properties.
         Example: update_overlay(oid, color='#ff0000', display_str='New tag')
@@ -274,6 +362,8 @@ class OverlayManagerMixin:
         overlay = self._get_overlay_by_id(overlay_id)
         if overlay is None:
             return
+
+        before_snap = self._snapshot_overlay(overlay) if _record_undo else None
 
         geom_changed = any(
             k in kwargs and getattr(overlay, k, None) != kwargs[k]
@@ -288,19 +378,37 @@ class OverlayManagerMixin:
             overlay.iq = None
             overlay.fs = None
 
+        if _record_undo and before_snap is not None:
+            after_snap = self._snapshot_overlay(overlay)
+            if after_snap != before_snap:
+                self._push_undo_entry({
+                    "type": "overlay_modify",
+                    "overlay_id": overlay_id,
+                    "before": before_snap,
+                })
+
         # Re-sync the graphics item (may re-create if shape changed)
         self._sync_overlay_item(overlay, _sync_multi_row=_refresh_ui)
 
         if _refresh_ui:
             self.refresh_overlays_ui()
 
-    def clear_overlays(self, source: Optional[str] = None) -> None:
+    def clear_overlays(self, source: Optional[str] = None, _record_undo: bool = False) -> None:
         """
         Remove overlays matching source ('user', a mod name, …).
         Pass source=None to clear ALL overlays regardless of source.
         """
-        to_remove = [o.id for o in self.overlays
-                     if source is None or o.source == source]
+        matching = [
+            (idx, o) for idx, o in enumerate(self.overlays)
+            if source is None or o.source == source
+        ]
+        if _record_undo and matching:
+            self._push_undo_entry({
+                "type": "overlay_delete",
+                "items": [(idx, self._snapshot_overlay(o)) for idx, o in matching],
+            })
+
+        to_remove = [o.id for _, o in matching]
         if getattr(self, 'selected_overlay_id', None) in to_remove:
             self.selected_overlay_id = None
         for oid in to_remove:
@@ -504,11 +612,11 @@ class OverlayManagerMixin:
 
         return region
 
-    def _persist_overlay_drag(self, overlay_id: str, **kwargs) -> None:
+    def _persist_overlay_drag(self, overlay_id: str, _before_geom: Optional[Dict[str, Any]] = None, **kwargs) -> None:
         """
         Called when an interactive drag/resize finishes on an OverlayItem or
         InfiniteLine.  Geometry is already mutated in-place; this just refreshes
-        the panel and (optionally) triggers save, without recreating graphics.
+        the panel without recreating graphics.
         """
         overlay = self._get_overlay_by_id(overlay_id)
         if overlay is None:
@@ -517,8 +625,26 @@ class OverlayManagerMixin:
         for key, value in kwargs.items():
             if hasattr(overlay, key):
                 setattr(overlay, key, value)
+
+        geom_actually_changed = True
+        if isinstance(_before_geom, dict):
+            prev_pts = [tuple(p) for p in _before_geom.get("points", [])]
+            prev_center = _before_geom.get("center")
+            cur_pts = [tuple(p) for p in overlay.points]
+            cur_center = tuple(overlay.center) if overlay.center else None
+            geom_actually_changed = (cur_pts != prev_pts) or (cur_center != prev_center)
+            if geom_actually_changed:
+                before_snap = self._snapshot_overlay(overlay)
+                before_snap["points"] = [list(p) for p in prev_pts]
+                before_snap["center"] = list(prev_center) if prev_center else None
+                self._push_undo_entry({
+                    "type": "overlay_modify",
+                    "overlay_id": overlay_id,
+                    "before": before_snap,
+                })
+
         # Geometry was moved/resized interactively — invalidate stale cached baseband IQ
-        if "iq" not in kwargs:
+        if geom_actually_changed and "iq" not in kwargs:
             overlay.iq = None
             overlay.fs = None
         # Refresh label position on OverlayItem without recreating it
@@ -574,79 +700,8 @@ class OverlayManagerMixin:
             self._sync_overlay_item(overlay)
 
     # ------------------------------------------------------------------
-    # Persistence — JSON sidecar
+    # Export / Import & Promotion
     # ------------------------------------------------------------------
-
-    def _overlay_sidecar_path(self, file_path: str) -> str:
-        return file_path + ".overlays"
-
-    def save_overlay_sidecar(self, file_path: Optional[str] = None) -> None:
-        """Persist user-created overlays to a JSON sidecar next to the IQ file."""
-        path = file_path or getattr(self, 'file_path', None)
-        if not isinstance(path, str):
-            return
-
-        user_overlays = [o for o in self.overlays if o.source == 'user']
-        if not user_overlays:
-            # Remove stale sidecar if all user overlays were deleted
-            sidecar = self._overlay_sidecar_path(path)
-            if os.path.isfile(sidecar):
-                try:
-                    os.remove(sidecar)
-                except OSError:
-                    pass
-            return
-
-        data = {
-            "version": 1,
-            "overlays": [o.to_dict() for o in user_overlays],
-        }
-        sidecar = self._overlay_sidecar_path(path)
-        try:
-            with open(sidecar, 'w', encoding='utf-8') as f:
-                json.dump(data, f, indent=2)
-        except OSError as exc:
-            print(f"[IQView] Could not save overlay sidecar: {exc}")
-
-    def load_overlay_sidecar(self, file_path: Optional[str] = None) -> None:
-        """Load user overlays from a JSON sidecar if one exists."""
-        path = file_path or getattr(self, 'file_path', None)
-        if not isinstance(path, str):
-            return
-
-        sidecar = self._overlay_sidecar_path(path)
-        if not os.path.isfile(sidecar):
-            return
-
-        try:
-            with open(sidecar, 'r', encoding='utf-8') as f:
-                data = json.load(f)
-        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
-            print(f"[IQView] Could not read overlay sidecar: {exc}")
-            return
-
-        if not isinstance(data, dict):
-            print(f"[IQView] Ignoring malformed overlay sidecar (expected JSON object): {sidecar}")
-            return
-
-        entries = data.get("overlays")
-        if not isinstance(entries, list):
-            return
-
-        # Only import 'user' overlays (mods add their own at runtime)
-        loaded_any = False
-        for d in entries:
-            if not isinstance(d, dict):
-                continue
-            try:
-                o = Overlay.from_dict(d)
-                o.source = 'user'
-                self.add_overlay(o, _refresh_ui=False)
-                loaded_any = True
-            except Exception as exc:
-                print(f"[IQView] Skipping malformed overlay entry: {exc}")
-        if loaded_any:
-            self.refresh_overlays_ui()
 
     def export_overlays(self) -> None:
         from PyQt6.QtWidgets import QFileDialog, QMessageBox
@@ -707,8 +762,8 @@ class OverlayManagerMixin:
 
     def promote_plugin_overlays(self, source: Optional[str] = None) -> int:
         """
-        Convert plugin-created overlays into permanent 'user' overlays so they
-        are saved in the JSON sidecar alongside manual overlays.
+        Convert plugin-created overlays into 'user' overlays so they are
+        preserved when plugin overlays are cleared or re-run.
         """
         promoted = 0
         for o in self.overlays:
@@ -717,11 +772,10 @@ class OverlayManagerMixin:
                 o.source = 'user'
                 promoted += 1
         if promoted > 0:
-            self.save_overlay_sidecar()
             self.refresh_overlays_ui()
             if hasattr(self, 'statusBar'):
                 self.statusBar().showMessage(
-                    f"Promoted {promoted} plugin overlay(s) to permanent user overlays.", 3500
+                    f"Promoted {promoted} plugin overlay(s) to user overlays.", 3500
                 )
         return promoted
 

@@ -328,9 +328,16 @@ class PluginManagerMixin:
 
         # Dynamic: one action per loaded plugin
         if self._loaded_plugins:
+            from iqview.ui.widgets import make_monochrome_svg_icon
+            theme = (
+                str(self.settings_mgr.get("ui/theme", "Dark"))
+                if hasattr(self, "settings_mgr") else "Dark"
+            )
+            run_green = "#00994d" if theme == "Light" else "#00cc66"
+            play_icon = make_monochrome_svg_icon("play", run_green, 13)
             menu.addSeparator()
             for name, info in self._loaded_plugins.items():
-                action = QAction(f"▶  {name}", self)
+                action = QAction(play_icon, name, self)
                 desc = info.get("description", "")
                 tip  = f"Run plugin: {name}"
                 if desc:
@@ -1260,11 +1267,20 @@ class PluginManagerMixin:
             if self._plugin_progress is progress_dialog:
                 self._plugin_progress = None
             try:
+                worker.progress.disconnect(_on_progress)
+            except Exception:
+                pass
+            try:
                 progress_dialog.canceled.disconnect(_on_cancel_clicked)
             except Exception:
                 pass
             try:
                 progress_dialog.blockSignals(True)
+                # cancel() sets Qt's internal cancellation_flag=True, stops forceTimer,
+                # and forces hide() even with autoReset/autoClose disabled — preventing
+                # a delayed forceShow() from popping up a zombie dialog over error popups.
+                progress_dialog.cancel()
+                progress_dialog.reset()
                 progress_dialog.hide()
                 progress_dialog.close()
                 progress_dialog.deleteLater()
@@ -1283,14 +1299,9 @@ class PluginManagerMixin:
         def _on_cancel_clicked() -> None:
             worker.request_cancel()
             thread.requestInterruption()
-            if not _progress_closed and self._plugin_progress is progress_dialog:
-                try:
-                    progress_dialog.setLabelText(f"Cancelling {name}…")
-                except Exception:
-                    pass
-            # Wait briefly for thread to exit cleanly
-            if not thread.wait(300):
-                _close_progress()
+            # Wait briefly for cooperative exit, then always tear down the progress dialog
+            thread.wait(300)
+            _close_progress()
 
         def _on_finished(result: object) -> None:
             _close_progress()
@@ -1345,6 +1356,8 @@ class PluginManagerMixin:
             self._plugin_progress = None
             try:
                 pd.blockSignals(True)
+                pd.cancel()
+                pd.reset()
                 pd.hide()
                 pd.close()
                 pd.deleteLater()

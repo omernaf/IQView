@@ -25,7 +25,7 @@ PLUGIN_DESCRIPTION       = (
     "Validates packet integrity via configurable CRC (polynomial, init, xorout, refin/refout, rev8), "
     "strips the CRC field, and highlights overlays green on PASS or red on FAIL."
 )
-PLUGIN_CATEGORY          = "Integrity & Validation"
+PLUGIN_CATEGORY          = "Bit Processing"
 PLUGIN_NEEDS_WIDEBAND_IQ = False
 
 PLUGIN_DOC = """# CRC Checker & Validator

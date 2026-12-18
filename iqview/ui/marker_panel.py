@@ -141,11 +141,11 @@ class MarkerPanel(QFrame):
         self.mode_btn_layout.addWidget(self.btn_overlay, 0, 4)
 
         # 8. Plugins Mode
-        self.btn_plugins = QPushButton("")
+        self.btn_plugins = DoubleClickButton("")
         self.btn_plugins.setIcon(self._get_icon("plugins"))
         self.btn_plugins.setIconSize(QSize(26, 26))
         self.btn_plugins.setObjectName("mode_btn")
-        self.btn_plugins.setToolTip("Plugins Panel — manage and run plugins")
+        self.btn_plugins.setToolTip("Plugins Panel — manage and run plugins (Double-click for Plugin Studio)")
         self.btn_plugins.setCheckable(True)
         self.mode_btn_layout.addWidget(self.btn_plugins, 1, 4)
 
@@ -182,6 +182,7 @@ class MarkerPanel(QFrame):
         self.btn_marker_time_endless.doubleClicked.connect(lambda: self.markerClearRequested.emit('TIME_ENDLESS'))
         self.btn_marker_freq_endless.doubleClicked.connect(lambda: self.markerClearRequested.emit('FREQ_ENDLESS'))
         self.btn_bpf.doubleClicked.connect(lambda: self.markerClearRequested.emit('FILTER'))
+        self.btn_plugins.doubleClicked.connect(lambda: self.parent_window.open_plugin_studio(initial_tab=0))
 
         # --- Data Display Stack ---
         self.stack = QStackedWidget()
@@ -351,17 +352,22 @@ class MarkerPanel(QFrame):
         for label, shape in SHAPE_LABELS.items():
             self.cb_overlay_shape.addItem(label, userData=shape)
             
-        self.btn_manual_overlay = QPushButton("+ Manual Add")
-        self.btn_manual_overlay.setFixedHeight(24)
-        self.btn_manual_overlay.setMinimumWidth(96)
-        self.btn_manual_overlay.setStyleSheet("QPushButton { padding: 2px 8px; }")
+        self.btn_manual_overlay = QPushButton("")
+        self.btn_manual_overlay.setFixedSize(26, 24)
+        self.btn_manual_overlay.setIconSize(QSize(14, 14))
+        self.btn_manual_overlay.setStyleSheet("QPushButton { padding: 0px; }")
         self.btn_manual_overlay.clicked.connect(self._on_manual_overlay_add)
         
-        self.btn_clear_overlays_overlay = QPushButton("Clear All")
-        self.btn_clear_overlays_overlay.setFixedHeight(24)
-        self.btn_clear_overlays_overlay.setMinimumWidth(76)
-        self.btn_clear_overlays_overlay.setStyleSheet("QPushButton { padding: 2px 8px; }")
-        self.btn_clear_overlays_overlay.clicked.connect(lambda: self.parent_window.clear_overlays())
+        self.btn_clear_overlays_overlay = QPushButton("")
+        self.btn_clear_overlays_overlay.setFixedSize(26, 24)
+        self.btn_clear_overlays_overlay.setIconSize(QSize(14, 14))
+        self.btn_clear_overlays_overlay.setStyleSheet(
+            "QPushButton { border: 1px solid #ff4444; border-radius: 4px; padding: 0px; }"
+            "QPushButton:hover { background: rgba(255,68,68,0.2); }"
+        )
+        self.btn_clear_overlays_overlay.clicked.connect(
+            lambda: self.parent_window.clear_overlays(_record_undo=True)
+        )
         
         self.overlay_control_layout.addWidget(QLabel("Place Shape:"))
         self.overlay_control_layout.addWidget(self.cb_overlay_shape, 1)
@@ -440,23 +446,29 @@ class MarkerPanel(QFrame):
             "• Full File: entire recording from 0s to end"
         )
 
-        self.btn_plugin_studio = QPushButton("Plugin Studio…")
-        self.btn_plugin_studio.setFixedHeight(24)
-        self.btn_plugin_studio.setStyleSheet("QPushButton { padding: 2px 8px; font-weight: bold; }")
+        self.btn_plugin_studio = QPushButton("")
+        self.btn_plugin_studio.setFixedSize(26, 24)
+        self.btn_plugin_studio.setIconSize(QSize(14, 14))
+        self.btn_plugin_studio.setStyleSheet("QPushButton { padding: 0px; }")
         self.btn_plugin_studio.setToolTip("Open Plugin Studio (Manage & Run, Chain Builder, Template Generator)")
         self.btn_plugin_studio.clicked.connect(lambda: self.parent_window.open_plugin_studio(initial_tab=0))
 
-        self.btn_load_plugin = QPushButton("Load .py...")
-        self.btn_load_plugin.setFixedHeight(24)
-        self.btn_load_plugin.setMinimumWidth(74)
-        self.btn_load_plugin.setStyleSheet("QPushButton { padding: 2px 8px; }")
+        self.btn_load_plugin = QPushButton("")
+        self.btn_load_plugin.setFixedSize(26, 24)
+        self.btn_load_plugin.setIconSize(QSize(14, 14))
+        self.btn_load_plugin.setStyleSheet("QPushButton { padding: 0px; }")
         self.btn_load_plugin.clicked.connect(self.parent_window.load_plugin)
         
-        self.btn_clear_overlays_plugins = QPushButton("Clear All")
-        self.btn_clear_overlays_plugins.setFixedHeight(24)
-        self.btn_clear_overlays_plugins.setMinimumWidth(68)
-        self.btn_clear_overlays_plugins.setStyleSheet("QPushButton { padding: 2px 8px; }")
-        self.btn_clear_overlays_plugins.clicked.connect(lambda: self.parent_window.clear_overlays())
+        self.btn_clear_overlays_plugins = QPushButton("")
+        self.btn_clear_overlays_plugins.setFixedSize(26, 24)
+        self.btn_clear_overlays_plugins.setIconSize(QSize(14, 14))
+        self.btn_clear_overlays_plugins.setStyleSheet(
+            "QPushButton { border: 1px solid #ff4444; border-radius: 4px; padding: 0px; }"
+            "QPushButton:hover { background: rgba(255,68,68,0.2); }"
+        )
+        self.btn_clear_overlays_plugins.clicked.connect(
+            lambda: self.parent_window.clear_overlays(_record_undo=True)
+        )
         
         self.plugins_control_layout.addWidget(QLabel("Quick Run:"))
         self.plugins_control_layout.addWidget(self.cb_quick_plugin)
@@ -571,7 +583,7 @@ class MarkerPanel(QFrame):
         self.btn_overlay.setToolTip(format_tooltip_with_keybind(
             "Overlay Mode — click or drag to place a shape", _kb("keybinds/overlay_mode", "O")))
         self.btn_plugins.setToolTip(format_tooltip_with_keybind(
-            "Plugins Panel — manage and run plugins", _kb("keybinds/plugins_mode", "P")))
+            "Plugins Panel — manage and run plugins (Double-click for Plugin Studio)", _kb("keybinds/plugins_mode", "P")))
 
         if hasattr(self, 'btn_lock_m1'):
             self.btn_lock_m1.setToolTip(format_tooltip_with_keybind("Lock Marker 1", _kb("keybinds/lock_m1", "1")))
@@ -1060,14 +1072,14 @@ class MarkerPanel(QFrame):
             try: rd['btn_del'].clicked.disconnect()
             except: pass
             
-            rd['edit_tag'].editingFinished.connect(lambda r=rd, o=oid: self.parent_window.update_overlay(o, display_str=r['edit_tag'].text()))
+            rd['edit_tag'].editingFinished.connect(lambda r=rd, o=oid: self.parent_window.update_overlay(o, _record_undo=True, display_str=r['edit_tag'].text()))
             rd['btn_inspect'].clicked.connect(lambda _, o=oid: self.parent_window.inspect_overlay(o))
             if hasattr(self.parent_window, 'open_overlay_in_orbit'):
                 rd['btn_orbit'].clicked.connect(lambda _, o=oid: self.parent_window.open_overlay_in_orbit(o))
             rd['btn_vis'].clicked.connect(lambda _, o=oid: self._toggle_overlay_visible(o))
             rd['btn_lock'].clicked.connect(lambda _, o=oid: self._toggle_overlay_locked(o))
             rd['btn_edit'].clicked.connect(lambda _, o=oid: self._on_overlay_edit(o))
-            rd['btn_del'].clicked.connect(lambda _, o=oid: self.parent_window.remove_overlay(o))
+            rd['btn_del'].clicked.connect(lambda _, o=oid: self.parent_window.remove_overlay(o, _record_undo=True))
 
         # Hide extra overlay rows that don't correspond to any overlay
         for rd in self._overlay_rows[len(overlays):]:
@@ -1175,7 +1187,7 @@ class MarkerPanel(QFrame):
         )
         if dlg.exec() == QDialog.DialogCode.Accepted:
             new_overlay = dlg.get_overlay()
-            self.parent_window.add_overlay(new_overlay)
+            self.parent_window.add_overlay(new_overlay, _record_undo=True)
 
 
     def _on_overlay_edit(self, overlay_id):
@@ -1193,6 +1205,7 @@ class MarkerPanel(QFrame):
             updated = dlg.get_overlay()
             self.parent_window.update_overlay(
                 overlay_id,
+                _record_undo=True,
                 shape=updated.shape,
                 points=updated.points,
                 center=updated.center,
@@ -1453,6 +1466,21 @@ class MarkerPanel(QFrame):
         if hasattr(self, 'btn_quick_config'):
             from .widgets import make_monochrome_svg_icon
             self.btn_quick_config.setIcon(make_monochrome_svg_icon("gear", p.text_main, 14))
+        if hasattr(self, 'btn_manual_overlay'):
+            from .widgets import make_monochrome_svg_icon
+            self.btn_manual_overlay.setIcon(make_monochrome_svg_icon("add_overlay", p.text_main, 14))
+        if hasattr(self, 'btn_clear_overlays_overlay'):
+            from .widgets import make_monochrome_svg_icon
+            self.btn_clear_overlays_overlay.setIcon(make_monochrome_svg_icon("clear_all", "#ff4444", 14))
+        if hasattr(self, 'btn_plugin_studio'):
+            from .widgets import make_monochrome_svg_icon
+            self.btn_plugin_studio.setIcon(make_monochrome_svg_icon("plugin_studio", p.text_main, 14))
+        if hasattr(self, 'btn_load_plugin'):
+            from .widgets import make_monochrome_svg_icon
+            self.btn_load_plugin.setIcon(make_monochrome_svg_icon("load_plugin", p.text_main, 14))
+        if hasattr(self, 'btn_clear_overlays_plugins'):
+            from .widgets import make_monochrome_svg_icon
+            self.btn_clear_overlays_plugins.setIcon(make_monochrome_svg_icon("clear_all", "#ff4444", 14))
 
         # Re-theme plugin row icons on live theme switch
         if hasattr(self, '_plugin_rows') and self._plugin_rows:
@@ -1881,7 +1909,7 @@ class MarkerPanel(QFrame):
             btn_clr.setIcon(make_monochrome_svg_icon("trash", p.text_main, 14))
             btn_clr.setToolTip(f"Clear overlays created by '{pname}'")
             btn_clr.setStyleSheet("QPushButton { padding: 0px; }")
-            btn_clr.clicked.connect(lambda _, s=src: self.parent_window.clear_overlays(source=s))
+            btn_clr.clicked.connect(lambda _, s=src: self.parent_window.clear_overlays(source=s, _record_undo=True))
             pl.addWidget(btn_clr)
 
             self.plugin_pills_layout.addWidget(pill)
@@ -2322,7 +2350,11 @@ class PluginConfigDialog(QDialog):
                 lbl_hdr = QLabel(f"<b>{step_title or f'Step {step_idx + 1}'}</b>")
                 hdr_lay.addWidget(lbl_hdr)
                 hdr_lay.addStretch()
-                btn_step = QPushButton("▶ Run Step Only")
+                from .widgets import make_monochrome_svg_icon
+                run_green = "#00994d" if theme == "Light" else "#00cc66"
+                btn_step = QPushButton("Run Step Only")
+                btn_step.setIcon(make_monochrome_svg_icon("play", run_green, 12))
+                btn_step.setIconSize(QSize(12, 12))
                 btn_step.setCursor(Qt.CursorShape.PointingHandCursor)
                 btn_step.setToolTip(
                     f"Apply parameters and run only {step_title or f'Step {step_idx + 1}'} "

@@ -23,7 +23,7 @@ PLUGIN_DESCRIPTION       = (
     "XORs metadata['bits'] with a periodic hex mask or standard de-whitening sequence "
     "(CC1101 PN9, CC2500, Alternating, Invert), repeating and truncating to packet length."
 )
-PLUGIN_CATEGORY          = "Bit Manipulation"
+PLUGIN_CATEGORY          = "Bit Processing"
 PLUGIN_NEEDS_WIDEBAND_IQ = False
 
 PLUGIN_DOC = """# XOR Mask (De-whitener)

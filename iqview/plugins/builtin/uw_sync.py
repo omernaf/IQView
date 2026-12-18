@@ -24,7 +24,7 @@ PLUGIN_DESCRIPTION       = (
     "Synchronizes to a target Unique Word (Sync Word) with bit-error tolerance, "
     "stripping preamble and UW to extract the clean payload bitstream."
 )
-PLUGIN_CATEGORY          = "Framing & Synchronization"
+PLUGIN_CATEGORY          = "Bit Processing"
 PLUGIN_NEEDS_WIDEBAND_IQ = False
 
 PLUGIN_DOC = """# Sync Word Slicer (Unique Word Sync)

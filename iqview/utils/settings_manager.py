@@ -19,16 +19,50 @@ class SettingsManager:
         "core/fir_window": "Hamming",
         "core/filter_bessel_norm": "phase",
         "core/extension_mapping": {
-            '.32f': 'float32',
-            '.64f': 'float64',
-            '.16tc': 'int16',
-            '.16sc': 'int16',
-            '.64fc': 'complex128',
+            # SigMF recordings
+            '.sigmf-meta': 'sigmf',
+            '.sigmf-data': 'sigmf',
+            # Complex 32-bit float (GNU Radio, osmocom_fft)
+            '.cf32': 'complex64',
+            '.fc32': 'complex64',
+            '.cfile': 'complex64',
             '.32fc': 'complex64',
             '.bin': 'complex64',
             '.iq': 'complex64',
-            '.r3f': 'complex64',
-            '.mat': 'complex64',
+            # Complex 64-bit float
+            '.cf64': 'complex128',
+            '.fc64': 'complex128',
+            '.64fc': 'complex128',
+            # Complex 32-bit signed int (SDRAngel)
+            '.cs32': 'cs32',
+            '.sc32': 'cs32',
+            '.c32': 'cs32',
+            # Complex 16-bit signed int (BladeRF)
+            '.cs16': 'cs16',
+            '.sc16': 'cs16',
+            '.c16': 'cs16',
+            '.16tc': 'cs16',
+            '.16sc': 'cs16',
+            # Complex 8-bit signed int (HackRF)
+            '.cs8': 'cs8',
+            '.sc8': 'cs8',
+            '.c8': 'cs8',
+            # Complex 8-bit unsigned int (RTL-SDR)
+            '.cu8': 'cu8',
+            '.uc8': 'cu8',
+            # Real 32-bit float
+            '.f32': 'float32',
+            '.32f': 'float32',
+            # Real 64-bit float (MATLAB)
+            '.f64': 'float64',
+            '.64f': 'float64',
+            # Real integer formats
+            '.s16': 's16',
+            '.s8': 's8',
+            '.u8': 'u8',
+            # Hardware / container formats
+            '.mat': 'mat',
+            '.r3f': 'r3f',
             # Audio formats — loaded via soundfile/scipy, sample rate from header
             '.wav': 'audio',
             '.flac': 'audio',
@@ -171,6 +205,40 @@ class SettingsManager:
         # Migrate legacy undo_zoom="Z" to "Ctrl+Z"
         if self.settings.value("keybinds/undo_zoom") == "Z":
             self.settings.setValue("keybinds/undo_zoom", "Ctrl+Z")
+
+        # One-time migration (v2): merge newly added default extensions (SigMF,
+        # cf32/fc32/cfile, cs32/cs16/cs8/cu8, f32/f64, s16/s8/u8, etc.) into
+        # existing user mappings without overwriting user customizations, and
+        # normalize legacy 'int16' -> 'cs16' / '.mat' -> 'mat' / '.r3f' -> 'r3f'.
+        try:
+            ext_ver = int(self.settings.value("core/extension_mapping_version", 1))
+        except (TypeError, ValueError):
+            ext_ver = 1
+        if ext_ver < 2:
+            if self.settings.value("core/type") == "int16":
+                self.settings.setValue("core/type", "cs16")
+            if self.settings.contains("core/extension_mapping"):
+                saved = self.settings.value("core/extension_mapping")
+                if isinstance(saved, dict):
+                    migrated = {}
+                    for ext_k, val_t in saved.items():
+                        ext_norm = str(ext_k).strip().lower()
+                        if val_t == "int16":
+                            val_t = "cs16"
+                        elif ext_norm == ".mat" and val_t == "complex64":
+                            val_t = "mat"
+                        elif ext_norm == ".r3f" and val_t == "complex64":
+                            val_t = "r3f"
+                        migrated[ext_norm] = val_t
+                    # Preserve factory ordering for newly added defaults, followed by any custom keys
+                    merged = {}
+                    for def_ext, def_type in self.DEFAULT_SETTINGS["core/extension_mapping"].items():
+                        merged[def_ext] = migrated.get(def_ext, def_type)
+                    for ext_k, val_t in migrated.items():
+                        if ext_k not in merged:
+                            merged[ext_k] = val_t
+                    self.settings.setValue("core/extension_mapping", merged)
+            self.settings.setValue("core/extension_mapping_version", 2)
 
         # Only set if they don't exist
         for key, value in self.DEFAULT_SETTINGS.items():

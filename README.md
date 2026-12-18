@@ -24,13 +24,13 @@ IQView is an advanced, high-performance GUI application designed for deep inspec
 - **Extensive File & Stream Ingestion**:
   - **Binary IQ Formats**: `complex64`, `complex128`, `float32`, `float64`, `int16`, `int8`, etc.
   - **Hardware Captures**: Tektronix RSA `.r3f` files with automated hardware header metadata extraction.
-  - **MATLAB / Keysight**: `.mat` files with auto-detected scaling and `.mat.overlays` sidecar support.
+  - **MATLAB / Keysight**: `.mat` files with auto-detected scaling.
   - **Audio Formats**: Multi-format audio (`.wav`, `.flac`, `.ogg`, `.mp3`) with automatic channel downmixing and float32 normalization.
   - **Byte Slicing**: Arbitrary byte range slicing (`--bytes START:STOP`, `--start-byte`, `--stop-byte`) with automatic alignment to complex sample boundaries.
   - **Live Stdin Streaming**: Binary pipe ingestion (`--stdin`) for live pipeline integration (e.g. `rtl_sdr - | iqview --stdin`).
 - **Interactive Overlays & Markers**:
   - Point, Delta, and Center-locked markers with adaptive boundary clamping.
-  - Multi-geometry Region Overlays (`X-Region`, `Y-Region`, `Rect`, `Line`, `HLine`) with handle manipulation and sidecar persistence.
+  - Multi-geometry Region Overlays (`X-Region`, `Y-Region`, `Rect`, `Line`, `HLine`) with handle manipulation and JSON import/export.
 - **Detachable Multi-Monitor Windows**: Pop out any analysis tab (Time Domain, Frequency Domain, Eye Diagram, Constellation, or Plugin Plot) into an independent, synchronized window.
 - **Vertically Resizable Controls**: Fully customizable workspace with the top control bar splitter.
 

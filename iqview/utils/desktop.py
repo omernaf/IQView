@@ -20,8 +20,16 @@ def _get_supported_extensions():
     """
     # Baseline factory-supported extensions
     exts = {
-        ".32f", ".64f", ".16tc", ".16sc", ".64fc", ".32fc", 
-        ".bin", ".iq", ".sigmf", ".sigmf-data", ".mat", ".r3f"
+        ".sigmf-meta", ".sigmf-data", ".sigmf",
+        ".cf32", ".fc32", ".cfile", ".32fc",
+        ".cf64", ".fc64", ".64fc",
+        ".cs32", ".sc32", ".c32",
+        ".cs16", ".sc16", ".c16", ".16tc", ".16sc",
+        ".cs8", ".sc8", ".c8",
+        ".cu8", ".uc8",
+        ".f32", ".32f", ".f64", ".64f",
+        ".s16", ".s8", ".u8",
+        ".bin", ".iq", ".mat", ".r3f",
     }
     
     try:

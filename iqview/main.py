@@ -15,13 +15,16 @@ from PyQt6.QtWidgets import QApplication
 from iqview.ui import SpectrogramWindow
 from iqview.utils.settings_manager import SettingsManager
 from iqview.utils.helpers import (
-    DTYPE_MAP, AUDIO_EXTENSIONS, detect_type_from_ext, detect_params_from_filename,
+    DTYPE_MAP, RAW_BINARY_TYPES, AUDIO_EXTENSIONS, SIGMF_EXTENSIONS,
+    canonicalize_type_str, resolve_binary_type,
+    detect_type_from_ext, detect_params_from_filename,
     load_mat_file, load_audio_file, MatFileFormatError,
-    load_r3f_file, R3FFileFormatError
+    load_r3f_file, R3FFileFormatError,
+    load_sigmf_file, SigMFFileFormatError,
 )
 
 # Canonical AppUserModelID — must match exactly across main.py, main_window, and any .lnk shortcut
-APP_USER_MODEL_ID = "OmerNaf.IQView.0.8.0"
+APP_USER_MODEL_ID = "OmerNaf.IQView.0.8.1"
 
 # Fix taskbar grouping on Windows (must be done before creating QApplication)
 if sys.platform == "win32":
@@ -67,7 +70,10 @@ def parse_args():
     src.add_argument('-f', '--file', default=None, help='Path to the binary IQ file (legacy/optional)')
     src.add_argument('--stdin', action='store_true', help='Read IQ data from stdin (binary pipe)')
     
-    parser.add_argument('-t', '--type', default=None, type=str, help='Data type (int16, float32, float64, complex64, complex128)')
+    parser.add_argument(
+        '-t', '--type', default=None, type=str,
+        help='Data type (complex64/cf32, complex128/cf64, cs32, cs16/int16, cs8, cu8, float32/f32, float64/f64, s16, s8, u8, audio, caudio, sigmf)'
+    )
     parser.add_argument('-r', '--rate', type=float, default=None, help='Sample rate in Hz')
     parser.add_argument('-c', '--fc', type=float, default=None, help='Center frequency in Hz')
     parser.add_argument('-s', '--fft', type=int, default=int(sm.get("core/fft_size", 1024)), help='FFT bin size')
@@ -182,37 +188,28 @@ def main():
     if not type_str:
         type_str = sm.get("core/type", "complex64")
 
-    # Normalise audio type aliases
-    if type_str in ('aud', 'audio'):
-        type_str = 'audio'
-    elif type_str in ('caud', 'caudio'):
-        type_str = 'caudio'
-
-    is_audio    = (type_str == 'audio')
-    is_caudio   = (type_str == 'caudio')
-
-    if not is_audio and not is_caudio and type_str not in DTYPE_MAP:
+    canon_type = canonicalize_type_str(type_str)
+    if canon_type is None:
         print(f"Error: Unsupported data type '{type_str}'. "
-              f"Valid types: {', '.join(DTYPE_MAP)}, "
+              f"Valid binary types: {', '.join(RAW_BINARY_TYPES)} "
+              f"(aliases: cf32, fc32, cfile, cf64, sc32, c32, int16, sc16, c16, sc8, c8, uc8, f32, f64, etc.), "
+              f"'sigmf' for SigMF recordings, "
               f"'aud'/'audio' for audio files, or "
-              f"'caud'/'caudio' for audio files with interleaved IQ data "
-              f"(WAV, FLAC, OGG, AIFF, AU, W64, CAF, RF64, SD2).")
+              f"'caud'/'caudio' for audio files with interleaved IQ data.")
         sys.exit(1)
 
-    if is_audio or is_caudio:
-        # Audio files carry their own dtype and fs — handled like .mat
-        dtype = np.float32
-        is_complex = bool(is_caudio)
-    else:
-        dtype = DTYPE_MAP[type_str]
-        is_complex = dtype in [np.complex64, np.complex128, np.int16]
+    type_str  = canon_type
+    is_audio  = (type_str == 'audio')
+    is_caudio = (type_str == 'caudio')
+    is_sigmf  = (type_str == 'sigmf')
+    is_mat    = (type_str == 'mat')
+    is_r3f    = (type_str == 'r3f')
 
-        if dtype == np.complex64:
-            # Cast to float32 internally to de-interleave properly across numpy logic
-            dtype = np.float32
-        elif dtype == np.complex128:
-            # Cast to float64 internally to de-interleave properly
-            dtype = np.float64
+    if is_audio or is_caudio or is_sigmf or is_mat or is_r3f:
+        dtype = np.float32
+        is_complex = bool(is_caudio or is_mat or is_r3f)
+    else:
+        dtype, is_complex, type_str = resolve_binary_type(type_str)
 
     # Resolve byte slicing flags
     start_byte_raw = args.start_byte
@@ -312,6 +309,40 @@ def main():
         else:
             data_source = raw_stdin
             print(f"Read {len(data_source):,} bytes from stdin.", flush=True)
+    elif file_path and (is_sigmf or file_path.lower().endswith('.sigmf-meta')):
+        try:
+            sigmf_data = load_sigmf_file(file_path)
+        except SigMFFileFormatError as exc:
+            startup_error = {
+                "title": "Unsupported SigMF Recording",
+                "message": f"<b>{exc}</b><br><br><pre style='font-family:Consolas;'>{exc.detail}</pre>"
+            }
+            data_source = None
+            file_path = None
+        else:
+            sigmf_data_path, comp_dtype, display_type, loaded_fs, loaded_fc, loaded_complex, _meta = sigmf_data
+            dtype = comp_dtype
+            is_complex = loaded_complex
+            type_str = display_type
+            if not user_rate and loaded_fs is not None:
+                fs = loaded_fs
+            if not user_fc and loaded_fc is not None:
+                fc = loaded_fc
+            if has_byte_slice:
+                file_size = os.path.getsize(sigmf_data_path)
+                if sb >= file_size:
+                    print(f"Error: Start byte ({sb:,}) exceeds SigMF data size ({file_size:,} bytes).", file=sys.stderr)
+                    sys.exit(1)
+                if stop_byte is not None and stop_byte > file_size:
+                    print(f"Warning: Requested stop byte ({stop_byte:,}) exceeds SigMF data size ({file_size:,} bytes). Reading to end of file.", file=sys.stderr, flush=True)
+                read_len = (stop_byte - sb) if stop_byte is not None else -1
+                with open(sigmf_data_path, 'rb') as f:
+                    f.seek(sb)
+                    data_source = f.read(read_len)
+                stop_str = f"{min(stop_byte, file_size):,}" if stop_byte is not None else "EOF"
+                print(f"Loaded byte slice [{sb:,} : {stop_str}] ({len(data_source):,} bytes) from '{sigmf_data_path}'.", flush=True)
+            else:
+                data_source = sigmf_data_path
     elif file_path and (is_audio or is_caudio or (not user_type and os.path.splitext(file_path)[1].lower() in AUDIO_EXTENSIONS)):
         data_bytes, err_or_type, loaded_fs, loaded_fc, loaded_complex = load_audio_file(
             file_path, complex_iq=is_caudio
@@ -347,7 +378,7 @@ def main():
             }
             data_source = None
             file_path = None
-    elif file_path and file_path.lower().endswith('.mat'):
+    elif file_path and (is_mat or file_path.lower().endswith('.mat')):
         try:
             mat_data = load_mat_file(file_path)
         except MatFileFormatError as exc:
@@ -360,13 +391,10 @@ def main():
         else:
             if mat_data:
                 data_source, type_str, fs, fc, is_complex = mat_data
-                mat_raw_dtype = DTYPE_MAP.get(type_str, np.complex64)
-                if mat_raw_dtype == np.complex64:
+                try:
+                    dtype, _c, _canon = resolve_binary_type(type_str)
+                except KeyError:
                     dtype = np.float32
-                elif mat_raw_dtype == np.complex128:
-                    dtype = np.float64
-                else:
-                    dtype = mat_raw_dtype
                 if has_byte_slice and isinstance(data_source, (bytes, bytearray)):
                     mat_size = len(data_source)
                     if sb >= mat_size:
@@ -385,7 +413,7 @@ def main():
             else:
                 data_source = None
                 file_path = None
-    elif file_path and file_path.lower().endswith('.r3f'):
+    elif file_path and (is_r3f or file_path.lower().endswith('.r3f')):
         try:
             r3f_data = load_r3f_file(file_path)
         except R3FFileFormatError as exc:
@@ -463,6 +491,8 @@ def main():
         print(f"Rendering mode forced by CLI: {mode_label}")
     
     app = QApplication(sys.argv)
+    from iqview.ui.dialog_utils import install_selectable_message_boxes
+    install_selectable_message_boxes(app)
     # Fix taskbar/dock grouping on Linux
     app.setDesktopFileName("iqview")
 

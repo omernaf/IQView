@@ -4,6 +4,7 @@ import numpy as np
 from PyQt6.QtCore import QThread, pyqtSignal
 from scipy import signal
 from .dsp import preprocess_chunk, postprocess_fft, apply_filter, design_filter, compute_psd_norm_db
+from iqview.utils.helpers import normalize_raw_samples
 
 def _compute_freq_mask(filter_mode, sample_rate, fft_size, f_min, f_max, **kwargs):
     """Precompute single-pass frequency-domain BPF/BSF magnitude mask (|H| / 1 - |H|)."""
@@ -170,11 +171,9 @@ class FileReaderThread(QThread):
 
                     # DSP Time (Batch)
                     t_dsp_start = time.time()
-                    # Convert raw bytes to complex array
-                    raw_array = np.frombuffer(data_bytes, dtype=self.dtype).astype(np.float32)
-
-                    if self.dtype == np.int16:
-                        raw_array /= 32768.0
+                    # Convert raw bytes to normalized float32 array
+                    raw_buf = np.frombuffer(data_bytes, dtype=self.dtype)
+                    raw_array = normalize_raw_samples(raw_buf, self.dtype, target_float=np.float32)
 
                     if self.is_complex:
                         # Real/Imag de-interleave
@@ -472,9 +471,8 @@ class ViewportAwareReader(QThread):
                         if not raw_bytes:
                             break
 
-                    raw_array = np.frombuffer(raw_bytes, dtype=self.dtype).astype(np.float32)
-                    if self.dtype == np.int16:
-                        raw_array /= 32768.0
+                    raw_buf = np.frombuffer(raw_bytes, dtype=self.dtype)
+                    raw_array = normalize_raw_samples(raw_buf, self.dtype, target_float=np.float32)
 
                     if self.is_complex:
                         valid_complex = raw_array[0::2] + 1j * raw_array[1::2]
@@ -695,9 +693,8 @@ class MultiRowProcessor(QThread):
                         self.progress.emit(row_i + 1, self.num_rows)
                         continue
 
-                    raw_array = np.frombuffer(raw_bytes, dtype=self.dtype).astype(np.float32)
-                    if self.dtype == np.int16:
-                        raw_array /= 32768.0
+                    raw_buf = np.frombuffer(raw_bytes, dtype=self.dtype)
+                    raw_array = normalize_raw_samples(raw_buf, self.dtype, target_float=np.float32)
 
                     if self.is_complex:
                         complex_data = raw_array[0::2] + 1j * raw_array[1::2]

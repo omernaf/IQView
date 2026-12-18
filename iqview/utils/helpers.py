@@ -46,19 +46,257 @@ def debug_print(*args, **kwargs) -> None:
         print(*args, **out_kwargs)
 
 
-DTYPE_MAP = {
-    'int16': np.int16,
-    'float32': np.float32,
-    'float64': np.float64,
-    'complex64': np.complex64,
-    'complex128': np.complex128,
-    # np. prefixed aliases
-    'np.int16': np.int16,
-    'np.float32': np.float32,
-    'np.float64': np.float64,
-    'np.complex64': np.complex64,
-    'np.complex128': np.complex128,
+# Canonical data type specifications (single source of truth for CLI, API,
+# DSP readers, export, and the Settings File Types table).
+TYPE_SPECS = {
+    'complex64': {
+        'component_dtype': np.float32,
+        'is_complex': True,
+        'category': 'Complex IQ',
+        'description': 'Complex 32-bit float (GNU Radio, osmocom_fft)',
+        'keywords': 'cf32 fc32 32fc cfile complex float32 gnuradio osmocom',
+    },
+    'complex128': {
+        'component_dtype': np.float64,
+        'is_complex': True,
+        'category': 'Complex IQ',
+        'description': 'Complex 64-bit float (double precision)',
+        'keywords': 'cf64 fc64 64fc complex float64 double',
+    },
+    'cs32': {
+        'component_dtype': np.int32,
+        'is_complex': True,
+        'category': 'Complex IQ',
+        'description': 'Complex 32-bit signed int (SDRAngel)',
+        'keywords': 'cs32 sc32 c32 ci32 int32 sdrangel complex signed',
+    },
+    'cs16': {
+        'component_dtype': np.int16,
+        'is_complex': True,
+        'category': 'Complex IQ',
+        'description': 'Complex 16-bit signed int (BladeRF, int16 IQ)',
+        'keywords': 'cs16 sc16 c16 ci16 16tc 16sc int16 bladerf usrp complex signed',
+    },
+    'cs8': {
+        'component_dtype': np.int8,
+        'is_complex': True,
+        'category': 'Complex IQ',
+        'description': 'Complex 8-bit signed int (HackRF)',
+        'keywords': 'cs8 sc8 c8 ci8 int8 hackrf complex signed',
+    },
+    'cu8': {
+        'component_dtype': np.uint8,
+        'is_complex': True,
+        'category': 'Complex IQ',
+        'description': 'Complex 8-bit unsigned int (RTL-SDR)',
+        'keywords': 'cu8 uc8 uint8 rtlsdr rtl-sdr complex unsigned',
+    },
+    'float32': {
+        'component_dtype': np.float32,
+        'is_complex': False,
+        'category': 'Real',
+        'description': 'Real 32-bit float',
+        'keywords': 'f32 rf32 32f float32 single real',
+    },
+    'float64': {
+        'component_dtype': np.float64,
+        'is_complex': False,
+        'category': 'Real',
+        'description': 'Real 64-bit float (MATLAB)',
+        'keywords': 'f64 rf64 64f float64 double matlab real',
+    },
+    's16': {
+        'component_dtype': np.int16,
+        'is_complex': False,
+        'category': 'Real',
+        'description': 'Real 16-bit signed int',
+        'keywords': 's16 ri16 i16 16t 16s int16 real signed pcm',
+    },
+    's8': {
+        'component_dtype': np.int8,
+        'is_complex': False,
+        'category': 'Real',
+        'description': 'Real 8-bit signed int',
+        'keywords': 's8 ri8 i8 int8 real signed',
+    },
+    'u8': {
+        'component_dtype': np.uint8,
+        'is_complex': False,
+        'category': 'Real',
+        'description': 'Real 8-bit unsigned int',
+        'keywords': 'u8 ru8 uint8 real unsigned',
+    },
+    'audio': {
+        'component_dtype': np.float32,
+        'is_complex': False,
+        'category': 'Audio',
+        'description': 'Audio file (mono real)',
+        'keywords': 'audio aud wav flac ogg aiff pcm sound',
+    },
+    'caudio': {
+        'component_dtype': np.float32,
+        'is_complex': True,
+        'category': 'Audio',
+        'description': 'Audio file (interleaved IQ)',
+        'keywords': 'caudio caud wav flac iq complex audio',
+    },
+    'sigmf': {
+        'component_dtype': None,
+        'is_complex': None,
+        'category': 'Container / Hardware',
+        'description': 'SigMF recording (metadata + data)',
+        'keywords': 'sigmf sigmf-meta sigmf-data metadata container',
+    },
+    'mat': {
+        'component_dtype': None,
+        'is_complex': True,
+        'category': 'Container / Hardware',
+        'description': 'MATLAB / Keysight .mat recording',
+        'keywords': 'mat matlab keysight container',
+    },
+    'r3f': {
+        'component_dtype': None,
+        'is_complex': True,
+        'category': 'Container / Hardware',
+        'description': 'Tektronix RSA .r3f recording',
+        'keywords': 'r3f tektronix rsa signalvu hardware container',
+    },
 }
+
+RAW_BINARY_TYPES = [
+    'complex64', 'complex128', 'cs32', 'cs16', 'cs8', 'cu8',
+    'float32', 'float64', 's16', 's8', 'u8',
+]
+
+FILE_TYPE_CHOICES = list(TYPE_SPECS.keys())
+
+TYPE_CATEGORIES = [
+    'All Categories',
+    'Complex IQ',
+    'Real',
+    'Container / Hardware',
+    'Audio',
+]
+
+TYPE_ALIASES = {
+    # Complex float
+    'complex64': 'complex64', 'np.complex64': 'complex64',
+    'cf32': 'complex64', 'fc32': 'complex64', '32fc': 'complex64', 'cfile': 'complex64',
+    'complex128': 'complex128', 'np.complex128': 'complex128',
+    'cf64': 'complex128', 'fc64': 'complex128', '64fc': 'complex128',
+    # Complex integer
+    'cs32': 'cs32', 'sc32': 'cs32', 'c32': 'cs32', 'ci32': 'cs32',
+    'int32': 'cs32', 'np.int32': 'cs32',
+    'cs16': 'cs16', 'sc16': 'cs16', 'c16': 'cs16', 'ci16': 'cs16',
+    '16tc': 'cs16', '16sc': 'cs16', 'int16': 'cs16', 'np.int16': 'cs16',
+    'cs8': 'cs8', 'sc8': 'cs8', 'c8': 'cs8', 'ci8': 'cs8',
+    'int8': 'cs8', 'np.int8': 'cs8',
+    'cu8': 'cu8', 'uc8': 'cu8', 'uint8': 'cu8', 'np.uint8': 'cu8',
+    # Real float
+    'float32': 'float32', 'np.float32': 'float32', 'f32': 'float32', 'rf32': 'float32', '32f': 'float32',
+    'float64': 'float64', 'np.float64': 'float64', 'f64': 'float64', 'rf64': 'float64', '64f': 'float64',
+    # Real integer
+    's16': 's16', 'ri16': 's16', 'i16': 's16', '16t': 's16', '16s': 's16',
+    'real_int16': 's16', 'int16_real': 's16',
+    's8': 's8', 'ri8': 's8', 'i8': 's8', 'real_int8': 's8', 'int8_real': 's8',
+    'u8': 'u8', 'ru8': 'u8', 'real_uint8': 'u8', 'uint8_real': 'u8',
+    # Audio & container formats
+    'audio': 'audio', 'aud': 'audio',
+    'caudio': 'caudio', 'caud': 'caudio',
+    'sigmf': 'sigmf', 'sigmf-meta': 'sigmf', 'sigmf-data': 'sigmf',
+    'mat': 'mat',
+    'r3f': 'r3f',
+}
+
+# Backwards-compatible map of raw binary type names -> NumPy dtype
+DTYPE_MAP = {
+    'complex64': np.complex64, 'np.complex64': np.complex64,
+    'cf32': np.complex64, 'fc32': np.complex64, '32fc': np.complex64, 'cfile': np.complex64,
+    'complex128': np.complex128, 'np.complex128': np.complex128,
+    'cf64': np.complex128, 'fc64': np.complex128, '64fc': np.complex128,
+    'cs32': np.int32, 'sc32': np.int32, 'c32': np.int32, 'ci32': np.int32,
+    'int32': np.int32, 'np.int32': np.int32,
+    'cs16': np.int16, 'sc16': np.int16, 'c16': np.int16, 'ci16': np.int16,
+    '16tc': np.int16, '16sc': np.int16, 'int16': np.int16, 'np.int16': np.int16,
+    'cs8': np.int8, 'sc8': np.int8, 'c8': np.int8, 'ci8': np.int8,
+    'int8': np.int8, 'np.int8': np.int8,
+    'cu8': np.uint8, 'uc8': np.uint8, 'uint8': np.uint8, 'np.uint8': np.uint8,
+    'float32': np.float32, 'np.float32': np.float32, 'f32': np.float32, 'rf32': np.float32, '32f': np.float32,
+    'float64': np.float64, 'np.float64': np.float64, 'f64': np.float64, 'rf64': np.float64, '64f': np.float64,
+    's16': np.int16, 'ri16': np.int16, 'i16': np.int16, '16t': np.int16, '16s': np.int16,
+    'real_int16': np.int16, 'int16_real': np.int16,
+    's8': np.int8, 'ri8': np.int8, 'i8': np.int8, 'real_int8': np.int8, 'int8_real': np.int8,
+    'u8': np.uint8, 'ru8': np.uint8, 'real_uint8': np.uint8, 'uint8_real': np.uint8,
+}
+
+
+def canonicalize_type_str(type_str):
+    """Return the canonical IQView type key for *type_str* (or None if unknown)."""
+    if not type_str:
+        return None
+    return TYPE_ALIASES.get(str(type_str).strip().lower())
+
+
+def resolve_binary_type(type_str):
+    """
+    Resolve a raw binary type name or alias to ``(component_dtype, is_complex, canonical_name)``.
+
+    ``component_dtype`` is the NumPy scalar dtype of each individual component
+    (e.g. ``np.float32`` for ``complex64`` and ``float32``, ``np.int16`` for both
+    ``cs16`` and ``s16``, ``np.uint8`` for both ``cu8`` and ``u8``).
+
+    Raises ``KeyError`` if *type_str* is not a raw binary sample type.
+    """
+    canon = canonicalize_type_str(type_str)
+    if canon is None or canon not in RAW_BINARY_TYPES:
+        raise KeyError(f"Unsupported raw binary data type: {type_str!r}")
+    spec = TYPE_SPECS[canon]
+    return spec['component_dtype'], bool(spec['is_complex']), canon
+
+
+def normalize_raw_samples(raw_array, dtype, target_float=np.float32):
+    """
+    Convert raw numeric samples read from disk/buffer into normalized floating-point
+    values in ``[-1.0, 1.0]`` (for integer formats) or native-endian floats.
+
+    Works uniformly for both little-endian and big-endian NumPy dtypes
+    (including SigMF ``_le`` / ``_be`` variants).
+    """
+    dt = np.dtype(dtype)
+    kind = dt.kind
+    itemsize = dt.itemsize
+
+    if kind == 'f':
+        return raw_array.astype(target_float, copy=False)
+
+    if kind == 'i':
+        if itemsize == 1:
+            return raw_array.astype(target_float) / target_float(128.0)
+        if itemsize == 2:
+            return raw_array.astype(target_float) / target_float(32768.0)
+        if itemsize == 4:
+            scaled = raw_array.astype(np.float64) / 2147483648.0
+            return scaled.astype(target_float, copy=False)
+        if itemsize == 8:
+            scaled = raw_array.astype(np.float64) / 9223372036854775808.0
+            return scaled.astype(target_float, copy=False)
+
+    if kind == 'u':
+        if itemsize == 1:
+            # RTL-SDR / standard unsigned 8-bit centered around 127.5
+            return (raw_array.astype(target_float) - target_float(127.5)) / target_float(127.5)
+        if itemsize == 2:
+            scaled = (raw_array.astype(np.float64) - 32767.5) / 32767.5
+            return scaled.astype(target_float, copy=False)
+        if itemsize == 4:
+            scaled = (raw_array.astype(np.float64) - 2147483647.5) / 2147483647.5
+            return scaled.astype(target_float, copy=False)
+        if itemsize == 8:
+            scaled = (raw_array.astype(np.float64) - 9223372036854775807.5) / 9223372036854775807.5
+            return scaled.astype(target_float, copy=False)
+
+    return raw_array.astype(target_float, copy=False)
+
 
 # Audio file extensions supported via soundfile (WAV, FLAC, OGG, AIFF, AU, W64,
 # CAF, RF64, MAT-audio …) — mirrors the format coverage of MATLAB's audioread().
@@ -66,6 +304,8 @@ AUDIO_EXTENSIONS = {
     '.wav', '.flac', '.ogg', '.oga', '.aiff', '.aif', '.aifc',
     '.au',  '.snd',  '.w64', '.rf64', '.caf',  '.sd2',
 }
+
+SIGMF_EXTENSIONS = {'.sigmf-meta', '.sigmf-data'}
 
 
 class MatFileFormatError(ValueError):
@@ -78,30 +318,46 @@ class MatFileFormatError(ValueError):
         self.detail = detail
 
 
+class SigMFFileFormatError(ValueError):
+    """
+    Raised when a SigMF recording (.sigmf-meta / .sigmf-data) is missing its
+    companion file, has malformed JSON, or uses an unsupported core:datatype.
+    """
+    def __init__(self, message: str, detail: str = ""):
+        super().__init__(message)
+        self.detail = detail
+
+
 def detect_type_from_ext(path):
     """
-    Detects the data type based on the file extension.
-    Returns the string key (e.g. 'float32'), 'audio' for audio files,
-    or None if unknown.
+    Detects the canonical data type based on the file extension.
+    Checks user-configured extension mappings first, then built-in container
+    and audio fallbacks. Returns a canonical type key (e.g. 'complex64',
+    'cu8', 's16', 'audio', 'sigmf', 'mat', 'r3f') or None if unknown.
     """
     if not path:
         return None
 
     ext = os.path.splitext(path)[1].lower()
 
-    # Audio files are handled by a dedicated loader, not raw binary
-    if ext in AUDIO_EXTENSIONS:
-        return 'audio'
-
-    if ext in ('.r3f', '.mat'):
-        return 'complex64'
-
-    # Load mapping from settings manager dynamically
+    # Load mapping from settings manager dynamically so user overrides take priority
     from iqview.utils.settings_manager import SettingsManager
     sm = SettingsManager()
     mapping = sm.get("core/extension_mapping", {})
+    if isinstance(mapping, dict) and ext in mapping:
+        mapped = mapping[ext]
+        return canonicalize_type_str(mapped) or mapped
 
-    return mapping.get(ext)
+    if ext in SIGMF_EXTENSIONS:
+        return 'sigmf'
+    if ext == '.mat':
+        return 'mat'
+    if ext == '.r3f':
+        return 'r3f'
+    if ext in AUDIO_EXTENSIONS:
+        return 'audio'
+
+    return None
 
 
 def detect_params_from_filename(filename):
@@ -581,3 +837,181 @@ def load_r3f_file(path):
           f"Fc_IF={fc_if/1e6:g} MHz")
 
     return complex_samples.tobytes(), 'complex64', float(complex_fs), float(fc), True
+
+
+def parse_sigmf_datatype(datatype_str: str):
+    """
+    Parse a SigMF ``core:datatype`` string (e.g. ``'cf32_le'``, ``'ci16_le'``,
+    ``'ci8'``, ``'cu8'``, ``'rf64_be'``) into ``(component_dtype, is_complex)``.
+
+    Raises ``SigMFFileFormatError`` on invalid or unsupported datatype strings.
+    """
+    import re
+    if not isinstance(datatype_str, str) or not datatype_str.strip():
+        raise SigMFFileFormatError(
+            "SigMF metadata is missing required 'global.core:datatype' field.",
+            detail="Expected a standard SigMF datatype such as 'cf32_le', 'ci16_le', 'ci8', 'cu8', 'rf32_le', etc."
+        )
+    dt_clean = datatype_str.strip().lower()
+    m = re.match(r'^([cr])([fiu])(8|16|32|64)(?:_(le|be))?$', dt_clean)
+    if not m:
+        raise SigMFFileFormatError(
+            f"Unsupported SigMF core:datatype '{datatype_str}'.",
+            detail=(
+                "IQView supports standard SigMF numeric datatypes matching "
+                "<c|r><f|i|u><8|16|32|64>[_<le|be>] "
+                "(e.g. cf32_le, cf64_le, ci32_le, ci16_le, ci8, cu8, rf32_le, rf64_le, ri16_le, ri8, ru8)."
+            )
+        )
+    comp_flag, kind_flag, bits_str, endian_flag = m.groups()
+    bits = int(bits_str)
+    if kind_flag == 'f' and bits not in (32, 64):
+        raise SigMFFileFormatError(
+            f"Unsupported floating-point bit width in SigMF datatype '{datatype_str}'.",
+            detail="Floating-point SigMF datatypes must be 32-bit or 64-bit (e.g. cf32_le, cf64_le, rf32_le, rf64_le)."
+        )
+    is_complex = (comp_flag == 'c')
+    if bits == 8:
+        endian_prefix = '|'
+    elif endian_flag == 'be':
+        endian_prefix = '>'
+    else:
+        endian_prefix = '<'
+    component_dtype = np.dtype(f'{endian_prefix}{kind_flag}{bits // 8}')
+    return component_dtype, is_complex
+
+
+def load_sigmf_file(path: str):
+    """
+    Resolve and parse a SigMF recording given either its ``.sigmf-meta`` or
+    ``.sigmf-data`` file path.
+
+    Streams directly from the ``.sigmf-data`` file on disk (zero full-file RAM
+    copy), so multi-GB SigMF captures work seamlessly with lazy rendering.
+
+    Returns:
+        tuple: ``(data_path, component_dtype, display_type_str, fs, fc, is_complex, meta)``
+            - ``data_path`` (str): normalized absolute path to the binary ``.sigmf-data`` file
+            - ``component_dtype`` (np.dtype): component NumPy dtype (with endianness)
+            - ``display_type_str`` (str): e.g. ``'sigmf (cf32_le)'``
+            - ``fs`` (float | None): sample rate from ``global.core:sample_rate`` (or filename)
+            - ``fc`` (float | None): center freq from ``captures[0].core:frequency`` (or filename)
+            - ``is_complex`` (bool): True for complex IQ, False for real
+            - ``meta`` (dict): parsed JSON metadata dictionary
+
+    Raises:
+        SigMFFileFormatError: if the metadata/data file is missing, unreadable,
+            or contains invalid fields.
+    """
+    import json
+
+    norm_path = os.path.normpath(os.path.abspath(path))
+    stem, ext = os.path.splitext(norm_path)
+    ext_lower = ext.lower()
+
+    if ext_lower == '.sigmf-meta':
+        meta_path = norm_path
+        default_data_path = stem + '.sigmf-data'
+    elif ext_lower == '.sigmf-data':
+        meta_path = stem + '.sigmf-meta'
+        default_data_path = norm_path
+    else:
+        # Allow explicit -t sigmf on an arbitrary path with companion .sigmf-meta
+        meta_path = stem + '.sigmf-meta'
+        default_data_path = norm_path
+
+    if not os.path.isfile(meta_path):
+        raise SigMFFileFormatError(
+            f"SigMF metadata file not found: '{os.path.basename(meta_path)}'.",
+            detail=(
+                f"Expected metadata file at:\n  {meta_path}\n\n"
+                "A SigMF recording requires a matching .sigmf-meta JSON file alongside .sigmf-data.\n"
+                "If you want to open a raw binary file without metadata, pass an explicit data type "
+                "(e.g. -t complex64, -t cs16, -t cu8)."
+            )
+        )
+
+    try:
+        with open(meta_path, 'r', encoding='utf-8') as f:
+            meta = json.load(f)
+    except Exception as exc:
+        raise SigMFFileFormatError(
+            f"Could not parse SigMF metadata file '{os.path.basename(meta_path)}'.",
+            detail=f"JSON parse error:\n  {exc}"
+        ) from exc
+
+    if not isinstance(meta, dict):
+        raise SigMFFileFormatError(
+            f"Invalid SigMF metadata in '{os.path.basename(meta_path)}'.",
+            detail="Top-level SigMF metadata must be a JSON object with a 'global' section."
+        )
+
+    global_meta = meta.get('global')
+    if not isinstance(global_meta, dict):
+        raise SigMFFileFormatError(
+            f"Missing 'global' object in SigMF metadata '{os.path.basename(meta_path)}'.",
+            detail="SigMF metadata requires a top-level 'global' object containing 'core:datatype'."
+        )
+
+    datatype_str = global_meta.get('core:datatype')
+    component_dtype, is_complex = parse_sigmf_datatype(datatype_str)
+
+    # Resolve companion data path (honor optional core:dataset if provided)
+    dataset_override = global_meta.get('core:dataset')
+    if ext_lower == '.sigmf-data':
+        data_path = norm_path
+    elif isinstance(dataset_override, str) and dataset_override.strip():
+        cand = dataset_override.strip()
+        if not os.path.isabs(cand):
+            cand = os.path.join(os.path.dirname(meta_path), cand)
+        data_path = os.path.normpath(os.path.abspath(cand))
+    else:
+        data_path = os.path.normpath(os.path.abspath(default_data_path))
+
+    if not os.path.isfile(data_path):
+        raise SigMFFileFormatError(
+            f"SigMF data file not found: '{os.path.basename(data_path)}'.",
+            detail=(
+                f"Metadata file '{os.path.basename(meta_path)}' references data file:\n  {data_path}\n\n"
+                "Ensure the matching .sigmf-data file is present in the same directory."
+            )
+        )
+
+    # Extract sample rate and center frequency
+    fs = None
+    raw_fs = global_meta.get('core:sample_rate')
+    if raw_fs is not None:
+        try:
+            fs_val = float(raw_fs)
+            if np.isfinite(fs_val) and fs_val > 0:
+                fs = fs_val
+        except (TypeError, ValueError):
+            pass
+
+    fc = None
+    captures = meta.get('captures')
+    if isinstance(captures, list) and captures:
+        first_cap = captures[0]
+        if isinstance(first_cap, dict) and first_cap.get('core:frequency') is not None:
+            try:
+                fc_val = float(first_cap['core:frequency'])
+                if np.isfinite(fc_val):
+                    fc = fc_val
+            except (TypeError, ValueError):
+                pass
+
+    # Fallback to filename heuristics for any missing fs/fc
+    if fs is None or fc is None:
+        fn_params = detect_params_from_filename(data_path)
+        if fs is None and fn_params.get('fs') is not None:
+            fs = fn_params['fs']
+        if fc is None and fn_params.get('fc') is not None:
+            fc = fn_params['fc']
+
+    display_type = f"sigmf ({datatype_str.strip()})"
+    fs_str = f"{fs / 1e6:g} MHz" if fs is not None else "default"
+    fc_str = f"{fc / 1e6:g} MHz" if fc is not None else "default"
+    print(f"Successfully loaded SigMF recording '{os.path.basename(data_path)}': "
+          f"datatype={datatype_str.strip()}, Fs={fs_str}, Fc={fc_str}")
+
+    return data_path, component_dtype, display_type, fs, fc, is_complex, meta
