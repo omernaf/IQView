@@ -115,6 +115,8 @@ def view(
 
     pg.setConfigOptions(useOpenGL=True, enableExperimental=True, imageAxisOrder="row-major")
     app = QApplication.instance() or QApplication(sys.argv)
+    from iqview.ui.dialog_utils import install_selectable_message_boxes
+    install_selectable_message_boxes(app)
 
     # ------------------------------------------------------------------ #
     # Resolve data_source, data_type, is_complex from the `source` arg    #

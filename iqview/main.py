@@ -463,6 +463,8 @@ def main():
         print(f"Rendering mode forced by CLI: {mode_label}")
     
     app = QApplication(sys.argv)
+    from iqview.ui.dialog_utils import install_selectable_message_boxes
+    install_selectable_message_boxes(app)
     # Fix taskbar/dock grouping on Linux
     app.setDesktopFileName("iqview")
 

@@ -8,11 +8,13 @@ from __future__ import annotations
 
 from typing import Iterable, Optional, Sequence, Tuple
 
-from PyQt6.QtCore import QRect, QSize, Qt
+from PyQt6.QtCore import QEvent, QObject, QRect, QSize, Qt
 from PyQt6.QtWidgets import (
     QApplication,
     QComboBox,
     QDialog,
+    QLabel,
+    QMessageBox,
     QPushButton,
     QSizePolicy,
     QSplitter,
@@ -25,6 +27,40 @@ from .themes import get_compact_dialog_stylesheet
 
 
 _COMPACT_SENTINEL = "/* iqview-compact-dialog */"
+
+
+class _SelectableMessageBoxFilter(QObject):
+    """Application-wide event filter making every QMessageBox message selectable/copyable."""
+
+    _SELECTABLE_FLAGS = (
+        Qt.TextInteractionFlag.TextSelectableByMouse
+        | Qt.TextInteractionFlag.TextSelectableByKeyboard
+    )
+
+    def eventFilter(self, obj, event):
+        if isinstance(obj, QMessageBox) and event.type() in (
+            QEvent.Type.Show,
+            QEvent.Type.Polish,
+        ):
+            obj.setTextInteractionFlags(obj.textInteractionFlags() | self._SELECTABLE_FLAGS)
+            for lbl in obj.findChildren(QLabel):
+                if lbl.objectName() != "qt_msgboxex_icon_label":
+                    lbl.setTextInteractionFlags(
+                        lbl.textInteractionFlags() | self._SELECTABLE_FLAGS
+                    )
+        return False
+
+
+def install_selectable_message_boxes(app: Optional[QApplication] = None) -> None:
+    """Install the idempotent filter enabling text selection & copy on all QMessageBox popups."""
+    target = app or QApplication.instance()
+    if target is None:
+        return
+    if getattr(target, "_iqview_selectable_msgbox_filter", None) is not None:
+        return
+    flt = _SelectableMessageBoxFilter(target)
+    target.installEventFilter(flt)
+    target._iqview_selectable_msgbox_filter = flt
 
 
 def apply_compact_dialog_density(dialog: QDialog) -> None:
