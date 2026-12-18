@@ -141,11 +141,11 @@ class MarkerPanel(QFrame):
         self.mode_btn_layout.addWidget(self.btn_overlay, 0, 4)
 
         # 8. Plugins Mode
-        self.btn_plugins = QPushButton("")
+        self.btn_plugins = DoubleClickButton("")
         self.btn_plugins.setIcon(self._get_icon("plugins"))
         self.btn_plugins.setIconSize(QSize(26, 26))
         self.btn_plugins.setObjectName("mode_btn")
-        self.btn_plugins.setToolTip("Plugins Panel — manage and run plugins")
+        self.btn_plugins.setToolTip("Plugins Panel — manage and run plugins (Double-click for Plugin Studio)")
         self.btn_plugins.setCheckable(True)
         self.mode_btn_layout.addWidget(self.btn_plugins, 1, 4)
 
@@ -182,6 +182,7 @@ class MarkerPanel(QFrame):
         self.btn_marker_time_endless.doubleClicked.connect(lambda: self.markerClearRequested.emit('TIME_ENDLESS'))
         self.btn_marker_freq_endless.doubleClicked.connect(lambda: self.markerClearRequested.emit('FREQ_ENDLESS'))
         self.btn_bpf.doubleClicked.connect(lambda: self.markerClearRequested.emit('FILTER'))
+        self.btn_plugins.doubleClicked.connect(lambda: self.parent_window.open_plugin_studio(initial_tab=0))
 
         # --- Data Display Stack ---
         self.stack = QStackedWidget()
@@ -445,22 +446,26 @@ class MarkerPanel(QFrame):
             "• Full File: entire recording from 0s to end"
         )
 
-        self.btn_plugin_studio = QPushButton("Plugin Studio…")
-        self.btn_plugin_studio.setFixedHeight(24)
-        self.btn_plugin_studio.setStyleSheet("QPushButton { padding: 2px 8px; font-weight: bold; }")
+        self.btn_plugin_studio = QPushButton("")
+        self.btn_plugin_studio.setFixedSize(26, 24)
+        self.btn_plugin_studio.setIconSize(QSize(14, 14))
+        self.btn_plugin_studio.setStyleSheet("QPushButton { padding: 0px; }")
         self.btn_plugin_studio.setToolTip("Open Plugin Studio (Manage & Run, Chain Builder, Template Generator)")
         self.btn_plugin_studio.clicked.connect(lambda: self.parent_window.open_plugin_studio(initial_tab=0))
 
-        self.btn_load_plugin = QPushButton("Load .py...")
-        self.btn_load_plugin.setFixedHeight(24)
-        self.btn_load_plugin.setMinimumWidth(74)
-        self.btn_load_plugin.setStyleSheet("QPushButton { padding: 2px 8px; }")
+        self.btn_load_plugin = QPushButton("")
+        self.btn_load_plugin.setFixedSize(26, 24)
+        self.btn_load_plugin.setIconSize(QSize(14, 14))
+        self.btn_load_plugin.setStyleSheet("QPushButton { padding: 0px; }")
         self.btn_load_plugin.clicked.connect(self.parent_window.load_plugin)
         
-        self.btn_clear_overlays_plugins = QPushButton("Clear All")
-        self.btn_clear_overlays_plugins.setFixedHeight(24)
-        self.btn_clear_overlays_plugins.setMinimumWidth(68)
-        self.btn_clear_overlays_plugins.setStyleSheet("QPushButton { padding: 2px 8px; }")
+        self.btn_clear_overlays_plugins = QPushButton("")
+        self.btn_clear_overlays_plugins.setFixedSize(26, 24)
+        self.btn_clear_overlays_plugins.setIconSize(QSize(14, 14))
+        self.btn_clear_overlays_plugins.setStyleSheet(
+            "QPushButton { border: 1px solid #ff4444; border-radius: 4px; padding: 0px; }"
+            "QPushButton:hover { background: rgba(255,68,68,0.2); }"
+        )
         self.btn_clear_overlays_plugins.clicked.connect(
             lambda: self.parent_window.clear_overlays(_record_undo=True)
         )
@@ -578,7 +583,7 @@ class MarkerPanel(QFrame):
         self.btn_overlay.setToolTip(format_tooltip_with_keybind(
             "Overlay Mode — click or drag to place a shape", _kb("keybinds/overlay_mode", "O")))
         self.btn_plugins.setToolTip(format_tooltip_with_keybind(
-            "Plugins Panel — manage and run plugins", _kb("keybinds/plugins_mode", "P")))
+            "Plugins Panel — manage and run plugins (Double-click for Plugin Studio)", _kb("keybinds/plugins_mode", "P")))
 
         if hasattr(self, 'btn_lock_m1'):
             self.btn_lock_m1.setToolTip(format_tooltip_with_keybind("Lock Marker 1", _kb("keybinds/lock_m1", "1")))
@@ -1467,6 +1472,15 @@ class MarkerPanel(QFrame):
         if hasattr(self, 'btn_clear_overlays_overlay'):
             from .widgets import make_monochrome_svg_icon
             self.btn_clear_overlays_overlay.setIcon(make_monochrome_svg_icon("clear_all", "#ff4444", 14))
+        if hasattr(self, 'btn_plugin_studio'):
+            from .widgets import make_monochrome_svg_icon
+            self.btn_plugin_studio.setIcon(make_monochrome_svg_icon("plugin_studio", p.text_main, 14))
+        if hasattr(self, 'btn_load_plugin'):
+            from .widgets import make_monochrome_svg_icon
+            self.btn_load_plugin.setIcon(make_monochrome_svg_icon("load_plugin", p.text_main, 14))
+        if hasattr(self, 'btn_clear_overlays_plugins'):
+            from .widgets import make_monochrome_svg_icon
+            self.btn_clear_overlays_plugins.setIcon(make_monochrome_svg_icon("clear_all", "#ff4444", 14))
 
         # Re-theme plugin row icons on live theme switch
         if hasattr(self, '_plugin_rows') and self._plugin_rows:

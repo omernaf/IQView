@@ -1355,6 +1355,17 @@ _MONOCHROME_SVG_PATHS = {
         '<path d="M5.1 10.6L3.8 12.1M7.0 11.8L5.8 13.2" '
         'stroke="{c}" stroke-width="1.3" stroke-linecap="round"/>'
     ),
+    "plugin_studio": (
+        '<path d="M5.6 2.5a1.5 1.5 0 0 1 3 0h2.9a1 1 0 0 1 1 1v2.9a1.5 1.5 0 0 1 0 3v2.9'
+        'a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1V9.4a1.5 1.5 0 0 0 0-3V3.5a1 1 0 0 1 1-1h2.1z" '
+        'fill="{c}" fill-opacity="0.12" stroke="{c}" stroke-width="1.35" stroke-linejoin="round"/>'
+    ),
+    "load_plugin": (
+        '<path d="M8.0 10.2V2.4M5.2 5.2L8.0 2.4l2.8 2.8" '
+        'fill="none" stroke="{c}" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"/>'
+        '<path d="M2.4 9.6v2.6a1.4 1.4 0 0 0 1.4 1.4h8.4a1.4 1.4 0 0 0 1.4-1.4V9.6" '
+        'fill="none" stroke="{c}" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/>'
+    ),
 }
 
 
