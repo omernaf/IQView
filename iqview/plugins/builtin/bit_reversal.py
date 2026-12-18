@@ -21,7 +21,7 @@ PLUGIN_DESCRIPTION       = (
     "Reverses the bit order within each chunk of N bits (default N=8 for byte endianness, "
     "or 4 for nibble, 16 for word) to convert between LSB-first and MSB-first bit order."
 )
-PLUGIN_CATEGORY          = "Bit Manipulation"
+PLUGIN_CATEGORY          = "Bit Processing"
 PLUGIN_NEEDS_WIDEBAND_IQ = False
 
 PLUGIN_DOC = """# Bit Reversal (rev8)

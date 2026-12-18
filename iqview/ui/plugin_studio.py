@@ -27,7 +27,7 @@ import re
 from typing import Any, Dict, List, Optional
 
 from PyQt6.QtCore import Qt, QSize, QEvent
-from PyQt6.QtGui import QFont
+from PyQt6.QtGui import QBrush, QColor, QFont
 from PyQt6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
@@ -55,6 +55,8 @@ from PyQt6.QtWidgets import (
     QTableWidget,
     QTableWidgetItem,
     QTextBrowser,
+    QTreeWidget,
+    QTreeWidgetItem,
     QVBoxLayout,
     QWidget,
 )
@@ -68,6 +70,29 @@ from .dialog_utils import (
 )
 from .marker_panel import PluginDocDialog, ScientificNumberEdit, setup_preset_overrides
 from .themes import get_palette, get_scrollbar_stylesheet, get_splitter_stylesheet
+
+
+PLUGIN_CATEGORY_ORDER = (
+    "Detection",
+    "Post-Processing",
+    "Demodulation",
+    "Bit Processing",
+    "Analysis",
+    "Export & Integration",
+)
+_CATEGORY_RANK = {cat.lower(): i for i, cat in enumerate(PLUGIN_CATEGORY_ORDER)}
+
+
+def _normalize_category(raw: Any) -> str:
+    cat = str(raw or "").strip()
+    return cat if cat else "General"
+
+
+def _category_sort_key(cat: str) -> tuple:
+    low = cat.lower()
+    if low in _CATEGORY_RANK:
+        return (0, _CATEGORY_RANK[low], low)
+    return (1, 0, low)
 
 
 class PluginStudioDialog(QDialog):
@@ -94,6 +119,8 @@ class PluginStudioDialog(QDialog):
 
         self._selected_manage_plugin: Optional[str] = None
         self._manage_param_widgets: Dict[str, QWidget] = {}
+        self._collapsed_manage_cats: set[str] = set()
+        self._collapsed_chain_cats: set[str] = set()
 
         # Chain builder state: list of {"target": str, "params": dict}
         self._chain_steps: List[Dict[str, Any]] = []
@@ -141,7 +168,8 @@ class PluginStudioDialog(QDialog):
             f"QTabBar::tab:selected {{ background-color: {p.bg_main}; color: {p.accent}; font-weight: bold; border-bottom-color: {p.bg_main}; }}"
             f"QGroupBox {{ background-color: {p.bg_main}; border: 1px solid {p.border}; border-radius: 6px; margin-top: 8px; padding-top: 10px; font-weight: bold; color: {p.text_header}; }}"
             f"QGroupBox::title {{ subcontrol-origin: margin; left: 10px; padding: 0 4px; background-color: {p.bg_main}; color: {p.text_header}; }}"
-            f"QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox, QPlainTextEdit, QListWidget, QTableWidget {{ background-color: {p.bg_input}; color: {p.text_main}; border: 1px solid {p.border}; border-radius: 4px; padding: 4px; }}"
+            f"QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox, QPlainTextEdit, QListWidget, QTreeWidget, QTableWidget {{ background-color: {p.bg_input}; color: {p.text_main}; border: 1px solid {p.border}; border-radius: 4px; padding: 4px; }}"
+            f"QTreeWidget::item {{ padding: 2px 4px; }}"
             f"QHeaderView::section {{ background-color: {p.bg_widget}; color: {p.text_header}; border: 1px solid {p.border}; padding: 4px; }}"
             f"QPushButton {{ background-color: {p.bg_widget}; color: {p.text_main}; border: 1px solid {p.border}; border-radius: 4px; padding: 5px 10px; }}"
             f"QPushButton:hover {{ border-color: {p.accent}; background-color: {p.border_light}; }}"
@@ -212,23 +240,26 @@ class PluginStudioDialog(QDialog):
         self.ed_search.setPlaceholderText("Search plugins…")
         self.ed_search.textChanged.connect(lambda _: self._populate_manage_list())
 
-        from .widgets import make_monochrome_svg_icon
-        star_gold = "#d49000" if self._theme == "Light" else "#f5b800"
         self.cb_filter_type = QComboBox()
         self.cb_filter_type.setIconSize(QSize(13, 13))
-        self.cb_filter_type.addItem("All Types", userData="all")
-        self.cb_filter_type.addItem("Built-In", userData="builtin")
-        self.cb_filter_type.addItem("Chains", userData="chain")
-        self.cb_filter_type.addItem("Custom (.py)", userData="custom")
-        self.cb_filter_type.addItem(make_monochrome_svg_icon("star", star_gold, 13), "Favorites", userData="pinned")
+        self.cb_filter_type.setToolTip("Filter plugins by category or favorites")
         self.cb_filter_type.currentIndexChanged.connect(lambda _: self._populate_manage_list())
 
         filter_row.addWidget(self.ed_search, 1)
         filter_row.addWidget(self.cb_filter_type)
         left_layout.addLayout(filter_row)
 
-        self.list_manage_plugins = QListWidget()
+        self.list_manage_plugins = QTreeWidget()
+        self.list_manage_plugins.setHeaderHidden(True)
+        self.list_manage_plugins.setColumnCount(1)
+        self.list_manage_plugins.setIndentation(14)
+        self.list_manage_plugins.setAnimated(True)
+        self.list_manage_plugins.setRootIsDecorated(True)
+        self.list_manage_plugins.setExpandsOnDoubleClick(True)
+        self.list_manage_plugins.setIconSize(QSize(13, 13))
         self.list_manage_plugins.currentItemChanged.connect(self._on_manage_selection_changed)
+        self.list_manage_plugins.itemCollapsed.connect(self._on_manage_cat_collapsed)
+        self.list_manage_plugins.itemExpanded.connect(self._on_manage_cat_expanded)
         left_layout.addWidget(self.list_manage_plugins, 1)
 
         left_btns = QHBoxLayout()
@@ -501,8 +532,11 @@ class PluginStudioDialog(QDialog):
         fields_row.addWidget(self.ed_chain_name, 2)
 
         fields_row.addWidget(QLabel("Category:"))
-        self.ed_chain_category = QLineEdit("Chains")
-        self.ed_chain_category.setMinimumWidth(110)
+        self.ed_chain_category = QComboBox()
+        self.ed_chain_category.setEditable(True)
+        self.ed_chain_category.addItems(list(PLUGIN_CATEGORY_ORDER) + ["Chains", "Custom"])
+        self.ed_chain_category.setCurrentText("Chains")
+        self.ed_chain_category.setMinimumWidth(130)
         fields_row.addWidget(self.ed_chain_category, 1)
 
         fields_row.addWidget(QLabel("Description:"))
@@ -522,8 +556,16 @@ class PluginStudioDialog(QDialog):
         col1 = QGroupBox("1. Available Plugins (Double-click to add)")
         col1.setMinimumWidth(185)
         col1_layout = QVBoxLayout(col1)
-        self.list_available_for_chain = QListWidget()
-        self.list_available_for_chain.itemDoubleClicked.connect(lambda _: self._on_add_step_to_chain())
+        self.list_available_for_chain = QTreeWidget()
+        self.list_available_for_chain.setHeaderHidden(True)
+        self.list_available_for_chain.setColumnCount(1)
+        self.list_available_for_chain.setIndentation(14)
+        self.list_available_for_chain.setAnimated(True)
+        self.list_available_for_chain.setRootIsDecorated(True)
+        self.list_available_for_chain.setIconSize(QSize(13, 13))
+        self.list_available_for_chain.itemDoubleClicked.connect(self._on_available_chain_item_double_clicked)
+        self.list_available_for_chain.itemCollapsed.connect(self._on_chain_cat_collapsed)
+        self.list_available_for_chain.itemExpanded.connect(self._on_chain_cat_expanded)
         col1_layout.addWidget(self.list_available_for_chain, 1)
 
         btn_add_step = QPushButton("Add Selected Plugin to Pipeline")
@@ -661,9 +703,12 @@ class PluginStudioDialog(QDialog):
         top_form.addWidget(self.cb_template_type, 0, 1)
 
         top_form.addWidget(QLabel("Category:"), 0, 2)
-        self.ed_tpl_category = QLineEdit("Custom")
-        self.ed_tpl_category.setMinimumWidth(120)
-        self.ed_tpl_category.textChanged.connect(self._update_template_code_preview)
+        self.ed_tpl_category = QComboBox()
+        self.ed_tpl_category.setEditable(True)
+        self.ed_tpl_category.addItems(list(PLUGIN_CATEGORY_ORDER) + ["Custom"])
+        self.ed_tpl_category.setCurrentText("Custom")
+        self.ed_tpl_category.setMinimumWidth(135)
+        self.ed_tpl_category.currentTextChanged.connect(self._update_template_code_preview)
         top_form.addWidget(self.ed_tpl_category, 0, 3)
 
         top_form.addWidget(QLabel("Name:"), 1, 0)
@@ -783,7 +828,71 @@ class PluginStudioDialog(QDialog):
         self._populate_manage_list(select_plugin=select_plugin)
         self._populate_chain_available_list()
 
+    def _make_category_header_item(self, cat: str, count: int) -> QTreeWidgetItem:
+        """Create a styled, non-selectable bold category group header."""
+        header = QTreeWidgetItem([f"{cat} ({count})"])
+        header.setFlags(Qt.ItemFlag.ItemIsEnabled)
+        header.setData(0, Qt.ItemDataRole.UserRole, None)
+        header.setData(0, Qt.ItemDataRole.UserRole + 1, cat)
+        font = header.font(0)
+        font.setBold(True)
+        header.setFont(0, font)
+        header.setForeground(0, QBrush(QColor(self.palette_obj.accent)))
+        header.setBackground(0, QBrush(QColor(self.palette_obj.bg_widget)))
+        return header
+
+    def _on_manage_cat_collapsed(self, item: QTreeWidgetItem) -> None:
+        if self.ed_search.text().strip():
+            return
+        cat = item.data(0, Qt.ItemDataRole.UserRole + 1)
+        if cat:
+            self._collapsed_manage_cats.add(str(cat))
+
+    def _on_manage_cat_expanded(self, item: QTreeWidgetItem) -> None:
+        cat = item.data(0, Qt.ItemDataRole.UserRole + 1)
+        if cat:
+            self._collapsed_manage_cats.discard(str(cat))
+
+    def _on_chain_cat_collapsed(self, item: QTreeWidgetItem) -> None:
+        cat = item.data(0, Qt.ItemDataRole.UserRole + 1)
+        if cat:
+            self._collapsed_chain_cats.add(str(cat))
+
+    def _on_chain_cat_expanded(self, item: QTreeWidgetItem) -> None:
+        cat = item.data(0, Qt.ItemDataRole.UserRole + 1)
+        if cat:
+            self._collapsed_chain_cats.discard(str(cat))
+
+    def _refresh_category_filter_options(self) -> None:
+        """Rebuild the Manage & Run Category filter dropdown from loaded plugins."""
+        loaded = getattr(self.parent_window, "_loaded_plugins", {})
+        cats = sorted(
+            {_normalize_category(info.get("category")) for info in loaded.values()},
+            key=_category_sort_key,
+        )
+        prev_data = self.cb_filter_type.currentData()
+
+        from .widgets import make_monochrome_svg_icon
+        star_gold = "#d49000" if self._theme == "Light" else "#f5b800"
+
+        self.cb_filter_type.blockSignals(True)
+        self.cb_filter_type.clear()
+        self.cb_filter_type.addItem("All Categories", userData="all")
+        self.cb_filter_type.addItem(make_monochrome_svg_icon("star", star_gold, 13), "Favorites", userData="pinned")
+        for cat in cats:
+            self.cb_filter_type.addItem(cat, userData=("cat", cat))
+
+        restore_idx = 0
+        if prev_data is not None:
+            for i in range(self.cb_filter_type.count()):
+                if self.cb_filter_type.itemData(i) == prev_data:
+                    restore_idx = i
+                    break
+        self.cb_filter_type.setCurrentIndex(restore_idx)
+        self.cb_filter_type.blockSignals(False)
+
     def _populate_manage_list(self, select_plugin: Optional[str] = None) -> None:
+        self._refresh_category_filter_options()
         target_sel = select_plugin or self._selected_manage_plugin
         search_q = self.ed_search.text().strip().lower()
         ftype = self.cb_filter_type.currentData() or "all"
@@ -801,30 +910,18 @@ class PluginStudioDialog(QDialog):
         self.list_manage_plugins.clear()
 
         loaded = getattr(self.parent_window, "_loaded_plugins", {})
-        # Sort: Favorites on top (alphabetical), followed by remaining plugins (alphabetical)
-        sorted_plugins = sorted(
-            loaded.items(),
-            key=lambda item: (0 if item[0] in pinned else 1, item[0].lower()),
-        )
-        selected_row = 0
-        row_idx = 0
+        grouped: Dict[str, List[tuple]] = {}
 
-        for name, info in sorted_plugins:
-            is_builtin = bool(info.get("builtin", False))
-            is_chain = info.get("chain") is not None
+        for name, info in loaded.items():
             is_pin = name in pinned
+            cat = _normalize_category(info.get("category"))
 
-            if ftype == "builtin" and not is_builtin:
-                continue
-            if ftype == "chain" and not is_chain:
-                continue
-            if ftype == "custom" and (is_builtin or is_chain):
-                continue
             if ftype == "pinned" and not is_pin:
+                continue
+            if isinstance(ftype, tuple) and ftype[0] == "cat" and cat != ftype[1]:
                 continue
 
             desc = str(info.get("description", "") or "")
-            cat = str(info.get("category", "") or "")
             if search_q and (
                 search_q not in name.lower()
                 and search_q not in desc.lower()
@@ -832,30 +929,53 @@ class PluginStudioDialog(QDialog):
             ):
                 continue
 
-            from .widgets import make_monochrome_svg_icon
-            badge = "Chain" if is_chain else ("Built-In" if is_builtin else "Custom")
-            cnt = ov_counts.get(name, 0)
-            cnt_suffix = f"  ({cnt} overlays)" if cnt > 0 else ""
+            grouped.setdefault(cat, []).append((name, info))
 
-            item = QListWidgetItem(f"{name}  [{badge}]{cnt_suffix}")
-            if is_pin:
-                star_gold = "#d49000" if self._theme == "Light" else "#f5b800"
-                self.list_manage_plugins.setIconSize(QSize(13, 13))
-                item.setIcon(make_monochrome_svg_icon("star", star_gold, 13))
-            item.setData(Qt.ItemDataRole.UserRole, name)
-            tip_parts = [part for part in (desc, str(info.get("path") or "")) if part]
-            if tip_parts:
-                item.setToolTip("\n".join(tip_parts))
-            self.list_manage_plugins.addItem(item)
+        from .widgets import make_monochrome_svg_icon
+        star_gold = "#d49000" if self._theme == "Light" else "#f5b800"
+        star_icon = make_monochrome_svg_icon("star", star_gold, 13)
 
-            if target_sel and name == target_sel:
-                selected_row = row_idx
-            row_idx += 1
+        first_plugin_item: Optional[QTreeWidgetItem] = None
+        selected_item: Optional[QTreeWidgetItem] = None
 
-        if self.list_manage_plugins.count() > 0:
-            self.list_manage_plugins.setCurrentRow(selected_row)
+        for cat in sorted(grouped.keys(), key=_category_sort_key):
+            entries = sorted(
+                grouped[cat],
+                key=lambda item: (0 if item[0] in pinned else 1, item[0].lower()),
+            )
+            header = self._make_category_header_item(cat, len(entries))
+            self.list_manage_plugins.addTopLevelItem(header)
+
+            for name, info in entries:
+                is_pin = name in pinned
+                desc = str(info.get("description", "") or "")
+                cnt = ov_counts.get(name, 0)
+                cnt_suffix = f"  ({cnt} overlays)" if cnt > 0 else ""
+
+                child = QTreeWidgetItem([f"{name}{cnt_suffix}"])
+                if is_pin:
+                    child.setIcon(0, star_icon)
+                child.setData(0, Qt.ItemDataRole.UserRole, name)
+                tip_parts = [part for part in (desc, str(info.get("path") or "")) if part]
+                if tip_parts:
+                    child.setToolTip(0, "\n".join(tip_parts))
+                header.addChild(child)
+
+                if first_plugin_item is None:
+                    first_plugin_item = child
+                if target_sel and name == target_sel:
+                    selected_item = child
+
+            expand_cat = bool(search_q) or (ftype != "all") or (cat not in self._collapsed_manage_cats)
+            header.setExpanded(expand_cat)
+
+        choose = selected_item or first_plugin_item
+        if choose is not None:
+            if choose.parent() is not None:
+                choose.parent().setExpanded(True)
+            self.list_manage_plugins.setCurrentItem(choose)
             self.list_manage_plugins.blockSignals(False)
-            self._on_manage_selection_changed(self.list_manage_plugins.currentItem(), None)
+            self._on_manage_selection_changed(choose, None)
         else:
             self.list_manage_plugins.blockSignals(False)
             if self._source_dirty and not self._confirm_discard_source():
@@ -871,10 +991,10 @@ class PluginStudioDialog(QDialog):
             self._rebuild_manage_params_form("", {})
             self._rebuild_manage_doc_html("", {})
 
-    def _on_manage_selection_changed(self, current: Optional[QListWidgetItem], _prev) -> None:
+    def _on_manage_selection_changed(self, current: Optional[QTreeWidgetItem], _prev) -> None:
         if current is None:
             return
-        name = current.data(Qt.ItemDataRole.UserRole)
+        name = current.data(0, Qt.ItemDataRole.UserRole)
         if not name:
             return
         info = self.parent_window._loaded_plugins.get(name, {})
@@ -967,11 +1087,18 @@ class PluginStudioDialog(QDialog):
         prev = self._source_plugin_name
         self.list_manage_plugins.blockSignals(True)
         restored = False
-        for i in range(self.list_manage_plugins.count()):
-            item = self.list_manage_plugins.item(i)
-            if item is not None and item.data(Qt.ItemDataRole.UserRole) == prev:
-                self.list_manage_plugins.setCurrentRow(i)
-                restored = True
+        for i in range(self.list_manage_plugins.topLevelItemCount()):
+            cat_item = self.list_manage_plugins.topLevelItem(i)
+            if cat_item is None:
+                continue
+            for j in range(cat_item.childCount()):
+                child = cat_item.child(j)
+                if child is not None and child.data(0, Qt.ItemDataRole.UserRole) == prev:
+                    cat_item.setExpanded(True)
+                    self.list_manage_plugins.setCurrentItem(child)
+                    restored = True
+                    break
+            if restored:
                 break
         self.list_manage_plugins.blockSignals(False)
         if restored:
@@ -1593,35 +1720,51 @@ class PluginStudioDialog(QDialog):
         loaded = getattr(self.parent_window, "_loaded_plugins", {})
         pinned = self._get_pinned_set()
 
-        # Sort: Favorites on top (alphabetical), followed by remaining plugins (alphabetical)
-        sorted_plugins = sorted(
-            loaded.items(),
-            key=lambda item: (0 if item[0] in pinned else 1, item[0].lower()),
-        )
+        from .widgets import make_monochrome_svg_icon
+        star_gold = "#d49000" if self._theme == "Light" else "#f5b800"
+        star_icon = make_monochrome_svg_icon("star", star_gold, 13)
+
+        grouped: Dict[str, List[tuple]] = {}
+        chain_items: List[tuple] = []
+        for name, info in loaded.items():
+            if info.get("chain") is not None:
+                chain_items.append((name, info))
+                continue
+            cat = _normalize_category(info.get("category"))
+            grouped.setdefault(cat, []).append((name, info))
 
         selected_idx = 0
-        c_idx = 1
-        for name, info in sorted_plugins:
-            if info.get("chain") is not None:
-                self.cb_load_existing_chain.addItem(f"{name} [Chain]", userData=name)
-                if self._editing_chain_orig_name and name == self._editing_chain_orig_name:
-                    selected_idx = c_idx
-                c_idx += 1
-                continue
-            from .widgets import make_monochrome_svg_icon
-            cat = info.get("category", "General")
-            item = QListWidgetItem(f"{name}  [{cat}]")
-            if name in pinned:
-                star_gold = "#d49000" if self._theme == "Light" else "#f5b800"
-                self.list_available_for_chain.setIconSize(QSize(13, 13))
-                item.setIcon(make_monochrome_svg_icon("star", star_gold, 13))
-            item.setData(Qt.ItemDataRole.UserRole, name)
-            if info.get("description"):
-                item.setToolTip(str(info["description"]))
-            self.list_available_for_chain.addItem(item)
+        for c_idx, (name, _info) in enumerate(
+            sorted(chain_items, key=lambda item: (0 if item[0] in pinned else 1, item[0].lower())),
+            start=1,
+        ):
+            self.cb_load_existing_chain.addItem(f"{name} [Chain]", userData=name)
+            if self._editing_chain_orig_name and name == self._editing_chain_orig_name:
+                selected_idx = c_idx
+
+        for cat in sorted(grouped.keys(), key=_category_sort_key):
+            entries = sorted(
+                grouped[cat],
+                key=lambda item: (0 if item[0] in pinned else 1, item[0].lower()),
+            )
+            header = self._make_category_header_item(cat, len(entries))
+            self.list_available_for_chain.addTopLevelItem(header)
+            for name, info in entries:
+                child = QTreeWidgetItem([name])
+                if name in pinned:
+                    child.setIcon(0, star_icon)
+                child.setData(0, Qt.ItemDataRole.UserRole, name)
+                if info.get("description"):
+                    child.setToolTip(0, str(info["description"]))
+                header.addChild(child)
+            header.setExpanded(cat not in self._collapsed_chain_cats)
 
         self.cb_load_existing_chain.setCurrentIndex(selected_idx)
         self.cb_load_existing_chain.blockSignals(False)
+
+    def _on_available_chain_item_double_clicked(self, item: QTreeWidgetItem, _col: int) -> None:
+        if item is not None and item.data(0, Qt.ItemDataRole.UserRole):
+            self._on_add_step_to_chain()
 
     def _update_editing_chain_status(self) -> None:
         p = self.palette_obj
@@ -1657,7 +1800,7 @@ class PluginStudioDialog(QDialog):
         self._editing_chain_path = info.get("path")
         chain_obj: PluginChain = info["chain"]
         self.ed_chain_name.setText(chain_obj.name or chain_name)
-        self.ed_chain_category.setText(chain_obj.category or "Chains")
+        self.ed_chain_category.setCurrentText(chain_obj.category or "Chains")
         self.ed_chain_desc.setText(chain_obj.description or "")
 
         self._active_chain_step_idx = -1
@@ -1683,7 +1826,7 @@ class PluginStudioDialog(QDialog):
         self._editing_chain_orig_name = None
         self._editing_chain_path = None
         self.ed_chain_name.setText("Custom Detection & Demod Chain")
-        self.ed_chain_category.setText("Chains")
+        self.ed_chain_category.setCurrentText("Chains")
         self.ed_chain_desc.setText("Multi-step RF detection and analysis pipeline.")
         self._active_chain_step_idx = -1
         self._chain_steps.clear()
@@ -1763,7 +1906,7 @@ class PluginStudioDialog(QDialog):
         item = self.list_available_for_chain.currentItem()
         if item is None:
             return
-        target_name = item.data(Qt.ItemDataRole.UserRole)
+        target_name = item.data(0, Qt.ItemDataRole.UserRole)
         if not target_name:
             return
 
@@ -1880,7 +2023,7 @@ class PluginStudioDialog(QDialog):
             QMessageBox.warning(self, "Empty Chain", "Please add at least one plugin step to the chain.")
             return None
         name = self.ed_chain_name.text().strip() or "Custom Plugin Chain"
-        cat = self.ed_chain_category.text().strip() or "Chains"
+        cat = self.ed_chain_category.currentText().strip() or "Chains"
         desc = self.ed_chain_desc.text().strip()
 
         chain = PluginChain(name=name, description=desc, category=cat)
@@ -2060,7 +2203,7 @@ class PluginStudioDialog(QDialog):
 
         name, cat, desc, rows = presets.get(tpl_id, presets["blank"])
         self.ed_tpl_name.setText(name)
-        self.ed_tpl_category.setText(cat)
+        self.ed_tpl_category.setCurrentText(cat)
         self.ed_tpl_desc.setText(desc)
 
         for r_vals in rows:
@@ -2093,7 +2236,7 @@ class PluginStudioDialog(QDialog):
     def _update_template_code_preview(self) -> None:
         tpl_id = self.cb_template_type.currentData() or "blank"
         name = self.ed_tpl_name.text().strip() or "My Custom Plugin"
-        cat = self.ed_tpl_category.text().strip() or "Custom"
+        cat = self.ed_tpl_category.currentText().strip() or "Custom"
         desc = self.ed_tpl_desc.text().strip() or ""
 
         params_dict_lines = ["PLUGIN_PARAMS = {"]
@@ -2319,7 +2462,7 @@ PLUGIN_DOC = """# {name}
         m_wb = re.search(r'PLUGIN_NEEDS_WIDEBAND_IQ\s*=\s*(True|False)', code_text)
 
         name = m_name.group(1) if m_name else (self.ed_tpl_name.text().strip() or "Custom Plugin")
-        cat = m_cat.group(1) if m_cat else (self.ed_tpl_category.text().strip() or "Custom")
+        cat = m_cat.group(1) if m_cat else (self.ed_tpl_category.currentText().strip() or "Custom")
         iq_mode = (
             "Wideband IQ"
             if (not m_wb or m_wb.group(1) == "True")

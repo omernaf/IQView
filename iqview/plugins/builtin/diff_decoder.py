@@ -23,7 +23,7 @@ PLUGIN_DESCRIPTION       = (
     "Decodes transition-encoded bitstreams (NRZ-M / NRZ-S), mapping bit flips to '1' "
     "and constant levels to '0' with a configurable initial reference bit."
 )
-PLUGIN_CATEGORY          = "Bit Manipulation"
+PLUGIN_CATEGORY          = "Bit Processing"
 PLUGIN_NEEDS_WIDEBAND_IQ = False
 
 PLUGIN_DOC = """# Differential Decoder
