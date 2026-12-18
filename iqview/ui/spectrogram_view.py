@@ -283,7 +283,7 @@ class SpectrogramView(QWidget):
 
         self._applied_waterfall = current_waterfall
 
-        # Transpose cached zoom_history QRectF entries when X/Y axes swap so Ctrl+Z
+        # Transpose cached zoom QRectF entries when X/Y axes swap so Ctrl+Z
         # undo zoom continues restoring valid (time, freq) regions after toggling Waterfall.
         if prev_was_waterfall != current_waterfall and self.parent_window is not None:
             hist = getattr(self.parent_window, 'zoom_history', None)
@@ -292,6 +292,13 @@ class SpectrogramView(QWidget):
                     QRectF(r.y(), r.x(), r.height(), r.width()) if isinstance(r, QRectF) else r
                     for r in hist
                 ]
+            undo_stack = getattr(self.parent_window, '_undo_stack', None)
+            if isinstance(undo_stack, list) and undo_stack:
+                for entry in undo_stack:
+                    if isinstance(entry, dict) and entry.get("type") == "zoom_1row":
+                        r = entry.get("rect")
+                        if isinstance(r, QRectF):
+                            entry["rect"] = QRectF(r.y(), r.x(), r.height(), r.width())
 
         self.view_box.setLimits(xMin=None, xMax=None, yMin=None, yMax=None)
         self._apply_axis_labels()

@@ -511,7 +511,7 @@ class SettingsDialog(QDialog):
                 ("Zoom Mode (Hold):", "keybinds/zoom_mode"),
                 ("Free Move / Pan Mode (Hold):", "keybinds/move_mode"),
                 ("Reset Zoom (Home):", "keybinds/reset_zoom"),
-                ("Undo Zoom:", "keybinds/undo_zoom"),
+                ("Undo (Zoom / Overlay):", "keybinds/undo_zoom"),
                 ("Clear Active Markers / Overlays:", "keybinds/clear_markers"),
                 ("Open Settings:", "keybinds/open_settings"),
                 ("Open Log Viewer:", "keybinds/open_logs"),

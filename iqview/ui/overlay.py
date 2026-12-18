@@ -655,6 +655,7 @@ class OverlayItem(pg.GraphicsObject):
         # Drag & selection state
         self._drag_mode: Optional[str] = None   # None | 'move' | handle role
         self._drag_last: Optional[QPointF] = None
+        self._drag_before: Optional[Dict[str, Any]] = None
         self._hover_handle: Optional[str] = None
         self._hovered: bool = False
         self._selected: bool = False
@@ -827,6 +828,10 @@ class OverlayItem(pg.GraphicsObject):
             return
         if self._on_selected:
             self._on_selected(self.overlay.id)
+        self._drag_before = {
+            "points": list(self.overlay.points),
+            "center": tuple(self.overlay.center) if self.overlay.center else None,
+        }
         self._drag_last = pos
         event.accept()
 
@@ -847,9 +852,13 @@ class OverlayItem(pg.GraphicsObject):
         event.accept()
 
     def mouseReleaseEvent(self, event) -> None:
+        before_geom = self._drag_before
+        self._drag_before = None
         if self._drag_mode is not None and self._on_geometry_changed:
             o = self.overlay
-            self._on_geometry_changed(o.id, points=o.points, center=o.center)
+            self._on_geometry_changed(
+                o.id, points=o.points, center=o.center, _before_geom=before_geom
+            )
         self._drag_mode = None
         self._drag_last = None
         event.accept()

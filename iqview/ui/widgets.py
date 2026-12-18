@@ -858,6 +858,8 @@ class CustomViewBox(pg.ViewBox):
                         if hasattr(self.ui_controller, 'push_multirow_zoom_state'):
                             self.ui_controller.push_multirow_zoom_state()
                         self.ui_controller._multirow_right_dragging = True
+                    elif hasattr(self.ui_controller, 'push_zoom_state'):
+                        self.ui_controller.push_zoom_state(self.viewRect())
                     elif hasattr(self.ui_controller, 'zoom_history'):
                         self.ui_controller.zoom_history.append(self.viewRect())
 
@@ -982,7 +984,7 @@ class CustomViewBox(pg.ViewBox):
 
                 del_act = menu.addAction("Delete Overlay")
                 del_act.triggered.connect(
-                    lambda _c=False, oid=top_ov.id: self.ui_controller.remove_overlay(oid)
+                    lambda _c=False, oid=top_ov.id: self.ui_controller.remove_overlay(oid, _record_undo=True)
                 )
 
                 if len(hit_overlays) > 1:

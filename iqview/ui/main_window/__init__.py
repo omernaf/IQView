@@ -100,6 +100,7 @@ class SpectrogramWindow(QMainWindow, UIComponentsMixin, MarkerManagerMixin, Over
         self.zoom_mode = False
         self.is_first_load = True
         self.zoom_history = []
+        self._undo_stack = []
         self._last_lazy_enabled = self._lazy_enabled
         
         self.grid_time_enabled = False
@@ -316,7 +317,7 @@ class SpectrogramWindow(QMainWindow, UIComponentsMixin, MarkerManagerMixin, Over
             if getattr(self, 'interaction_mode', None) in ('OVERLAY', 'PLUGINS'):
                 sel_id = getattr(self, 'selected_overlay_id', None)
                 if sel_id and hasattr(self, 'remove_overlay'):
-                    self.remove_overlay(sel_id)
+                    self.remove_overlay(sel_id, _record_undo=True)
                     event.accept()
                     return
 

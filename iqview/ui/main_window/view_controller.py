@@ -612,7 +612,7 @@ class ViewControllerMixin:
         elif hasattr(self, 'spectrogram_stack') and self.spectrogram_stack.currentIndex() == 1:
             self.multi_row_view.reset_zoom()
         else:
-            self.zoom_history.append(self.spectrogram_view.plot_item.viewRect())
+            self.push_zoom_state()
             self._zoom_to_full_range()
 
     def reset_zoom_x(self):
@@ -622,7 +622,7 @@ class ViewControllerMixin:
         elif hasattr(self, 'spectrogram_stack') and self.spectrogram_stack.currentIndex() == 1:
             self.multi_row_view.reset_zoom_x()
         else:
-            self.zoom_history.append(self.spectrogram_view.plot_item.viewRect())
+            self.push_zoom_state()
             sv = self.spectrogram_view
             if sv.is_waterfall:
                 # In waterfall, X=freq — reset the freq axis
@@ -645,7 +645,7 @@ class ViewControllerMixin:
         elif hasattr(self, 'spectrogram_stack') and self.spectrogram_stack.currentIndex() == 1:
             self.multi_row_view.reset_zoom_y()
         else:
-            self.zoom_history.append(self.spectrogram_view.plot_item.viewRect())
+            self.push_zoom_state()
             sv = self.spectrogram_view
             if sv.is_waterfall:
                 # In waterfall, Y=time — reset the time axis
@@ -684,9 +684,9 @@ class ViewControllerMixin:
         elif hasattr(self, 'spectrogram_stack') and self.spectrogram_stack.currentIndex() == 1:
             self.multi_row_view.handle_zoom_rectangle(rect, zoom_type, source_vb=source_vb)
         else:
-            self.zoom_history.append(self.spectrogram_view.plot_item.viewRect())
             if rect.width() <= 0 and zoom_type != 'Y_ONLY': return
             if rect.height() <= 0 and zoom_type != 'X_ONLY': return
+            self.push_zoom_state()
             if zoom_type == 'Y_ONLY': self.spectrogram_view.plot_item.setYRange(rect.top(), rect.bottom(), padding=0)
             elif zoom_type == 'X_ONLY': self.spectrogram_view.plot_item.setXRange(rect.left(), rect.right(), padding=0)
             else: self.spectrogram_view.plot_item.setRange(rect, padding=0)
@@ -709,7 +709,7 @@ class ViewControllerMixin:
             return
 
         if len(active_markers) == 2:
-            self.zoom_history.append(self.spectrogram_view.plot_item.viewRect())
+            self.push_zoom_state()
             v1, v2 = active_markers[0].value(), active_markers[1].value()
             v_min, v_max = min(v1, v2), max(v1, v2)
             waterfall = self.spectrogram_view.is_waterfall
@@ -910,8 +910,19 @@ class ViewControllerMixin:
             count += 1
         self.sync_multi_row_markers()
 
+    def push_zoom_state(self, rect=None):
+        """Save a 1-row spectrogram zoom rect onto the unified Ctrl+Z undo stack."""
+        if rect is None and hasattr(self, 'spectrogram_view'):
+            rect = self.spectrogram_view.plot_item.viewRect()
+        if rect is None:
+            return
+        if hasattr(self, '_push_undo_entry'):
+            self._push_undo_entry({"type": "zoom_1row", "rect": rect})
+        else:
+            self.zoom_history.append(rect)
+
     def push_multirow_zoom_state(self):
-        """Save current multi-row zoom parameters to multirow_zoom_history."""
+        """Save current multi-row zoom parameters onto the unified Ctrl+Z undo stack."""
         if not hasattr(self, 'multirow_zoom_history'):
             self.multirow_zoom_history = []
         
@@ -929,16 +940,102 @@ class ViewControllerMixin:
             'freq_min':        f_lo,
             'freq_max':        f_hi,
         }
-        if not self.multirow_zoom_history or self.multirow_zoom_history[-1] != state:
+        if hasattr(self, '_push_undo_entry'):
+            stack = getattr(self, '_undo_stack', [])
+            if not (stack and stack[-1].get("type") == "zoom_multirow" and stack[-1].get("state") == state):
+                self._push_undo_entry({"type": "zoom_multirow", "state": state})
+        elif not self.multirow_zoom_history or self.multirow_zoom_history[-1] != state:
             self.multirow_zoom_history.append(state)
 
     def undo_zoom(self):
         active_tab = self.tabs.currentWidget()
-        if active_tab and active_tab != self.spectrogram_view and hasattr(active_tab, 'undo_zoom'):
+        spec_page = getattr(self, 'spec_tab_page', getattr(self, 'spectrogram_view', None))
+        if active_tab and active_tab != spec_page and hasattr(active_tab, 'undo_zoom'):
             active_tab.undo_zoom()
             return
 
-        if hasattr(self, 'spectrogram_stack') and self.spectrogram_stack.currentIndex() == 1:
+        is_multirow = (
+            hasattr(self, 'spectrogram_stack')
+            and self.spectrogram_stack.currentIndex() == 1
+        )
+        stack = getattr(self, '_undo_stack', None)
+
+        if isinstance(stack, list):
+            idx = len(stack) - 1
+            while idx >= 0:
+                entry = stack[idx]
+                etype = entry.get("type")
+
+                if etype == "overlay_add":
+                    stack.pop(idx)
+                    idx -= 1
+                    ids = entry.get("overlay_ids") or []
+                    removed = 0
+                    for oid in ids:
+                        if self._get_overlay_by_id(oid) is not None:
+                            self.remove_overlay(oid, _refresh_ui=False, _record_undo=False)
+                            removed += 1
+                    if removed > 0:
+                        self.refresh_overlays_ui()
+                        if hasattr(self, 'statusBar'):
+                            msg = "Undid overlay placement." if removed == 1 else f"Undid {removed} overlay placements."
+                            self.statusBar().showMessage(msg, 2000)
+                        return
+                    continue
+
+                if etype == "overlay_modify":
+                    stack.pop(idx)
+                    idx -= 1
+                    oid = entry.get("overlay_id")
+                    before = entry.get("before")
+                    if oid and isinstance(before, dict) and self._restore_modified_overlay(oid, before):
+                        if hasattr(self, 'statusBar'):
+                            self.statusBar().showMessage("Undid overlay edit.", 2000)
+                        return
+                    continue
+
+                if etype == "overlay_delete":
+                    stack.pop(idx)
+                    idx -= 1
+                    items = entry.get("items") or []
+                    restored = self._restore_deleted_overlays(items)
+                    if restored > 0:
+                        if hasattr(self, 'statusBar'):
+                            msg = "Restored deleted overlay." if restored == 1 else f"Restored {restored} deleted overlays."
+                            self.statusBar().showMessage(msg, 2000)
+                        return
+                    continue
+
+                if etype == "zoom_multirow":
+                    if not is_multirow:
+                        idx -= 1
+                        continue
+                    stack.pop(idx)
+                    prev_state = entry["state"]
+                    self._multirow_start_sample   = prev_state['start_sample']
+                    self._multirow_samples_per_row = prev_state['samples_per_row']
+                    if hasattr(self, 'multi_row_view'):
+                        self.multi_row_view._current_rel_time = (0.0, 1.0)
+                        self.multi_row_view.set_freq_range(prev_state['freq_min'], prev_state['freq_max'])
+                    if hasattr(self, 'sidebar') and hasattr(self.sidebar, 'start_sample_edit'):
+                        self.sidebar.start_sample_edit.setText(str(prev_state['start_sample']))
+                        self.sidebar.samples_per_row_edit.setText(str(prev_state['samples_per_row']))
+                    self._do_multirow_rerender()
+                    return
+
+                if etype == "zoom_1row":
+                    if is_multirow:
+                        idx -= 1
+                        continue
+                    stack.pop(idx)
+                    prev_rect = entry["rect"]
+                    self.spectrogram_view.plot_item.setRange(rect=prev_rect, padding=0)
+                    return
+
+                stack.pop(idx)
+                idx -= 1
+
+        if is_multirow:
             if hasattr(self, 'multirow_zoom_history') and self.multirow_zoom_history:
                 prev_state = self.multirow_zoom_history.pop()
                 self._multirow_start_sample   = prev_state['start_sample']
@@ -1244,6 +1341,7 @@ class ViewControllerMixin:
         self._full_spec_t_range = None
         self.zoom_history = []
         self.multirow_zoom_history = []
+        self._undo_stack = []
 
         # Update sidebar parameters
         if hasattr(self, 'sidebar'):

@@ -364,7 +364,9 @@ class MarkerPanel(QFrame):
             "QPushButton { border: 1px solid #ff4444; border-radius: 4px; padding: 0px; }"
             "QPushButton:hover { background: rgba(255,68,68,0.2); }"
         )
-        self.btn_clear_overlays_overlay.clicked.connect(lambda: self.parent_window.clear_overlays())
+        self.btn_clear_overlays_overlay.clicked.connect(
+            lambda: self.parent_window.clear_overlays(_record_undo=True)
+        )
         
         self.overlay_control_layout.addWidget(QLabel("Place Shape:"))
         self.overlay_control_layout.addWidget(self.cb_overlay_shape, 1)
@@ -459,7 +461,9 @@ class MarkerPanel(QFrame):
         self.btn_clear_overlays_plugins.setFixedHeight(24)
         self.btn_clear_overlays_plugins.setMinimumWidth(68)
         self.btn_clear_overlays_plugins.setStyleSheet("QPushButton { padding: 2px 8px; }")
-        self.btn_clear_overlays_plugins.clicked.connect(lambda: self.parent_window.clear_overlays())
+        self.btn_clear_overlays_plugins.clicked.connect(
+            lambda: self.parent_window.clear_overlays(_record_undo=True)
+        )
         
         self.plugins_control_layout.addWidget(QLabel("Quick Run:"))
         self.plugins_control_layout.addWidget(self.cb_quick_plugin)
@@ -1063,14 +1067,14 @@ class MarkerPanel(QFrame):
             try: rd['btn_del'].clicked.disconnect()
             except: pass
             
-            rd['edit_tag'].editingFinished.connect(lambda r=rd, o=oid: self.parent_window.update_overlay(o, display_str=r['edit_tag'].text()))
+            rd['edit_tag'].editingFinished.connect(lambda r=rd, o=oid: self.parent_window.update_overlay(o, _record_undo=True, display_str=r['edit_tag'].text()))
             rd['btn_inspect'].clicked.connect(lambda _, o=oid: self.parent_window.inspect_overlay(o))
             if hasattr(self.parent_window, 'open_overlay_in_orbit'):
                 rd['btn_orbit'].clicked.connect(lambda _, o=oid: self.parent_window.open_overlay_in_orbit(o))
             rd['btn_vis'].clicked.connect(lambda _, o=oid: self._toggle_overlay_visible(o))
             rd['btn_lock'].clicked.connect(lambda _, o=oid: self._toggle_overlay_locked(o))
             rd['btn_edit'].clicked.connect(lambda _, o=oid: self._on_overlay_edit(o))
-            rd['btn_del'].clicked.connect(lambda _, o=oid: self.parent_window.remove_overlay(o))
+            rd['btn_del'].clicked.connect(lambda _, o=oid: self.parent_window.remove_overlay(o, _record_undo=True))
 
         # Hide extra overlay rows that don't correspond to any overlay
         for rd in self._overlay_rows[len(overlays):]:
@@ -1178,7 +1182,7 @@ class MarkerPanel(QFrame):
         )
         if dlg.exec() == QDialog.DialogCode.Accepted:
             new_overlay = dlg.get_overlay()
-            self.parent_window.add_overlay(new_overlay)
+            self.parent_window.add_overlay(new_overlay, _record_undo=True)
 
 
     def _on_overlay_edit(self, overlay_id):
@@ -1196,6 +1200,7 @@ class MarkerPanel(QFrame):
             updated = dlg.get_overlay()
             self.parent_window.update_overlay(
                 overlay_id,
+                _record_undo=True,
                 shape=updated.shape,
                 points=updated.points,
                 center=updated.center,
@@ -1890,7 +1895,7 @@ class MarkerPanel(QFrame):
             btn_clr.setIcon(make_monochrome_svg_icon("trash", p.text_main, 14))
             btn_clr.setToolTip(f"Clear overlays created by '{pname}'")
             btn_clr.setStyleSheet("QPushButton { padding: 0px; }")
-            btn_clr.clicked.connect(lambda _, s=src: self.parent_window.clear_overlays(source=s))
+            btn_clr.clicked.connect(lambda _, s=src: self.parent_window.clear_overlays(source=s, _record_undo=True))
             pl.addWidget(btn_clr)
 
             self.plugin_pills_layout.addWidget(pill)
