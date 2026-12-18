@@ -1338,6 +1338,21 @@ _MONOCHROME_SVG_PATHS = {
         '<path d="M3.4 6.2H9.6A3.2 3.2 0 0 1 9.6 12.6H6.2" '
         'fill="none" stroke="{c}" stroke-width="1.65" stroke-linecap="round"/>'
     ),
+    "add_overlay": (
+        '<path d="M2.2 4.0a1.6 1.6 0 0 1 1.6-1.6h7.4a1.6 1.6 0 0 1 1.6 1.6v3.1" '
+        'fill="none" stroke="{c}" stroke-width="1.45" stroke-linecap="round"/>'
+        '<path d="M2.2 4.0v6.8a1.6 1.6 0 0 0 1.6 1.6h3.4" '
+        'fill="none" stroke="{c}" stroke-width="1.45" stroke-linecap="round"/>'
+        '<path d="M11.4 8.4v5.4M8.7 11.1h5.4" '
+        'stroke="{c}" stroke-width="1.75" stroke-linecap="round"/>'
+    ),
+    "clear_all": (
+        '<path d="M13.2 2.2L8.3 7.1" stroke="{c}" stroke-width="1.65" stroke-linecap="round"/>'
+        '<path d="M6.5 5.6L10.4 9.5L6.8 13.8L2.2 11.2Z" '
+        'fill="{c}" fill-opacity="0.18" stroke="{c}" stroke-width="1.35" stroke-linejoin="round"/>'
+        '<path d="M5.1 10.6L3.8 12.1M7.0 11.8L5.8 13.2" '
+        'stroke="{c}" stroke-width="1.3" stroke-linecap="round"/>'
+    ),
 }
 
 

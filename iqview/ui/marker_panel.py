@@ -351,16 +351,19 @@ class MarkerPanel(QFrame):
         for label, shape in SHAPE_LABELS.items():
             self.cb_overlay_shape.addItem(label, userData=shape)
             
-        self.btn_manual_overlay = QPushButton("+ Manual Add")
-        self.btn_manual_overlay.setFixedHeight(24)
-        self.btn_manual_overlay.setMinimumWidth(96)
-        self.btn_manual_overlay.setStyleSheet("QPushButton { padding: 2px 8px; }")
+        self.btn_manual_overlay = QPushButton("")
+        self.btn_manual_overlay.setFixedSize(26, 24)
+        self.btn_manual_overlay.setIconSize(QSize(14, 14))
+        self.btn_manual_overlay.setStyleSheet("QPushButton { padding: 0px; }")
         self.btn_manual_overlay.clicked.connect(self._on_manual_overlay_add)
         
-        self.btn_clear_overlays_overlay = QPushButton("Clear All")
-        self.btn_clear_overlays_overlay.setFixedHeight(24)
-        self.btn_clear_overlays_overlay.setMinimumWidth(76)
-        self.btn_clear_overlays_overlay.setStyleSheet("QPushButton { padding: 2px 8px; }")
+        self.btn_clear_overlays_overlay = QPushButton("")
+        self.btn_clear_overlays_overlay.setFixedSize(26, 24)
+        self.btn_clear_overlays_overlay.setIconSize(QSize(14, 14))
+        self.btn_clear_overlays_overlay.setStyleSheet(
+            "QPushButton { border: 1px solid #ff4444; border-radius: 4px; padding: 0px; }"
+            "QPushButton:hover { background: rgba(255,68,68,0.2); }"
+        )
         self.btn_clear_overlays_overlay.clicked.connect(lambda: self.parent_window.clear_overlays())
         
         self.overlay_control_layout.addWidget(QLabel("Place Shape:"))
@@ -1453,6 +1456,12 @@ class MarkerPanel(QFrame):
         if hasattr(self, 'btn_quick_config'):
             from .widgets import make_monochrome_svg_icon
             self.btn_quick_config.setIcon(make_monochrome_svg_icon("gear", p.text_main, 14))
+        if hasattr(self, 'btn_manual_overlay'):
+            from .widgets import make_monochrome_svg_icon
+            self.btn_manual_overlay.setIcon(make_monochrome_svg_icon("add_overlay", p.text_main, 14))
+        if hasattr(self, 'btn_clear_overlays_overlay'):
+            from .widgets import make_monochrome_svg_icon
+            self.btn_clear_overlays_overlay.setIcon(make_monochrome_svg_icon("clear_all", "#ff4444", 14))
 
         # Re-theme plugin row icons on live theme switch
         if hasattr(self, '_plugin_rows') and self._plugin_rows:
