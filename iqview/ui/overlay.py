@@ -102,7 +102,7 @@ class Overlay:
     source:   str  = "user"            # 'user' or mod name (for namespacing)
     metadata: Dict[str, Any] = field(default_factory=dict)
 
-    # --- Transient per-burst IQ cache (in-memory only, excluded from JSON sidecar) ---
+    # --- Transient per-burst IQ cache (in-memory only, excluded from JSON export) ---
     iq: Optional[Any]   = field(default=None, repr=False, compare=False)
     fs: Optional[float] = field(default=None, repr=False, compare=False)
 

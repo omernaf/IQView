@@ -480,9 +480,6 @@ class DataHandlerMixin:
 
         self.is_first_load = False
         self.update_marker_info()
-        # Load persisted overlays on first display
-        if was_first and hasattr(self, 'load_overlay_sidecar'):
-            self.load_overlay_sidecar()
 
 
     def display_lazy_tile(self, spectrogram, t_start, t_end, _worker=None):
@@ -490,7 +487,6 @@ class DataHandlerMixin:
         sender = _worker if _worker is not None else (self.sender() if hasattr(self, 'sender') else None)
         if sender is not None and sender is not getattr(self, 'lazy_worker', None):
             return
-        was_first = self.is_first_load
         self.progress_bar.setValue(0)
         self.progress_bar.setStyleSheet(
             "QProgressBar { background-color: transparent; border: none; } "
@@ -518,9 +514,6 @@ class DataHandlerMixin:
         )
         self.is_first_load = False
         self.update_marker_info()
-        # Load persisted overlays on first display
-        if was_first and hasattr(self, 'load_overlay_sidecar'):
-            self.load_overlay_sidecar()
 
     # ------------------------------------------------------------------
     # Multi-row processing

@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.8.1] - 2026-12-18
+
+### Removed
+- **Automatic `.overlays` Sidecar Persistence (`iqview/ui/main_window/overlay_manager.py`, `iqview/ui/main_window/__init__.py`, `iqview/ui/main_window/data_handler.py`, `iqview/ui/main_window/view_controller.py`)**: Removed automatic saving and loading of `<file>.overlays` sidecar files on window close, file switching, plugin overlay promotion, and initial spectrogram load so IQView no longer leaves `.overlays` files beside IQ captures. Manual JSON overlay export and import (`File -> Overlays -> Export Overlays...` / `Import Overlays...`) remain available.
+
 ## [0.8.0] - 2026-12-04
 
 ### Added

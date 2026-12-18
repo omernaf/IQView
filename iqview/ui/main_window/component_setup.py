@@ -399,7 +399,7 @@ class UIComponentsMixin:
 
         overlays_menu.addSeparator()
         promote_action = QAction("&Promote Plugin Overlays to User Overlays", self)
-        promote_action.setStatusTip("Convert all plugin-generated overlays into permanent user overlays")
+        promote_action.setStatusTip("Convert all plugin-generated overlays into user overlays")
         promote_action.triggered.connect(self.promote_plugin_overlays)
         overlays_menu.addAction(promote_action)
 

@@ -1212,10 +1212,6 @@ class ViewControllerMixin:
             else:
                 new_data_type = dtype
 
-        # Save current user overlays before switching
-        if hasattr(self, 'save_overlay_sidecar'):
-            self.save_overlay_sidecar()
-
         # Stop any active render workers and running plugins before replacing data source
         if hasattr(self, '_stop_all_workers'):
             self._stop_all_workers()

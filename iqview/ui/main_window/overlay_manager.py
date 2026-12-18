@@ -508,7 +508,7 @@ class OverlayManagerMixin:
         """
         Called when an interactive drag/resize finishes on an OverlayItem or
         InfiniteLine.  Geometry is already mutated in-place; this just refreshes
-        the panel and (optionally) triggers save, without recreating graphics.
+        the panel without recreating graphics.
         """
         overlay = self._get_overlay_by_id(overlay_id)
         if overlay is None:
@@ -574,79 +574,8 @@ class OverlayManagerMixin:
             self._sync_overlay_item(overlay)
 
     # ------------------------------------------------------------------
-    # Persistence — JSON sidecar
+    # Export / Import & Promotion
     # ------------------------------------------------------------------
-
-    def _overlay_sidecar_path(self, file_path: str) -> str:
-        return file_path + ".overlays"
-
-    def save_overlay_sidecar(self, file_path: Optional[str] = None) -> None:
-        """Persist user-created overlays to a JSON sidecar next to the IQ file."""
-        path = file_path or getattr(self, 'file_path', None)
-        if not isinstance(path, str):
-            return
-
-        user_overlays = [o for o in self.overlays if o.source == 'user']
-        if not user_overlays:
-            # Remove stale sidecar if all user overlays were deleted
-            sidecar = self._overlay_sidecar_path(path)
-            if os.path.isfile(sidecar):
-                try:
-                    os.remove(sidecar)
-                except OSError:
-                    pass
-            return
-
-        data = {
-            "version": 1,
-            "overlays": [o.to_dict() for o in user_overlays],
-        }
-        sidecar = self._overlay_sidecar_path(path)
-        try:
-            with open(sidecar, 'w', encoding='utf-8') as f:
-                json.dump(data, f, indent=2)
-        except OSError as exc:
-            print(f"[IQView] Could not save overlay sidecar: {exc}")
-
-    def load_overlay_sidecar(self, file_path: Optional[str] = None) -> None:
-        """Load user overlays from a JSON sidecar if one exists."""
-        path = file_path or getattr(self, 'file_path', None)
-        if not isinstance(path, str):
-            return
-
-        sidecar = self._overlay_sidecar_path(path)
-        if not os.path.isfile(sidecar):
-            return
-
-        try:
-            with open(sidecar, 'r', encoding='utf-8') as f:
-                data = json.load(f)
-        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
-            print(f"[IQView] Could not read overlay sidecar: {exc}")
-            return
-
-        if not isinstance(data, dict):
-            print(f"[IQView] Ignoring malformed overlay sidecar (expected JSON object): {sidecar}")
-            return
-
-        entries = data.get("overlays")
-        if not isinstance(entries, list):
-            return
-
-        # Only import 'user' overlays (mods add their own at runtime)
-        loaded_any = False
-        for d in entries:
-            if not isinstance(d, dict):
-                continue
-            try:
-                o = Overlay.from_dict(d)
-                o.source = 'user'
-                self.add_overlay(o, _refresh_ui=False)
-                loaded_any = True
-            except Exception as exc:
-                print(f"[IQView] Skipping malformed overlay entry: {exc}")
-        if loaded_any:
-            self.refresh_overlays_ui()
 
     def export_overlays(self) -> None:
         from PyQt6.QtWidgets import QFileDialog, QMessageBox
@@ -707,8 +636,8 @@ class OverlayManagerMixin:
 
     def promote_plugin_overlays(self, source: Optional[str] = None) -> int:
         """
-        Convert plugin-created overlays into permanent 'user' overlays so they
-        are saved in the JSON sidecar alongside manual overlays.
+        Convert plugin-created overlays into 'user' overlays so they are
+        preserved when plugin overlays are cleared or re-run.
         """
         promoted = 0
         for o in self.overlays:
@@ -717,11 +646,10 @@ class OverlayManagerMixin:
                 o.source = 'user'
                 promoted += 1
         if promoted > 0:
-            self.save_overlay_sidecar()
             self.refresh_overlays_ui()
             if hasattr(self, 'statusBar'):
                 self.statusBar().showMessage(
-                    f"Promoted {promoted} plugin overlay(s) to permanent user overlays.", 3500
+                    f"Promoted {promoted} plugin overlay(s) to user overlays.", 3500
                 )
         return promoted
 
