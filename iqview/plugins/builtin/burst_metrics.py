@@ -15,6 +15,7 @@ from scipy import fft as sp_fft
 from scipy import special as sp_special
 
 from iqview import PluginResult
+from iqview.dsp.burst_snr import estimate_inband_burst_snr
 
 
 PLUGIN_NAME              = "Burst Metrics (SNR & OBW)"
@@ -33,8 +34,9 @@ Measures spectral and time-domain signal quality metrics for every `Rect` overla
 
 1. **Time-Domain Power & PAPR**: Computes mean power (RMS dBFS), peak power, and Peak-to-Average Power Ratio (`PAPR = 10 * log10(P_peak / P_mean)`).
 2. **Welch / Windowed FFT Spectrum**: Computes a Hanning-windowed power spectrum across the overlay's baseband IQ (averaging overlapping segments for long bursts).
-3. **Occupied Bandwidth (OBW) & CFO**: Integrates the noise-subtracted power spectrum to find the frequency span containing `obw_percent`% of total burst power, and computes the spectral centroid Carrier Frequency Offset (`cfo_hz`) relative to the box center.
-4. **Optional OBW Frequency Snap**: When **Snap Overlay Freq Bounds to OBW** is enabled, reshapes each `Rect`'s frequency bounds `[f_start, f_end]` to match the measured OBW.
+3. **Occupied Bandwidth (OBW) & CFO**: Subtracts the external out-of-burst noise floor (falling back to a Gamma-unbiased spectral noise floor when no recording context is available) to find the frequency span containing `obw_percent`% of burst power, and computes the spectral centroid Carrier Frequency Offset (`cfo_hz`) relative to the box center.
+4. **Exact-BW In-Band SNR**: Estimates in-band noise power strictly outside the burst in time through the identical narrowband filter matching the burst's exact occupied bandwidth (`OBW`), computing `10 * log10((P_burst - P_noise) / P_noise)` (with a local out-of-band PSD fallback for continuous 100%-duty-cycle signals).
+5. **Optional OBW Frequency Snap**: When **Snap Overlay Freq Bounds to OBW** is enabled, reshapes each `Rect`'s frequency bounds `[f_start, f_end]` to match the measured OBW.
 """
 
 
@@ -60,7 +62,12 @@ PLUGIN_PARAMS = {
 }
 
 
-def _measure_burst(iq: np.ndarray, fs: float, obw_percent: float = 99.0):
+def _measure_burst(
+    iq: np.ndarray,
+    fs: float,
+    obw_percent: float = 99.0,
+    external_noise_psd: float | None = None,
+):
     """Compute spectral and time-domain metrics for a baseband burst."""
     n = len(iq)
     if n < 8 or fs <= 0:
@@ -93,35 +100,50 @@ def _measure_burst(iq: np.ndarray, fs: float, obw_percent: float = 99.0):
 
     freqs_rel = sp_fft.fftshift(sp_fft.fftfreq(nfft, d=1.0 / fs))
 
-    # Unbiased Gamma/chi2 noise-floor estimator accounting for Welch averaging DOF.
-    # For 50%-overlapped Hann segments, adjacent-segment power correlation rho = 1/36.
     if count <= 1:
         k_eff = 1.0
     else:
         rho = 1.0 / 36.0
         k_eff = count / (1.0 + 2.0 * ((count - 1.0) / count) * rho)
 
-    # Pass 1: Gamma-quantile-unbiased 25th-percentile initial estimate
-    c_25 = float(sp_special.gammaincinv(k_eff, 0.25) / k_eff)
-    noise_init = max(float(np.percentile(spec, 25.0)) / max(c_25, 1e-12), 1e-24)
-
-    # Pass 2: Truncated-Gamma unbiased mean over noise-classified bins (<= 99th pct)
-    u_99 = float(sp_special.gammaincinv(k_eff, 0.99) / k_eff)
-    is_noise = spec <= (noise_init * u_99)
-    if int(np.count_nonzero(is_noise)) >= max(8, nfft // 8):
-        trunc_factor = float(sp_special.gammainc(k_eff + 1.0, k_eff * u_99) / 0.99)
-        noise_bin = max(float(np.mean(spec[is_noise])) / max(trunc_factor, 1e-12), 1e-24)
+    if external_noise_psd is not None and np.isfinite(external_noise_psd) and external_noise_psd > 0.0:
+        # Parseval scaling: E[|FFT(n*w)|^2 / sum(w^2)] = sigma^2 = N_0 * fs
+        noise_bin = max(float(external_noise_psd) * float(fs), 1e-24)
     else:
-        c_125 = float(sp_special.gammaincinv(k_eff, 0.125) / k_eff)
-        noise_bin = max(float(np.percentile(spec, 12.5)) / max(c_125, 1e-12), 1e-24)
+        # Unbiased Gamma/chi2 noise-floor estimator accounting for Welch averaging DOF.
+        # Pass 1: Gamma-quantile-unbiased 25th-percentile initial estimate
+        c_25 = float(sp_special.gammaincinv(k_eff, 0.25) / k_eff)
+        noise_init = max(float(np.percentile(spec, 25.0)) / max(c_25, 1e-12), 1e-24)
 
-    total_noise = noise_bin * nfft
+        # Pass 2: Truncated-Gamma unbiased mean over noise-classified bins (<= 99th pct)
+        u_99 = float(sp_special.gammaincinv(k_eff, 0.99) / k_eff)
+        is_noise = spec <= (noise_init * u_99)
+        if int(np.count_nonzero(is_noise)) >= max(8, nfft // 8):
+            trunc_factor = float(sp_special.gammainc(k_eff + 1.0, k_eff * u_99) / 0.99)
+            noise_bin = max(float(np.mean(spec[is_noise])) / max(trunc_factor, 1e-12), 1e-24)
+        else:
+            c_125 = float(sp_special.gammaincinv(k_eff, 0.125) / k_eff)
+            noise_bin = max(float(np.percentile(spec, 12.5)) / max(c_125, 1e-12), 1e-24)
+
     total_power = max(float(np.sum(spec)), 1e-24)
-    sig_power = max(total_power - total_noise, 0.0)
-    snr_db = float(10.0 * np.log10(max(sig_power / max(total_noise, 1e-24), 1e-3)))
 
-    # Subtract baseline noise before integrating OBW CDF
-    clean_spec = np.maximum(0.0, spec - noise_bin * 1.25)
+    # Gate out-of-band noise fluctuations before integrating OBW CDF so wide boxes
+    # don't let distant positive noise spikes inflate OBW (and dilute in-band SNR).
+    smooth_bins = max(3, min(15, nfft // 64))
+    if smooth_bins > 1 and nfft > smooth_bins:
+        k_smooth = np.ones(smooth_bins, dtype=np.float64) / float(smooth_bins)
+        spec_smooth = np.convolve(spec, k_smooth, mode="same")
+    else:
+        spec_smooth = spec
+    # Effective DOF after bin smoothing (Hann window correlates ~1.5 adjacent bins)
+    k_gate = max(1.0, k_eff * max(1.0, smooth_bins / 1.5))
+    u_gate = float(sp_special.gammaincinv(k_gate, 0.999) / k_gate)
+    active_bins = spec_smooth >= (noise_bin * max(u_gate, 1.5))
+    if np.any(active_bins):
+        clean_spec = np.where(active_bins, np.maximum(0.0, spec - noise_bin), 0.0)
+    else:
+        clean_spec = np.maximum(0.0, spec - noise_bin * 1.25)
+
     clean_sum = float(np.sum(clean_spec))
     if clean_sum <= 1e-24:
         clean_spec = spec
@@ -136,6 +158,12 @@ def _measure_burst(iq: np.ndarray, fs: float, obw_percent: float = 99.0):
     f_lo_rel = float(freqs_rel[idx_lo])
     f_hi_rel = float(freqs_rel[idx_hi])
     obw_hz = max(float(fs / nfft), f_hi_rel - f_lo_rel)
+
+    # Fallback in-band SNR integrated strictly over the burst's OBW bins (not full box)
+    obw_raw = spec[idx_lo : idx_hi + 1]
+    obw_noise = max(noise_bin * float(len(obw_raw)), 1e-24)
+    obw_sig = max(float(np.sum(obw_raw)) - obw_noise, 0.0)
+    snr_db = float(10.0 * np.log10(max(obw_sig / obw_noise, 1e-6)))
 
     # Carrier Frequency Offset (spectral centroid within OBW)
     obw_slice = clean_spec[idx_lo : idx_hi + 1]
@@ -169,21 +197,10 @@ def run(samples: np.ndarray, info) -> PluginResult:
     fit_freq_to_obw = bool(params.get("fit_freq_to_obw", False))
     debug_plots     = bool(params.get("debug_plots", False))
 
-    t_start_scope = float(info.t_start)
-    t_end_scope   = float(info.t_end)
-    f_start_scope = float(info.f_start)
-    f_end_scope   = float(info.f_end)
-
-    candidates = []
-    for o in info.overlays:
-        sh = o.shape.value if hasattr(o.shape, "value") else str(o.shape)
-        if sh != "RECT":
-            continue
-        if o.t_end < t_start_scope or o.t_start > t_end_scope:
-            continue
-        if o.f_end < f_start_scope or o.f_start > f_end_scope:
-            continue
-        candidates.append(o)
+    candidates = [
+        o for o in info.overlays_in_scope(shapes=("RECT",))
+        if o.duration > 0 and o.bandwidth > 0
+    ]
 
     if not candidates:
         result.log("No Rect overlays found in active scope.")
@@ -205,15 +222,59 @@ def run(samples: np.ndarray, info) -> PluginResult:
         if burst_iq is None or len(burst_iq) < 8 or burst_fs <= 0:
             continue
 
-        metrics = _measure_burst(burst_iq, burst_fs, obw_percent=obw_percent)
+        orig_t0, orig_t1 = float(o.t_start), float(o.t_end)
+        orig_f0, orig_f1 = float(o.f_start), float(o.f_end)
+        fc_orig = float(o.f_center)
+
+        # Pass 1: External out-of-burst noise PSD for unbiased OBW subtraction on tight boxes
+        box_snr_est = estimate_inband_burst_snr(
+            t0=orig_t0,
+            t1=orig_t1,
+            f_lo=orig_f0,
+            f_hi=orig_f1,
+            info=info,
+        )
+        ext_n0 = box_snr_est["noise_psd"] if box_snr_est is not None else None
+
+        metrics = _measure_burst(
+            burst_iq,
+            burst_fs,
+            obw_percent=obw_percent,
+            external_noise_psd=ext_n0,
+        )
         if metrics is None:
             continue
 
-        snr_db   = metrics["snr_db"]
-        obw_hz   = metrics["obw_hz"]
-        cfo_hz   = metrics["cfo_hz"]
-        papr_db  = metrics["papr_db"]
-        rms_dbfs = metrics["rms_dbfs"]
+        # Pass 2: Exact in-band SNR over the burst's measured occupied bandwidth [obw_f0, obw_f1]
+        obw_f0 = max(orig_f0, fc_orig + metrics["f_lo_rel"])
+        obw_f1 = min(orig_f1, fc_orig + metrics["f_hi_rel"])
+        if obw_f1 <= obw_f0:
+            obw_f0, obw_f1 = orig_f0, orig_f1
+
+        if (obw_f1 - obw_f0) < 0.92 * max(orig_f1 - orig_f0, 1.0):
+            exact_snr_est = estimate_inband_burst_snr(
+                t0=orig_t0,
+                t1=orig_t1,
+                f_lo=obw_f0,
+                f_hi=obw_f1,
+                info=info,
+                fallback_iq=burst_iq,
+                fallback_fs=burst_fs,
+            )
+        else:
+            exact_snr_est = box_snr_est
+
+        if exact_snr_est is not None:
+            snr_db = exact_snr_est["snr_db"]
+            papr_db = exact_snr_est["papr_db"]
+            rms_dbfs = exact_snr_est["rms_dbfs"]
+        else:
+            snr_db = metrics["snr_db"]
+            papr_db = metrics["papr_db"]
+            rms_dbfs = metrics["rms_dbfs"]
+
+        obw_hz = metrics["obw_hz"]
+        cfo_hz = metrics["cfo_hz"]
 
         new_meta = copy.deepcopy(getattr(o, "metadata", {}) or {})
         new_meta.update({
