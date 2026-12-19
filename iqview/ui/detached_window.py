@@ -18,7 +18,8 @@ class DetachedViewWindow(QMainWindow):
         self.view = view
         self.parent_window = parent_window
 
-        # Match the stylesheet targeting QWidget#central
+        # Match the stylesheet targeting QWidget#central (remember original name for dock-back)
+        self._orig_object_name = self.view.objectName()
         self.view.setObjectName("central")
 
         # Set central widget directly
