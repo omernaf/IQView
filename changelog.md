@@ -30,7 +30,7 @@
 - **Eye Diagram Cap Indicator Off-by-One (`iqview/ui/eye_diagram_dialog.py`)**: Tracked `self._was_capped = len(samples) > MAX_EYE_SAMPLES` so exact 500,000-sample segments are not falsely labeled as capped.
 - **1D `reset_zoom_x`/`y` & Zero-Area Zoom History (`iqview/ui/base_1d/view.py`)**: Fitted explicit X/Y bounds instead of leaving auto-range permanently enabled, and checked zero-area drags before appending to `zoom_history`.
 - **NaN-Safe Multi-Row Auto-Level (`iqview/ui/multi_row_view.py`)**: Replaced `np.max(s)` with `np.nanmax(s)` and guarded `s is not None` during auto-level initialization.
-- **Guard Startup `QTimer.singleShot` (`iqview/ui/main_window/component_setup.py`)**: Passed `self` as context object to `QTimer.singleShot(250, self, ...)` so closing early cancels the callback.
+- **Guard Startup Mode Timer (`iqview/ui/main_window/component_setup.py`)**: Replaced the invalid 3-argument PyQt6 `QTimer.singleShot(250, self, ...)` call with a parented single-shot `QTimer(self)` so startup succeeds and closing early cancels the timer.
 - **Export Source Name, `img.save()` Check & Case-Insensitive `.json` (`iqview/ui/export_dialog.py`)**: Preferred `file_path` over `<stdin>` for `.mat`/`.r3f`/audio/byte-sliced captures in `_get_source_name()`, reported `img.save()` failures via `QMessageBox.critical`, and matched `.json` case-insensitively.
 - **Profiling Zero-Duration Guard (`iqview/dsp/utils.py`)**: Guarded `total_time` division with `max(total_time, 1e-12)` when `profile_enabled=True`.
 - **Instant Frequency Region Stats Unit (`iqview/dsp/domain_transforms.py`)**: Returned `"Hz"` unit for Time Domain `"instant frequency"` / `"inst. freq"` statistics.
