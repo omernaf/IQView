@@ -340,7 +340,7 @@ class MultiRowSpectrogramView(QWidget):
         g_width = int(settings_mgr.get("ui/marker_grid_width", 1))
 
         qg_color = pg.mkColor(g_color)
-        qg_color.setAlpha(g_alpha)
+        qg_color.setAlphaF(max(0.0, min(1.0, g_alpha / 100.0)))
         g_pen = pg.mkPen(qg_color, width=g_width, style=g_style)
 
         filter_pen = pg.mkPen('#ff6400', width=2, style=Qt.PenStyle.DashLine)
