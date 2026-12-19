@@ -286,69 +286,66 @@ class PluginManagerMixin:
 
     def _rebuild_plugins_menu(self) -> None:
         """Rebuild the dynamic portion of the Plugins menu."""
-        if hasattr(self, 'marker_panel') and hasattr(self.marker_panel, 'update_plugins_list'):
-            self.marker_panel.update_plugins_list(self._loaded_plugins)
-
         menu = self._plugins_menu
-        if menu is None:
-            return
+        if menu is not None:
+            for old_act in list(menu.actions()):
+                old_act.deleteLater()
+            menu.clear()
 
-        menu.clear()
+            studio_action = QAction("&Plugin Studio…", menu)
+            studio_action.setStatusTip("Open Plugin Studio (Manage, Chain Builder, Template Generator)")
+            studio_action.triggered.connect(lambda: self.open_plugin_studio(initial_tab=0))
+            menu.addAction(studio_action)
 
-        studio_action = QAction("&Plugin Studio…", self)
-        studio_action.setStatusTip("Open Plugin Studio (Manage, Chain Builder, Template Generator)")
-        studio_action.triggered.connect(lambda: self.open_plugin_studio(initial_tab=0))
-        menu.addAction(studio_action)
+            chain_action = QAction("&Chain Builder…", menu)
+            chain_action.setStatusTip("Open the visual Plugin Chain Builder")
+            chain_action.triggered.connect(lambda: self.open_plugin_studio(initial_tab=1))
+            menu.addAction(chain_action)
 
-        chain_action = QAction("&Chain Builder…", self)
-        chain_action.setStatusTip("Open the visual Plugin Chain Builder")
-        chain_action.triggered.connect(lambda: self.open_plugin_studio(initial_tab=1))
-        menu.addAction(chain_action)
-
-        menu.addSeparator()
-
-        # Static actions
-        load_action = QAction("&Load Plugin(s)…", self)
-        load_action.setStatusTip("Load one or more Python plugin files (.py)")
-        load_action.triggered.connect(self.load_plugin)
-        menu.addAction(load_action)
-
-        restore_builtin_action = QAction("Restore &Built-In Plugins", self)
-        restore_builtin_action.setStatusTip("Reload the built-in IQView plugin library")
-        restore_builtin_action.triggered.connect(self._restore_builtin_plugins)
-        menu.addAction(restore_builtin_action)
-
-        menu.addSeparator()
-
-        has_custom = any(not v.get("builtin", False) for v in self._loaded_plugins.values())
-        unload_action = QAction("Unload &All Custom", self)
-        unload_action.setStatusTip("Remove all custom user-loaded plugins")
-        unload_action.triggered.connect(self._unload_all_plugins)
-        unload_action.setEnabled(has_custom)
-        menu.addAction(unload_action)
-
-        # Dynamic: one action per loaded plugin
-        if self._loaded_plugins:
-            from iqview.ui.widgets import make_monochrome_svg_icon
-            theme = (
-                str(self.settings_mgr.get("ui/theme", "Dark"))
-                if hasattr(self, "settings_mgr") else "Dark"
-            )
-            run_green = "#00994d" if theme == "Light" else "#00cc66"
-            play_icon = make_monochrome_svg_icon("play", run_green, 13)
             menu.addSeparator()
-            for name, info in self._loaded_plugins.items():
-                action = QAction(play_icon, name, self)
-                desc = info.get("description", "")
-                tip  = f"Run plugin: {name}"
-                if desc:
-                    tip += f" — {desc}"
-                action.setStatusTip(tip)
-                action.setToolTip(tip)
-                action.triggered.connect(
-                    lambda _checked, n=name: self.run_plugin(n)
+
+            # Static actions
+            load_action = QAction("&Load Plugin(s)…", menu)
+            load_action.setStatusTip("Load one or more Python plugin files (.py)")
+            load_action.triggered.connect(self.load_plugin)
+            menu.addAction(load_action)
+
+            restore_builtin_action = QAction("Restore &Built-In Plugins", menu)
+            restore_builtin_action.setStatusTip("Reload the built-in IQView plugin library")
+            restore_builtin_action.triggered.connect(self._restore_builtin_plugins)
+            menu.addAction(restore_builtin_action)
+
+            menu.addSeparator()
+
+            has_custom = any(not v.get("builtin", False) for v in self._loaded_plugins.values())
+            unload_action = QAction("Unload &All Custom", menu)
+            unload_action.setStatusTip("Remove all custom user-loaded plugins")
+            unload_action.triggered.connect(self._unload_all_plugins)
+            unload_action.setEnabled(has_custom)
+            menu.addAction(unload_action)
+
+            # Dynamic: one action per loaded plugin
+            if self._loaded_plugins:
+                from iqview.ui.widgets import make_monochrome_svg_icon
+                theme = (
+                    str(self.settings_mgr.get("ui/theme", "Dark"))
+                    if hasattr(self, "settings_mgr") else "Dark"
                 )
-                menu.addAction(action)
+                run_green = "#00994d" if theme == "Light" else "#00cc66"
+                play_icon = make_monochrome_svg_icon("play", run_green, 13)
+                menu.addSeparator()
+                for name, info in self._loaded_plugins.items():
+                    action = QAction(play_icon, name, menu)
+                    desc = info.get("description", "")
+                    tip  = f"Run plugin: {name}"
+                    if desc:
+                        tip += f" — {desc}"
+                    action.setStatusTip(tip)
+                    action.setToolTip(tip)
+                    action.triggered.connect(
+                        lambda _checked, n=name: self.run_plugin(n)
+                    )
+                    menu.addAction(action)
 
         if hasattr(self, 'marker_panel') and hasattr(self.marker_panel, 'update_plugins_list'):
             self.marker_panel.update_plugins_list(self._loaded_plugins)

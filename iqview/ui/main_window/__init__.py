@@ -249,17 +249,19 @@ class SpectrogramWindow(QMainWindow, UIComponentsMixin, MarkerManagerMixin, Over
     def handle_tab_context_menu(self, index, pos):
         """Show context menu for a tab."""
         menu = QMenu(self)
-        
-        if index > 0:
-            undock_action = QAction("Undock", self)
-            undock_action.triggered.connect(lambda: self.undock_tab(index))
-            menu.addAction(undock_action)
-            menu.addSeparator()
-            
-        close_action = QAction("Close Tab", self)
-        close_action.triggered.connect(lambda: self.close_tab(index))
-        menu.addAction(close_action)
-        menu.exec(pos)
+        try:
+            if index > 0:
+                undock_action = QAction("Undock", menu)
+                undock_action.triggered.connect(lambda: self.undock_tab(index))
+                menu.addAction(undock_action)
+                menu.addSeparator()
+
+            close_action = QAction("Close Tab", menu)
+            close_action.triggered.connect(lambda: self.close_tab(index))
+            menu.addAction(close_action)
+            menu.exec(pos)
+        finally:
+            menu.deleteLater()
 
     def close_detached_view(self, dv_window):
         """Called when a detached window is closed."""

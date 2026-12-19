@@ -456,10 +456,12 @@ class UIComponentsMixin:
 
     def _rebuild_recent_menu(self):
         """Populate the Open Recent sub-menu from settings."""
+        for old_act in list(self.recent_menu.actions()):
+            old_act.deleteLater()
         self.recent_menu.clear()
         recent = self._get_recent_files()
         if not recent:
-            placeholder = QAction("(no recent files)", self)
+            placeholder = QAction("(no recent files)", self.recent_menu)
             placeholder.setEnabled(False)
             self.recent_menu.addAction(placeholder)
             return
@@ -469,7 +471,7 @@ class UIComponentsMixin:
             fs = item[2] if len(item) > 2 else None
             fc = item[3] if len(item) > 3 else None
             
-            action = QAction(os.path.basename(path) or path, self)
+            action = QAction(os.path.basename(path) or path, self.recent_menu)
             
             tooltip_parts = []
             if t_str: tooltip_parts.append(t_str)
@@ -484,7 +486,7 @@ class UIComponentsMixin:
             action.triggered.connect(lambda checked, p=path, t=t_str, r=fs, c=fc: self.load_new_file(p, type_str=t, fs=r, fc=c))
             self.recent_menu.addAction(action)
         self.recent_menu.addSeparator()
-        clear_action = QAction("Clear Recent", self)
+        clear_action = QAction("Clear Recent", self.recent_menu)
         clear_action.triggered.connect(self._clear_recent_files)
         self.recent_menu.addAction(clear_action)
 
