@@ -40,7 +40,7 @@ Divides the bitstream into blocks of length $n$, corrects bit errors, and output
 * **Hamming(8,4)**: Extended [8,4,4] Hamming code with overall parity bit. Corrects 1 error, detects 2 errors per 8-bit block.
 * **Golay(23,12)**: Perfect [23,12,7] binary Golay code. Corrects up to 3 bit errors per 23-bit block ($12$ data bits output).
 * **Golay(24,12)**: Extended [24,12,8] binary Golay code with parity bit. Corrects up to 3 bit errors, detects 4 errors.
-* **Custom Generator Matrix**: User can provide any $k \\times n$ binary generator matrix $G$. Automatically derives the parity-check matrix $H$ and constructs maximum-likelihood coset leader syndromes.
+* **Custom Generator Matrix**: User can provide any $k \\times n$ binary generator matrix $G$. Automatically derives the parity-check matrix $H$ and constructs unambiguous coset-leader syndromes (unique weight-1 errors for $n > 16$, and unique weight-1 and weight-2 errors for $n \\le 16$).
 
 ---
 
