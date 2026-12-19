@@ -174,7 +174,8 @@ class EyeDiagramView(QWidget):
         self._rate = float(sample_rate)
 
         # Truncate to max allowed
-        if len(samples) > MAX_EYE_SAMPLES:
+        self._was_capped = len(samples) > MAX_EYE_SAMPLES
+        if self._was_capped:
             self._raw_samples = samples[:MAX_EYE_SAMPLES]
 
         self._trunc_samples = self._raw_samples   # range-limited sub-segment
@@ -266,7 +267,7 @@ class EyeDiagramView(QWidget):
 
         # Sample count info
         n = len(self._raw_samples)
-        was_capped = n >= MAX_EYE_SAMPLES
+        was_capped = bool(getattr(self, "_was_capped", False))
         info_lbl = QLabel(
             f"{n:,} samples" + (" (capped at 500 k)" if was_capped else "")
         )
