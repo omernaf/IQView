@@ -148,7 +148,8 @@ class _PluginWorker(QObject):
         try:
             total_dur = max(0.0, self._info.t_end - self._info.t_start)
             use_auto_batch = (
-                self._batch_seconds is not None
+                self._needs_wideband_iq
+                and self._batch_seconds is not None
                 and self._batch_seconds > 0
                 and total_dur > self._batch_seconds * 1.05
             )
@@ -1147,7 +1148,11 @@ class PluginManagerMixin:
                     for b_samples, b_t0, b_t1 in context.iter_batches(float(batch_seconds), batch_overlap):
                         b_info = context.copy_with(t_start=b_t0, t_end=b_t1, samples_ref=b_samples)
                         part = exec_func(b_samples, b_info)
-                        if isinstance(part, PluginResult) and hasattr(b_info, "_alerts") and b_info._alerts:
+                        if not isinstance(part, PluginResult):
+                            raise TypeError(
+                                f"Plugin returned {type(part).__name__} instead of PluginResult."
+                            )
+                        if hasattr(b_info, "_alerts") and b_info._alerts:
                             for a in b_info._alerts:
                                 if a not in part._alerts:
                                     part._alerts.append(a)
