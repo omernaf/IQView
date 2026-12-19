@@ -298,16 +298,18 @@ class EyeDiagramView(QWidget):
 
         n = len(self._raw_samples)
 
-        # Normalised amplitude
+        # Normalised amplitude (ignore NaN/Inf so bad samples don't blank the overview)
         sig = _compute_signal(self._raw_samples, self._mode, self._rate)
-        mx = np.max(np.abs(sig)) if len(sig) else 1.0
+        fin = sig[np.isfinite(sig)] if len(sig) else np.array([], dtype=np.float64)
+        mx = float(np.max(np.abs(fin))) if len(fin) else 1.0
         if mx < 1e-12:
             mx = 1.0
         norm = sig / mx
 
         self._mini_curve = pg.PlotDataItem(
             np.arange(n, dtype=np.float32), norm,
-            pen=pg.mkPen('#0072BD', width=0.5)
+            pen=pg.mkPen('#0072BD', width=0.5),
+            connect='finite',
         )
         self._mini_item.addItem(self._mini_curve)
         self._mini_item.setXRange(0, n, padding=0)
@@ -487,6 +489,14 @@ class EyeDiagramView(QWidget):
 
     def _on_handle_moved(self):
         n = len(self._raw_samples)
+        if n == 0:
+            self._trunc_start = 0
+            self._trunc_end = 0
+            self._trunc_samples = self._raw_samples
+            self._shade_left.setRegion([0, 0])
+            self._shade_right.setRegion([0, 0])
+            self._schedule_update()
+            return
         h1 = max(0, min(n - 1, int(round(self._handle1.value()))))
         h2 = max(1, min(n, int(round(self._handle2.value()))))
         lo, hi = min(h1, h2), max(h1, h2)
@@ -645,6 +655,8 @@ class EyeDiagramView(QWidget):
         """Update Nsps state and sync all controls, then redraw."""
         nsps = max(2.0, nsps)
         self._nsps = nsps
+        if hasattr(self, '_sld_offset'):
+            self._offset = self._get_offset() * self._nsps
 
         self._updating = True
         try:
@@ -726,12 +738,14 @@ class EyeDiagramView(QWidget):
 
     def _refresh_mini_curve(self):
         sig = _compute_signal(self._raw_samples, self._mode, self._rate)
-        mx = np.max(np.abs(sig)) if len(sig) else 1.0
+        fin = sig[np.isfinite(sig)] if len(sig) else np.array([], dtype=np.float64)
+        mx = float(np.max(np.abs(fin))) if len(fin) else 1.0
         if mx < 1e-12:
             mx = 1.0
         norm = sig / mx
         self._mini_curve.setData(
-            np.arange(len(norm), dtype=np.float32), norm
+            np.arange(len(norm), dtype=np.float32), norm,
+            connect='finite',
         )
 
     # ── Debounced update ──────────────────────────────────────────────────────
@@ -749,7 +763,7 @@ class EyeDiagramView(QWidget):
             self._eye_data_item.setData([], [])
             return
 
-        t1, y1, t2, y2 = _eye_segments(sig, self._nsps, self._offset)
+        t1, y1, t2, y2 = _eye_segments(sig, self._nsps, self._offset - self._trunc_start)
         if len(t1) == 0:
             self._eye_data_item.setData([], [])
             return
