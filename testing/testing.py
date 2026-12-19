@@ -33,7 +33,7 @@ def main():
     # filename = "samples/LoRa_401MHz_4MHz/lora_process_energy_1.bin"
     # filename = "samples/fsk_fhss_low_coded_50MHz.32fc"
     # filename = "samples/gnss_fs_4MHz_fc_1575.42MHz.16tc"
-    filename = "samples/cellular_downlink_880MHz_small_blocks.sigmf-data"
+    filename = "samples/144700_batch0.16tc"
 
     # filename = "iqview_testdata/bad.mat"
     sample_rate = 1e6  # 2 MHz
