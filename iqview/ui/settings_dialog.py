@@ -782,7 +782,7 @@ class SettingsDialog(QDialog):
         header.setSectionResizeMode(1, QHeaderView.ResizeMode.Interactive)
         header.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         self.ext_table.setColumnWidth(0, 110)
-        self.ext_table.setColumnWidth(1, 118)
+        self.ext_table.setColumnWidth(1, 140)
         self.ext_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.ext_table.installEventFilter(self)
         self.ext_table.viewport().installEventFilter(self)
