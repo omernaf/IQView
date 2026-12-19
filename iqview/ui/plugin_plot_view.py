@@ -600,7 +600,11 @@ class PluginPlotView(Base1DPlotView):
             from scipy import signal as sp_signal
             max_samples = max(n_base, self.MAX_OVERSAMPLE_SAMPLES)
             num_out = max(2, min(max_samples, int(round(n_base * factor))))
-            new_x = np.linspace(float(base_x[0]), float(base_x[-1]), num_out)
+            if n_base > 1:
+                dx_base = (float(base_x[-1]) - float(base_x[0])) / float(n_base - 1)
+                new_x = float(base_x[0]) + np.arange(num_out, dtype=np.float64) * (dx_base * (n_base / float(num_out)))
+            else:
+                new_x = np.linspace(float(base_x[0]), float(base_x[-1]), num_out)
             new_traces = {}
             for k, arr in base["traces"].items():
                 if np.all(np.isfinite(arr)):
