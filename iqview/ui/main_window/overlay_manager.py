@@ -196,9 +196,8 @@ class OverlayManagerMixin:
             if overlay_id is not None and scroll_to_row:
                 curr_mode = getattr(self, 'interaction_mode', 'TIME')
                 if curr_mode in ('ZOOM', 'MOVE'):
-                    self._prev_interaction_mode = 'OVERLAY'
-                    self.marker_panel.last_marker_mode = 'OVERLAY'
-                    self.marker_panel.update_headers(curr_mode)
+                    # Do not corrupt _prev_interaction_mode or last_marker_mode when merely inspecting/selecting
+                    pass
                 elif curr_mode != 'OVERLAY':
                     self.set_interaction_mode('OVERLAY')
                 if hasattr(self.marker_panel, 'update_overlay_list'):

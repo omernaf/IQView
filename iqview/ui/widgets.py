@@ -901,15 +901,17 @@ class CustomViewBox(pg.ViewBox):
                     hit_overlays = []
 
                 if hit_overlays:
-                    self.ui_controller.select_overlay(hit_overlays[0].id, scroll_to_row=True)
                     is_double = getattr(ev, 'double', lambda: False)()
                     if is_double and hasattr(self.ui_controller, 'inspect_overlay'):
+                        self.ui_controller.select_overlay(hit_overlays[0].id, scroll_to_row=True)
                         self.ui_controller.inspect_overlay(hit_overlays[0])
                         ev.accept()
                         return
-                    ev.accept()
-                    return
-                elif getattr(self.ui_controller, 'selected_overlay_id', None) is not None:
+                    if mode == 'OVERLAY':
+                        self.ui_controller.select_overlay(hit_overlays[0].id, scroll_to_row=True)
+                        ev.accept()
+                        return
+                elif mode == 'OVERLAY' and getattr(self.ui_controller, 'selected_overlay_id', None) is not None:
                     self.ui_controller.select_overlay(None, scroll_to_row=False)
 
             if mode in ['TIME', 'FREQ', 'MAG', 'Y', 'FILTER', 'TIME_ENDLESS', 'FREQ_ENDLESS', 'MAG_ENDLESS', 'STATS']:
