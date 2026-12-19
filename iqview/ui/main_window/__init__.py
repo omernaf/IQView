@@ -137,8 +137,11 @@ class SpectrogramWindow(QMainWindow, UIComponentsMixin, MarkerManagerMixin, Over
         theme = self.settings_mgr.get("ui/theme", "Light")
         self.setStyleSheet(get_main_stylesheet(theme))
         
-        if hasattr(self, 'sidebar') and hasattr(self.sidebar, 'update_button_tooltips'):
-            self.sidebar.update_button_tooltips()
+        if hasattr(self, 'sidebar'):
+            if hasattr(self.sidebar, 'refresh_theme'):
+                self.sidebar.refresh_theme()
+            if hasattr(self.sidebar, 'update_button_tooltips'):
+                self.sidebar.update_button_tooltips()
         if hasattr(self, 'marker_panel'):
             self.marker_panel.refresh_theme()
         if hasattr(self, '_plugins_menu') and hasattr(self, '_rebuild_plugins_menu'):
