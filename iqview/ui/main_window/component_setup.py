@@ -388,7 +388,10 @@ class UIComponentsMixin:
         self.set_interaction_mode('TIME')
         self._startup_mode_timer = QTimer(self)
         self._startup_mode_timer.setSingleShot(True)
-        self._startup_mode_timer.timeout.connect(lambda: self.set_interaction_mode('TIME'))
+        def _sync_startup_mode():
+            if getattr(self, 'interaction_mode', 'TIME') == 'TIME':
+                self.set_interaction_mode('TIME')
+        self._startup_mode_timer.timeout.connect(_sync_startup_mode)
         self._startup_mode_timer.start(250)
 
     def _on_spectrogram_stack_changed(self, index):
