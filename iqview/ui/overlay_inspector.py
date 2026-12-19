@@ -481,13 +481,14 @@ class OverlayInspectorDialog(QDialog):
         ml_vbox.setContentsMargins(12, 8, 12, 10)
         ml_vbox.setSpacing(6)
 
+        meta = o.metadata if isinstance(o.metadata, dict) else {}
         m_hdr = QHBoxLayout()
-        lbl_m = QLabel(f"Metadata Fields ({len(o.metadata)})")
+        lbl_m = QLabel(f"Metadata Fields ({len(meta)})")
         lbl_m.setObjectName("section_title")
         m_hdr.addWidget(lbl_m)
         m_hdr.addStretch()
 
-        if o.metadata:
+        if meta:
             btn_copy_all_meta = QPushButton("Copy All Metadata (JSON)")
             btn_copy_all_meta.clicked.connect(
                 lambda: self._copy_with_feedback(
@@ -499,7 +500,7 @@ class OverlayInspectorDialog(QDialog):
 
         ml_vbox.addLayout(m_hdr)
 
-        if not o.metadata:
+        if not meta:
             empty_lbl = QLabel("No metadata dictionary entries attached to this overlay.")
             empty_lbl.setStyleSheet(f"color: {p.text_dim}; font-style: italic; padding: 8px 0;")
             ml_vbox.addWidget(empty_lbl)
@@ -517,12 +518,12 @@ class OverlayInspectorDialog(QDialog):
             key_font = QFont("Consolas", 10, QFont.Weight.Bold)
             fm_key = self.fontMetrics()
             max_key_w = max(
-                (fm_key.horizontalAdvance(str(k)) for k in o.metadata.keys()),
+                (fm_key.horizontalAdvance(str(k)) for k in meta.keys()),
                 default=100,
             )
             key_col_w = max(120, min(230, max_key_w + 28))
 
-            for key, val in o.metadata.items():
+            for key, val in meta.items():
                 row_w = QWidget()
                 row_l = QHBoxLayout(row_w)
                 row_l.setContentsMargins(0, 0, 0, 0)
@@ -577,10 +578,11 @@ class OverlayInspectorDialog(QDialog):
         root.addWidget(self.content_splitter, 1)
 
         # ── 5. Footer: Burst Actions & Dialog Controls ───────────────────
+        has_cached_iq = getattr(o, "iq", None) is not None and len(o.iq) > 0
         can_analyze = (
             self.parent_window is not None
             and hasattr(self.parent_window, "analyze_overlay_in_tab")
-            and o.duration > 0
+            and (o.duration > 0 or has_cached_iq)
         )
         has_bits = overlay_has_bits(o)
 
