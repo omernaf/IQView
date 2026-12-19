@@ -61,20 +61,11 @@ def _compute_signal(samples: np.ndarray, mode: str, rate: float = 1.0) -> np.nda
     elif mode == "Phase":
         return np.angle(samples).astype(np.float32)
     elif mode == "instant frequency":
-        # Same approach as TimeDomainView.plot_inst_freq but lightweight
-        sig = samples
-        if len(sig) < 2:
+        if len(samples) < 2:
             return np.zeros(len(samples), dtype=np.float32)
-        is_real = not np.any(np.iscomplex(sig)) or \
-                  np.max(np.abs(sig.imag)) < 1e-9 * (np.max(np.abs(sig.real)) + 1e-30)
-        if is_real:
-            from scipy.signal import hilbert
-            sig = hilbert(sig.real.astype(np.float64))
-        dphi = np.diff(np.angle(sig))
-        wrapped = (dphi + np.pi) % (2 * np.pi) - np.pi
-        freq = (wrapped / (2 * np.pi) * rate).astype(np.float32)
-        # Pad by repeating first value so output length equals input length
-        return np.concatenate(([freq[0]], freq)) if len(freq) > 0 else np.zeros(len(samples), dtype=np.float32)
+        from ..dsp.domain_transforms import compute_instantaneous_frequency
+        freq = compute_instantaneous_frequency(samples, rate, median_filter_len=1)
+        return freq.astype(np.float32)
     elif mode == "magnitude":
         return np.abs(samples).astype(np.float32)
     else:
