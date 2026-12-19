@@ -547,7 +547,11 @@ class Base1DMarkerPanel(QFrame):
     def update_button_tooltips(self):
         s = self._get_settings_mgr()
         if s is None:
-            return
+            class _DefaultSettings:
+                @staticmethod
+                def get(_key, default=None):
+                    return default
+            s = _DefaultSettings()
         self._update_domain_tooltips(s)
         self.btn_marker_mag.setToolTip(format_tooltip_with_keybind(
             "Magnitude Markers (Double-click to clear)", s.get("keybinds/mag_markers", "M")
