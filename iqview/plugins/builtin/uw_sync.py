@@ -226,7 +226,8 @@ def run(samples: np.ndarray, info: PluginContext) -> PluginResult:
 
         search_limit = len(bits) if max_search_bits <= 0 else min(len(bits), max_search_bits)
         if search_limit < L:
-            search_limit = len(bits)
+            # Explicit max_search_bits smaller than sync word length cannot match
+            search_limit = 0
 
         # Sliding search for the FIRST matching window
         found_idx = -1
@@ -312,10 +313,14 @@ def run(samples: np.ndarray, info: PluginContext) -> PluginResult:
             synced_count += 1
         else:
             new_meta["uw_found"] = False
+            base_label = (getattr(ov, "display_str", "") or "").split(" [Sync")[0].strip()
             base_hover = (getattr(ov, "hover_str", "") or "").strip()
             kept_lines = [ln for ln in base_hover.splitlines() if not ln.startswith("Sync:")]
             kept_lines.append(f"Sync: No sync word {uw_hex} match found")
-            result.update(ov.id, hover_str="\n".join(kept_lines), metadata=new_meta)
+            update_kw = {"hover_str": "\n".join(kept_lines), "metadata": new_meta}
+            if base_label != (getattr(ov, "display_str", "") or ""):
+                update_kw["display_str"] = base_label
+            result.update(ov.id, **update_kw)
 
     result.log(f"Sync Word Slicer: Synchronized {synced_count}/{total} burst(s).")
     if bursts_with_bits == 0 and total > 0:
