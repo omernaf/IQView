@@ -439,6 +439,11 @@ class FrequencyDomainView(Base1DPlotView):
 
 
     def rebuild_plot_buttons(self):
+        prev_key = None
+        for btn in self.plot_buttons:
+            if btn.isChecked():
+                prev_key = btn.property("mode_key") or btn.text()
+                break
         for btn in self.plot_buttons:
             self.mode_group.removeButton(btn)
             self.plot_buttons_layout.removeWidget(btn)
@@ -489,7 +494,10 @@ class FrequencyDomainView(Base1DPlotView):
                 self.plot_buttons_layout.addWidget(btn)
                 btn.clicked.connect(target_fn)
                 self.plot_buttons.append(btn)
-                if i == 0: btn.setChecked(True)
+                if prev_key is not None and resolved_name == prev_key:
+                    btn.setChecked(True)
+                elif prev_key is None and i == 0:
+                    btn.setChecked(True)
         
         self.update_button_tooltips()
 

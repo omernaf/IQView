@@ -203,6 +203,11 @@ class TimeDomainView(Base1DPlotView):
         self.y_scroll.valueChanged.connect(self.scroll_view)
 
     def rebuild_plot_buttons(self):
+        prev_key = None
+        for btn in self.plot_buttons:
+            if btn.isChecked():
+                prev_key = btn.property("mode_key") or btn.text()
+                break
         # Clear existing buttons
         for btn in self.plot_buttons:
             self.mode_group.removeButton(btn)
@@ -241,14 +246,20 @@ class TimeDomainView(Base1DPlotView):
                 self.plot_buttons_layout.addWidget(btn)
                 btn.clicked.connect(self.available_modes[name])
                 self.plot_buttons.append(btn)
-                if i == 0: btn.setChecked(True)
+                if prev_key is not None and name == prev_key:
+                    btn.setChecked(True)
+                elif prev_key is None and i == 0:
+                    btn.setChecked(True)
                 
         self.update_button_tooltips()
 
-        # Immediately re-trigger the first selected mode to update the plot view
-        if len(self.plot_buttons) > 0:
-            first_plot_name = self.plot_buttons[0].property("mode_key") or self.plot_buttons[0].text()
-            self.available_modes[first_plot_name]()
+        if self.plot_buttons:
+            checked_btn = next((b for b in self.plot_buttons if b.isChecked()), None)
+            if checked_btn is None:
+                checked_btn = self.plot_buttons[0]
+                checked_btn.setChecked(True)
+            selected_name = checked_btn.property("mode_key") or checked_btn.text()
+            self.available_modes[selected_name]()
 
     def set_interaction_mode(self, mode):
         if mode == 'Y': mode = 'MAG'
