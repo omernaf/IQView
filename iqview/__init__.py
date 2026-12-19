@@ -125,6 +125,7 @@ def view(
     # ------------------------------------------------------------------ #
     # Resolve data_source, data_type, is_complex from the `source` arg    #
     # ------------------------------------------------------------------ #
+    import os
     type_str = None
     startup_error = None
     if source is None:
@@ -135,9 +136,9 @@ def view(
         file_path   = None
         window_name = name
 
-    elif isinstance(source, str):
+    elif isinstance(source, (str, os.PathLike)):
         # File path — mirror the auto-detection logic from main.py
-        import os
+        source = os.fspath(source)
         from iqview.utils.helpers import (
             AUDIO_EXTENSIONS, load_mat_file, load_audio_file, load_r3f_file,
             load_sigmf_file, MatFileFormatError, R3FFileFormatError, SigMFFileFormatError,
