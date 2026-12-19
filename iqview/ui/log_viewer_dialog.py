@@ -408,9 +408,16 @@ class LogViewerDialog(QDialog):
             clipboard = QtWidgets.QApplication.clipboard()
             if clipboard:
                 clipboard.setText(text)
-                prev_text = self.copy_btn.text()
+                if not hasattr(self, "_copy_btn_default_text"):
+                    self._copy_btn_default_text = self.copy_btn.text()
+                if not hasattr(self, "_copy_reset_timer"):
+                    self._copy_reset_timer = QtCore.QTimer(self)
+                    self._copy_reset_timer.setSingleShot(True)
+                    self._copy_reset_timer.timeout.connect(
+                        lambda: self.copy_btn.setText(self._copy_btn_default_text)
+                    )
                 self.copy_btn.setText("Copied!")
-                QtCore.QTimer.singleShot(1500, lambda: self.copy_btn.setText(prev_text))
+                self._copy_reset_timer.start(1500)
 
     def _on_save_clicked(self) -> None:
         text = self.text_edit.toPlainText()
@@ -434,6 +441,8 @@ class LogViewerDialog(QDialog):
 
     def showEvent(self, event: QtGui.QShowEvent) -> None:
         super().showEvent(event)
+        if event.spontaneous():
+            return
         self.apply_theme()
         self._populate_logs()
         self._connect_live_logs()
@@ -460,9 +469,10 @@ class LogViewerDialog(QDialog):
             return
 
         # Check if the global keybind for open_logs was pressed (default 'L')
+        from .widgets import key_event_to_name
         s = getattr(self.parent_window, "settings_mgr", None) if self.parent_window else None
-        kb_logs = s.get("keybinds/open_logs", "L") if s else "L"
-        key_name = QKeySequence(event.key()).toString()
+        kb_logs = str(s.get("keybinds/open_logs", "L") if s else "L")
+        key_name = key_event_to_name(event)
         if key_name and key_name.upper() == kb_logs.upper():
             # If user is not typing in the search box, close the dialog
             if not self.search_edit.hasFocus():
