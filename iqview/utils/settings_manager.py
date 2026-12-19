@@ -262,7 +262,8 @@ class SettingsManager:
             if isinstance(val, (list, tuple)):
                 return list(val)
             return [val]
-        if isinstance(val, str):
+        expected_bool = isinstance(default, bool) or isinstance(self.DEFAULT_SETTINGS.get(key), bool)
+        if expected_bool and isinstance(val, str):
             if val.lower() == "true": return True
             if val.lower() == "false": return False
         return val

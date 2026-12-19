@@ -18,6 +18,7 @@
 - **Automatic `.overlays` Sidecar Persistence (`iqview/ui/main_window/overlay_manager.py`, `iqview/ui/main_window/__init__.py`, `iqview/ui/main_window/data_handler.py`, `iqview/ui/main_window/view_controller.py`)**: Removed automatic saving and loading of `<file>.overlays` sidecar files on window close, file switching, plugin overlay promotion, and initial spectrogram load so IQView no longer leaves `.overlays` files beside IQ captures. Manual JSON overlay export and import (`File -> Overlays -> Export Overlays...` / `Import Overlays...`) remain available.
 
 ### Fixed
+- **Scoped Boolean Coercion in `SettingsManager.get()` (`iqview/utils/settings_manager.py`)**: Only coerced `"true"`/`"false"` strings to `bool` when the default value is a `bool`.
 - **Windows User PATH Deduplication (`iqview/utils/desktop.py`)**: Used `os.path.normcase` for case-insensitive comparison and checked `HKCU\Environment` directly instead of short-circuiting on transient process `PATH`.
 - **Clamp Byte-Slice Stop Value in Window Title (`iqview/main.py`)**: Clamped `actual_stop` against `sb + len(data_source)` for in-memory audio/`.mat`/`.r3f` byte slices.
 - **Accept `os.PathLike` Sources in `iqview.show()` (`iqview/__init__.py`)**: Supported `pathlib.Path` and other `os.PathLike` objects via `os.fspath()`.
