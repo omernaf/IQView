@@ -1058,19 +1058,19 @@ class MarkerPanel(QFrame):
 
             oid = overlay.id
             try: rd['edit_tag'].editingFinished.disconnect()
-            except: pass
+            except Exception: pass
             try: rd['btn_inspect'].clicked.disconnect()
-            except: pass
+            except Exception: pass
             try: rd['btn_orbit'].clicked.disconnect()
-            except: pass
+            except Exception: pass
             try: rd['btn_vis'].clicked.disconnect()
-            except: pass
+            except Exception: pass
             try: rd['btn_lock'].clicked.disconnect()
-            except: pass
+            except Exception: pass
             try: rd['btn_edit'].clicked.disconnect()
-            except: pass
+            except Exception: pass
             try: rd['btn_del'].clicked.disconnect()
-            except: pass
+            except Exception: pass
             
             rd['edit_tag'].editingFinished.connect(lambda r=rd, o=oid: self.parent_window.update_overlay(o, _record_undo=True, display_str=r['edit_tag'].text()))
             rd['btn_inspect'].clicked.connect(lambda _, o=oid: self.parent_window.inspect_overlay(o))
@@ -1364,7 +1364,7 @@ class MarkerPanel(QFrame):
             
             # Update delete button connection
             try: row_data['btn_del'].clicked.disconnect()
-            except: pass
+            except Exception: pass
             row_data['btn_del'].clicked.connect(lambda _, m=m: self.parent_window.remove_marker_item(m, mode))
 
     def refresh_theme(self):
@@ -1766,17 +1766,17 @@ class MarkerPanel(QFrame):
             )
 
             try: rd['btn_pin'].clicked.disconnect()
-            except: pass
+            except Exception: pass
             try: rd['btn_edit'].clicked.disconnect()
-            except: pass
+            except Exception: pass
             try: rd['btn_docs'].clicked.disconnect()
-            except: pass
+            except Exception: pass
             try: rd['btn_config'].clicked.disconnect()
-            except: pass
+            except Exception: pass
             try: rd['btn_run'].clicked.disconnect()
-            except: pass
+            except Exception: pass
             try: rd['btn_del'].clicked.disconnect()
-            except: pass
+            except Exception: pass
 
             rd['btn_pin'].clicked.connect(lambda _, n=name: self.parent_window.toggle_pinned_plugin(n))
             rd['btn_edit'].clicked.connect(lambda _, n=name: self._on_plugin_edit(n))
