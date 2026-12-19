@@ -249,15 +249,16 @@ class FileReaderThread(QThread):
                     other_time = total_time - (io_time + dsp_time + overhead_time)
                     
                     if self.profile_enabled:
+                        denom_t = max(float(total_time), 1e-12)
                         print(f"\n" + "-"*30)
                         print(f"Processing Complete (BATCHED):")
                         print(f" - Total Time:    {total_time:.3f}s (100.0%)")
-                        print(f" - DSP Time:      {dsp_time:.3f}s ({(dsp_time/total_time)*100:.1f}%)")
-                        print(f" - I/O Time:      {io_time:.3f}s ({((io_time)/total_time)*100:.1f}%)")
+                        print(f" - DSP Time:      {dsp_time:.3f}s ({(dsp_time/denom_t)*100:.1f}%)")
+                        print(f" - I/O Time:      {io_time:.3f}s ({(io_time/denom_t)*100:.1f}%)")
                         print(f"   - f.seek:      {seek_time:.3f}s")
                         print(f"   - f.read:      {read_time:.3f}s")
-                        print(f" - UI/Overhead:   {overhead_time:.3f}s ({(overhead_time/total_time)*100:.1f}%)")
-                        print(f" - Other/Python:  {other_time:.3f}s ({(other_time/total_time)*100:.1f}%)")
+                        print(f" - UI/Overhead:   {overhead_time:.3f}s ({(overhead_time/denom_t)*100:.1f}%)")
+                        print(f" - Other/Python:  {other_time:.3f}s ({(other_time/denom_t)*100:.1f}%)")
                         print("-"*30 + "\n")
                     
                     self.finished_processing.emit(self.spectrogram[:actual_rows, :].T, actual_t_start, actual_t_end)
