@@ -1174,7 +1174,10 @@ class CustomViewBox(pg.ViewBox):
         def open_export():
             try:
                 from .export_dialog import ExportDialog
-                self.export_dialog = ExportDialog(self.ui_controller)
+                parent_w = self.ui_controller if isinstance(self.ui_controller, QtWidgets.QWidget) else None
+                self.export_dialog = ExportDialog(self.ui_controller, parent=parent_w)
+                self.export_dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
+                self.export_dialog.destroyed.connect(lambda _o=None: setattr(self, 'export_dialog', None))
                 self.export_dialog.show()
             except Exception as e:
                 from PyQt6.QtWidgets import QMessageBox
