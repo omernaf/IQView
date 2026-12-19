@@ -454,6 +454,7 @@ def run(samples: np.ndarray, info: PluginContext) -> PluginResult:
         # If endianness is 'auto', test msb_first, lsb_first, and little_endian_bytes
         rx_crc_val = _decode_crc_integer(rx_crc_bits, width, endianness="msb_first")
         crc_valid = False
+        matched_endian = crc_endian
 
         if crc_endian == "auto":
             candidates = [
@@ -465,6 +466,7 @@ def run(samples: np.ndarray, info: PluginContext) -> PluginResult:
                 if cand_val == calc_crc:
                     crc_valid = True
                     rx_crc_val = cand_val
+                    matched_endian = order_name
                     break
         else:
             rx_crc_val = _decode_crc_integer(rx_crc_bits, width, crc_endian)
@@ -490,6 +492,7 @@ def run(samples: np.ndarray, info: PluginContext) -> PluginResult:
         new_meta["crc_calculated"] = f"0x{calc_crc:0{hex_len}x}"
         new_meta["crc_poly"]       = f"0x{poly:X}"
         new_meta["crc_bits"]       = width
+        new_meta["crc_endianness"] = matched_endian
 
         base_hover = (getattr(overlay, "hover_str", "") or "").strip()
         kept_lines = [
