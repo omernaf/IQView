@@ -55,11 +55,11 @@ LIGHT_PALETTE = Palette(
 )
 
 def get_palette(theme_name):
-    return LIGHT_PALETTE if theme_name == "Light" else DARK_PALETTE
+    return LIGHT_PALETTE if str(theme_name or "").strip().lower() == "light" else DARK_PALETTE
 
 def get_main_stylesheet(theme_name):
     p = get_palette(theme_name)
-    is_light = (theme_name == "Light")
+    is_light = (str(theme_name or "").strip().lower() == "light")
     chevron_down = _asset_url("chevron_down_light.svg" if is_light else "chevron_down_dark.svg")
     chevron_up = _asset_url("chevron_up_light.svg" if is_light else "chevron_up_dark.svg")
     checkmark = _asset_url("checkmark_white.svg")
