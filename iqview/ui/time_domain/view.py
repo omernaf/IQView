@@ -308,6 +308,8 @@ class TimeDomainView(Base1DPlotView):
         mode_name = (target_btn.property("mode_key") or target_btn.text()) if target_btn else "Real"
         if mode_name in self.available_modes:
             self.available_modes[mode_name]()
+        self.update_marker_info()
+        self.update_statistics()
 
     def _plot_mode(self, mode_name: str):
         filter_len = int(self.settings_mgr.get("core/inst_freq_filter_len", 7)) if self.settings_mgr else 7
