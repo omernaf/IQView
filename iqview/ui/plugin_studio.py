@@ -235,19 +235,17 @@ class PluginStudioDialog(QDialog):
         left_layout.setContentsMargins(0, 0, 4, 0)
         left_layout.setSpacing(6)
 
-        filter_row = QHBoxLayout()
         self.ed_search = QLineEdit()
         self.ed_search.setPlaceholderText("Search plugins…")
+        self.ed_search.setClearButtonEnabled(True)
         self.ed_search.textChanged.connect(lambda _: self._populate_manage_list())
+        left_layout.addWidget(self.ed_search)
 
         self.cb_filter_type = QComboBox()
         self.cb_filter_type.setIconSize(QSize(13, 13))
         self.cb_filter_type.setToolTip("Filter plugins by category or favorites")
         self.cb_filter_type.currentIndexChanged.connect(lambda _: self._populate_manage_list())
-
-        filter_row.addWidget(self.ed_search, 1)
-        filter_row.addWidget(self.cb_filter_type)
-        left_layout.addLayout(filter_row)
+        left_layout.addWidget(self.cb_filter_type)
 
         self.list_manage_plugins = QTreeWidget()
         self.list_manage_plugins.setHeaderHidden(True)
