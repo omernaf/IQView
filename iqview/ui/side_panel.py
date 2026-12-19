@@ -453,6 +453,9 @@ class SidePanel(QFrame):
         powers = [2**i for i in range(16, 4, -1)]
         self.fft_combo.addItems([str(p) for p in powers])
         idx = self.fft_combo.findText(str(self.fft_size))
+        if idx < 0 and self.fft_size:
+            self.fft_combo.addItem(str(self.fft_size))
+            idx = self.fft_combo.findText(str(self.fft_size))
         if idx >= 0:
             self.fft_combo.setCurrentIndex(idx)
         self.fft_combo.currentIndexChanged.connect(self.on_fft_combo_changed)

@@ -18,6 +18,7 @@
 - **Automatic `.overlays` Sidecar Persistence (`iqview/ui/main_window/overlay_manager.py`, `iqview/ui/main_window/__init__.py`, `iqview/ui/main_window/data_handler.py`, `iqview/ui/main_window/view_controller.py`)**: Removed automatic saving and loading of `<file>.overlays` sidecar files on window close, file switching, plugin overlay promotion, and initial spectrogram load so IQView no longer leaves `.overlays` files beside IQ captures. Manual JSON overlay export and import (`File -> Overlays -> Export Overlays...` / `Import Overlays...`) remain available.
 
 ### Fixed
+- **Display Non-Standard CLI `fft_size` (`iqview/ui/side_panel.py`)**: Added custom CLI `fft_size` values to `fft_combo` when absent instead of silently showing `65536`.
 - **Freq Domain Panel Casing, Height & Precision (`iqview/ui/frequency_domain/marker_panel.py`)**: Preserved `dBFS` casing instead of lowercasing via `.capitalize()`, raised `fixed_height` from `116` to `136` so 4-row stats fit cleanly, and honored `ui/label_precision`.
 - **Time Domain Endless List Precision (`iqview/ui/time_domain/marker_panel.py`)**: Honored `ui/label_precision` instead of hardcoded precision in `update_endless_list()`.
 - **Eye Diagram Cap Indicator Off-by-One (`iqview/ui/eye_diagram_dialog.py`)**: Tracked `self._was_capped = len(samples) > MAX_EYE_SAMPLES` so exact 500,000-sample segments are not falsely labeled as capped.
