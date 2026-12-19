@@ -82,6 +82,12 @@ class TimeDomainMarkerPanel(Base1DMarkerPanel):
         is_time = 'TIME' in mode
         unit_main = "sec" if is_time else self.controller.y_label_text
         unit_sub = "Sam" if is_time else ""
+        s = self._get_settings_mgr()
+        try:
+            user_prec = int(s.get("ui/label_precision", 6)) if s is not None else 6
+        except (TypeError, ValueError):
+            user_prec = 6
+        prec = user_prec if not is_time else max(user_prec, 9)
         self.endless_widget.update_markers(
             markers=markers,
             mode=mode,
@@ -90,7 +96,7 @@ class TimeDomainMarkerPanel(Base1DMarkerPanel):
             unit_sub=unit_sub,
             pos_suffix="sec",
             sub_suffix="sam",
-            prec=(9 if is_time else 6),
+            prec=prec,
             sub_val_fn=lambda val: int(round(val * self.controller.rate)) + 1,
             on_header_created=self.refresh_theme,
         )
