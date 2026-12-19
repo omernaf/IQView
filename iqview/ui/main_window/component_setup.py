@@ -471,7 +471,7 @@ class UIComponentsMixin:
             fs = item[2] if len(item) > 2 else None
             fc = item[3] if len(item) > 3 else None
             
-            action = QAction(os.path.basename(path) or path, self.recent_menu)
+            action = QAction((os.path.basename(path) or path).replace("&", "&&"), self.recent_menu)
             
             tooltip_parts = []
             if t_str: tooltip_parts.append(t_str)

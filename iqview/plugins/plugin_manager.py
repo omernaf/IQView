@@ -335,7 +335,7 @@ class PluginManagerMixin:
                 play_icon = make_monochrome_svg_icon("play", run_green, 13)
                 menu.addSeparator()
                 for name, info in self._loaded_plugins.items():
-                    action = QAction(play_icon, name, menu)
+                    action = QAction(play_icon, name.replace("&", "&&"), menu)
                     desc = info.get("description", "")
                     tip  = f"Run plugin: {name}"
                     if desc:

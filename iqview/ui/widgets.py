@@ -943,21 +943,22 @@ class CustomViewBox(pg.ViewBox):
             if hit_overlays:
                 top_ov = hit_overlays[0]
                 tag_preview = f" '{top_ov.display_str}'" if top_ov.display_str else f" ({top_ov.shape.value})"
+                tag_menu = tag_preview.replace("&", "&&")
 
-                inspect_act = menu.addAction(f"Inspect Overlay{tag_preview} & Metadata…")
+                inspect_act = menu.addAction(f"Inspect Overlay{tag_menu} && Metadata…")
                 inspect_act.triggered.connect(
                     lambda _c=False, o=top_ov: self.ui_controller.inspect_overlay(o)
                 )
 
                 from iqview.utils.orbit_bridge import overlay_has_bits
                 if overlay_has_bits(top_ov) and hasattr(self.ui_controller, 'open_overlay_in_orbit'):
-                    orbit_act = menu.addAction(f"Open in OrBit{tag_preview}")
+                    orbit_act = menu.addAction(f"Open in OrBit{tag_menu}")
                     orbit_act.triggered.connect(
                         lambda _c=False, o=top_ov: self.ui_controller.open_overlay_in_orbit(o)
                     )
 
                 if top_ov.duration > 0 and hasattr(self.ui_controller, 'analyze_overlay_in_tab'):
-                    an_menu = menu.addMenu(f"Analyze Overlay{tag_preview} in…")
+                    an_menu = menu.addMenu(f"Analyze Overlay{tag_menu} in…")
                     for lbl, mode_k in [
                         ("Time Domain (DDC Baseband)", "time"),
                         ("Frequency Domain (DDC Baseband)", "freq"),
