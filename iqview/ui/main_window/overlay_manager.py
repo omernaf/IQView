@@ -708,7 +708,8 @@ class OverlayManagerMixin:
         line overlays that used the auto-theme colour on creation need updating.
         """
         for overlay in list(self.overlays):
-            self._sync_overlay_item(overlay)
+            self._sync_overlay_item(overlay, _sync_multi_row=False)
+        self.sync_multi_row_overlays()
 
     # ------------------------------------------------------------------
     # Export / Import & Promotion
