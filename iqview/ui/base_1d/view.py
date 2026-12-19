@@ -400,18 +400,27 @@ class Base1DPlotView(QWidget):
 
     def reset_zoom_x(self):
         self.zoom_history.append(self.plot_item.viewRect())
-        self.plot_item.enableAutoRange(axis="x")
+        x_axis = self._get_x_axis()
+        if x_axis is not None and len(x_axis) > 0:
+            x_min, x_max = float(np.min(x_axis)), float(np.max(x_axis))
+            if x_max > x_min:
+                self.plot_item.setXRange(x_min, x_max, padding=0)
+                return
+        self.plot_item.enableAutoRange(axis="x", enable=True)
+        self.plot_item.enableAutoRange(axis="x", enable=False)
 
     def reset_zoom_y(self):
         self.zoom_history.append(self.plot_item.viewRect())
-        self.plot_item.enableAutoRange(axis="y")
+        y_min, y_max = self._get_y_bounds()
+        pad = (y_max - y_min) * 0.05 if y_max > y_min else 1.0
+        self.plot_item.setYRange(y_min - pad, y_max + pad, padding=0)
 
     def handle_zoom_rectangle(self, rect, zoom_type="BOTH", source_vb=None, **kwargs):
-        self.zoom_history.append(self.plot_item.viewRect())
         if rect.width() <= 0 and zoom_type != "Y_ONLY":
             return
         if rect.height() <= 0 and zoom_type != "X_ONLY":
             return
+        self.zoom_history.append(self.plot_item.viewRect())
         if zoom_type == "Y_ONLY":
             self.plot_item.setYRange(rect.top(), rect.bottom(), padding=0)
         elif zoom_type == "X_ONLY":
