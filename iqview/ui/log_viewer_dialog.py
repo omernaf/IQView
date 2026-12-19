@@ -196,6 +196,7 @@ class LogViewerDialog(QDialog):
         self.stream_combo = QComboBox()
         self.stream_combo.addItems([
             "All Streams",
+            "app",
             "stdout",
             "stderr",
             "debug",
