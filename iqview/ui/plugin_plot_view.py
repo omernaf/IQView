@@ -186,8 +186,9 @@ class PluginPlotView(Base1DPlotView):
         self._marker_age = {}
         self._marker_age_counter = 0
 
-        self.markers_y_dict = {}
-        self.markers_y_endless_dict = {}
+        self.y_label_text = "Amplitude"
+        self.markers_y_dict = {self.y_label_text: []}
+        self.markers_y_endless_dict = {self.y_label_text: []}
         self.zoom_y_dict = {}
         self._first_plot = True
 
@@ -205,7 +206,6 @@ class PluginPlotView(Base1DPlotView):
 
         self.x_label_text = "Time"
         self.x_units_text = "s"
-        self.y_label_text = "Amplitude"
         self._active_primary_mode = "TIME"
         self.start_time = 0.0
         self.rate = 1.0
@@ -735,7 +735,7 @@ class PluginPlotView(Base1DPlotView):
 
         for i, (t_name, t_arr) in enumerate(self._active_traces.items()):
             color = TRACE_COLORS[i % len(TRACE_COLORS)]
-            pen = pg.mkPen(color, width=1.2 if is_multi else 0.8)
+            pen = pg.mkPen(color, width=0.5)
             if is_multi:
                 self.plot_item.plot(self.time_axis, t_arr, pen=pen, name=t_name)
             else:
@@ -801,6 +801,8 @@ class PluginPlotView(Base1DPlotView):
             self.update_statistics()
 
         self.update_marker_info()
+        self.update_grid("TIME", force=True)
+        self.update_grid("MAG", force=True)
         self.update_scrollbars()
 
     # ------------------------------------------------------------------
@@ -1138,6 +1140,8 @@ class PluginPlotView(Base1DPlotView):
 
         self.plot_item.getAxis("left").setPen(p.text_dim)
         self.plot_item.getAxis("bottom").setPen(p.text_dim)
+        self.plot_item.getAxis("left").setTextPen(p.text_dim)
+        self.plot_item.getAxis("bottom").setTextPen(p.text_dim)
         if hasattr(self, "view_box") and hasattr(self.view_box, "refresh_theme"):
             self.view_box.refresh_theme()
         self._style_stats_region()
