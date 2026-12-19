@@ -311,7 +311,12 @@ class ExportDialog(QtWidgets.QDialog):
     def _get_source_name(self):
         s = self.ui_controller
         parent_obj = getattr(s, 'parent_window', None) if (self.is_time_domain or self.is_freq_domain or self.is_plugin_plot) else s
-        src = getattr(parent_obj, 'data_source', 'N/A') if parent_obj is not None else 'N/A'
+        if parent_obj is None:
+            return 'N/A'
+        fp = getattr(parent_obj, 'file_path', None)
+        if fp:
+            return str(fp)
+        src = getattr(parent_obj, 'data_source', 'N/A')
         if isinstance(src, (bytes, bytearray)):
             return "<stdin>"
         return str(src)
@@ -571,7 +576,8 @@ class ExportDialog(QtWidgets.QDialog):
         if path:
             if not path.lower().endswith(f".{fmt}"):
                 path += f".{fmt}"
-            img.save(path)
+            if not img.save(path):
+                QtWidgets.QMessageBox.critical(self, "Export Error", f"Failed to save image to {os.path.basename(path)}.")
 
     def _reset_copy_btn_text(self):
         try:
@@ -977,7 +983,7 @@ class ExportDialog(QtWidgets.QDialog):
                 self, "Save Metadata", "", "JSON Files (*.json)"
             )
             if not path: return
-        if not path.endswith(".json"): path += ".json"
+        if not path.lower().endswith(".json"): path += ".json"
 
         s = self.ui_controller
         src_str = self._get_source_name()
