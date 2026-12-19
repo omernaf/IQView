@@ -18,6 +18,7 @@
 - **Automatic `.overlays` Sidecar Persistence (`iqview/ui/main_window/overlay_manager.py`, `iqview/ui/main_window/__init__.py`, `iqview/ui/main_window/data_handler.py`, `iqview/ui/main_window/view_controller.py`)**: Removed automatic saving and loading of `<file>.overlays` sidecar files on window close, file switching, plugin overlay promotion, and initial spectrogram load so IQView no longer leaves `.overlays` files beside IQ captures. Manual JSON overlay export and import (`File -> Overlays -> Export Overlays...` / `Import Overlays...`) remain available.
 
 ### Fixed
+- **Logs Status Tip, Pin Tooltip & Drop Folder Guard (`component_setup.py`, `marker_panel.py`, `main_window/__init__.py`)**: Used active `keybinds/open_logs` in the Logs menu status tip, fixed initial unpinned star tooltip to `"Add to favorite plugins"`, and rejected directories in `dragEnterEvent()`.
 - **Accept `os.PathLike` in `open_in_orbit` (`iqview/plugins/builtin/open_in_orbit.py`)**: Normalized `os.PathLike` `info.file_path` via `os.fspath()` instead of discarding it.
 - **Plugin Studio Markdown Table Escaping & Single Error Dialog (`iqview/ui/plugin_studio.py`)**: Escaped `|` and newlines in generated Markdown table cells and removed the redundant second warning popup in `_on_open_chain_py_file()`.
 - **Overlay No-Op Setters & Label Refresh Sync (`iqview/ui/overlay.py`)**: Preserved cached `iq`/`fs` when bound setters receive unchanged values, added `ignoreBounds=True`, and synced `_label` visibility in `OverlayItem.refresh()`.

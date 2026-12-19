@@ -478,7 +478,7 @@ class SpectrogramWindow(QMainWindow, UIComponentsMixin, MarkerManagerMixin, Over
     def dragEnterEvent(self, event):
         if event.mimeData().hasUrls():
             urls = event.mimeData().urls()
-            if urls and urls[0].isLocalFile():
+            if urls and urls[0].isLocalFile() and os.path.isfile(urls[0].toLocalFile()):
                 event.acceptProposedAction()
                 return
         super().dragEnterEvent(event)

@@ -450,7 +450,8 @@ class UIComponentsMixin:
         # --- Help / Logs Menu ---
         help_menu = mb.addMenu("&Help")
         logs_action = QAction("Application &Logs...", self)
-        logs_action.setStatusTip("Open the application log viewer [L]")
+        logs_kb = self.settings_mgr.get("keybinds/open_logs", "L") if hasattr(self, 'settings_mgr') and self.settings_mgr else "L"
+        logs_action.setStatusTip(f"Open the application log viewer [{logs_kb}]")
         logs_action.triggered.connect(self.open_log_viewer)
         help_menu.addAction(logs_action)
 

@@ -1646,7 +1646,7 @@ class MarkerPanel(QFrame):
             btn_pin = QPushButton("")
             btn_pin.setFixedSize(28, 28)
             btn_pin.setIconSize(QSize(14, 14))
-            btn_pin.setToolTip("Remove from favorite plugins")
+            btn_pin.setToolTip("Add to favorite plugins")
             btn_pin.setStyleSheet("QPushButton { padding: 0px; }")
 
             lbl_name = QLabel()
