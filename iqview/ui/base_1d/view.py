@@ -570,7 +570,12 @@ class Base1DPlotView(QWidget):
         for y_label in self.markers_y_endless_dict:
             for m in self.markers_y_endless_dict[y_label]:
                 self.plot_item.removeItem(m)
+                self._marker_age.pop(m, None)
             self.markers_y_endless_dict[y_label].clear()
+
+        if hasattr(self.marker_panel, "_clear_marker_locks"):
+            for lock_mode in (self.primary_mode, "MAG", "FILTER"):
+                self.marker_panel._clear_marker_locks(lock_mode)
 
         self.stats_bounds.clear()
         self.stats_marker_order.clear()
@@ -1461,11 +1466,13 @@ class Base1DPlotView(QWidget):
             prim_endless = self._get_primary_endless_markers()
             for m in prim_endless:
                 self.plot_item.removeItem(m)
+                self._marker_age.pop(m, None)
             prim_endless.clear()
         elif mode == "MAG_ENDLESS":
             active_list = self.markers_y_endless_dict.get(self.y_label_text, [])
             for m in active_list:
                 self.plot_item.removeItem(m)
+                self._marker_age.pop(m, None)
             active_list.clear()
         elif mode == "STATS":
             self.stats_bounds.clear()
@@ -1507,6 +1514,7 @@ class Base1DPlotView(QWidget):
 
         if marker in active_list:
             active_list.remove(marker)
+            self._marker_age.pop(marker, None)
             for i, m in enumerate(active_list):
                 if hasattr(m, "label"):
                     m.label.setFormat(f"M{i+1}")
