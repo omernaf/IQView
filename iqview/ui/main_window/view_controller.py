@@ -1415,6 +1415,8 @@ class ViewControllerMixin:
             self.sidebar.num_rows_edit.setText('1')
         if hasattr(self, 'spectrogram_stack'):
             self.spectrogram_stack.setCurrentIndex(0)
+        if hasattr(self, 'multi_row_view') and hasattr(self.multi_row_view, '_ensure_rows'):
+            self.multi_row_view._ensure_rows(0)
 
         # Clear all markers without spawning a premature duplicate worker
         self.clear_all_markers(_reprocess=False)
