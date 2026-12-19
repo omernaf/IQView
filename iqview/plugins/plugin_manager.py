@@ -1038,6 +1038,8 @@ class PluginManagerMixin:
             file_duration=file_dur,
             file_path=getattr(self, 'file_path', None),
             fft_size=int(getattr(self, 'fft_size', 1024) or 1024),
+            norm_db=float(getattr(self, 'norm_db', 0.0) or 0.0),
+            is_complex=bool(getattr(self, 'is_complex', True)),
             extract_iq_cb=lambda t0, t1, _fsnap=filter_snapshot: self.extract_iq_segment(
                 t0, t1, _prompt_large=False, _filter_snapshot=_fsnap
             ),
