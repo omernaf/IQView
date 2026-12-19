@@ -130,13 +130,16 @@ class Overlay:
 
     @t_start.setter
     def t_start(self, val: float) -> None:
+        val_f = float(val)
+        if val_f == self.t_start:
+            return
         sh = self._shape_name()
         if sh == "RECT" and len(self.points) >= 2:
-            self.points = [(float(val), self.f_start), (self.t_end, self.f_end)]
+            self.points = [(val_f, self.f_start), (self.t_end, self.f_end)]
         elif sh == "X_REGION" and len(self.points) >= 2:
-            self.points = [(float(val), 0.0), (self.t_end, 0.0)]
+            self.points = [(val_f, 0.0), (self.t_end, 0.0)]
         elif sh == "LINE":
-            self.points = [(float(val), 0.0)]
+            self.points = [(val_f, 0.0)]
         self.iq = None
         self.fs = None
 
@@ -154,11 +157,14 @@ class Overlay:
 
     @t_end.setter
     def t_end(self, val: float) -> None:
+        val_f = float(val)
+        if val_f == self.t_end:
+            return
         sh = self._shape_name()
         if sh == "RECT" and len(self.points) >= 2:
-            self.points = [(self.t_start, self.f_start), (float(val), self.f_end)]
+            self.points = [(self.t_start, self.f_start), (val_f, self.f_end)]
         elif sh == "X_REGION" and len(self.points) >= 2:
-            self.points = [(self.t_start, 0.0), (float(val), 0.0)]
+            self.points = [(self.t_start, 0.0), (val_f, 0.0)]
         self.iq = None
         self.fs = None
 
@@ -186,13 +192,16 @@ class Overlay:
 
     @f_start.setter
     def f_start(self, val: float) -> None:
+        val_f = float(val)
+        if val_f == self.f_start:
+            return
         sh = self._shape_name()
         if sh == "RECT" and len(self.points) >= 2:
-            self.points = [(self.t_start, float(val)), (self.t_end, self.f_end)]
+            self.points = [(self.t_start, val_f), (self.t_end, self.f_end)]
         elif sh == "Y_REGION" and len(self.points) >= 2:
-            self.points = [(0.0, float(val)), (0.0, self.f_end)]
+            self.points = [(0.0, val_f), (0.0, self.f_end)]
         elif sh == "HLINE":
-            self.points = [(0.0, float(val))]
+            self.points = [(0.0, val_f)]
         self.iq = None
         self.fs = None
 
@@ -210,11 +219,14 @@ class Overlay:
 
     @f_end.setter
     def f_end(self, val: float) -> None:
+        val_f = float(val)
+        if val_f == self.f_end:
+            return
         sh = self._shape_name()
         if sh == "RECT" and len(self.points) >= 2:
-            self.points = [(self.t_start, self.f_start), (self.t_end, float(val))]
+            self.points = [(self.t_start, self.f_start), (self.t_end, val_f)]
         elif sh == "Y_REGION" and len(self.points) >= 2:
-            self.points = [(0.0, self.f_start), (0.0, float(val))]
+            self.points = [(0.0, self.f_start), (0.0, val_f)]
         self.iq = None
         self.fs = None
 
@@ -1088,7 +1100,8 @@ class OverlayItem(pg.GraphicsObject):
         elif self.overlay.display_str and self._plot_item:
             self._build_label()
             if self._label:
-                self._plot_item.addItem(self._label)
+                self._plot_item.addItem(self._label, ignoreBounds=True)
+                self._label.setVisible(self.isVisible())
 
         self.prepareGeometryChange()
         self.update()
