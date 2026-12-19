@@ -236,7 +236,7 @@ class ViewControllerMixin:
         if self.filter_region:
             if mode and getattr(self, 'filter_placed', False):
                 self.filter_region.show()
-            elif not mode:
+            elif not mode and getattr(self, 'interaction_mode', None) != 'FILTER':
                 self.filter_region.hide()
         
         # Trigger reprocessing if we have data
