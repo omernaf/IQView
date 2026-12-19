@@ -805,12 +805,13 @@ def _demodulate_lora_iq(
 
 
 def _fm_demod(iq: np.ndarray, fs: float, cfo_hz: float = 0.0) -> np.ndarray:
-    """Instantaneous frequency in Hz, with the recovered CFO removed."""
+    """Instantaneous frequency in Hz, derotated by CFO prior to np.angle() to prevent wrapping."""
     if iq is None or len(iq) < 2 or fs <= 0.0:
         return np.zeros(0, dtype=np.float64)
     prod = iq[1:] * np.conj(iq[:-1])
-    f_inst = np.angle(prod).astype(np.float64) * (float(fs) / (2.0 * np.pi))
-    return f_inst - float(cfo_hz)
+    if abs(float(cfo_hz)) > 0.0:
+        prod = prod * np.exp(-2j * np.pi * (float(cfo_hz) / float(fs)))
+    return np.angle(prod).astype(np.float64) * (float(fs) / (2.0 * np.pi))
 
 
 def _lora_fm_regions(
