@@ -440,8 +440,11 @@ class Base1DPlotView(QWidget):
             self.last_move_scene_pos = None
 
     def fit_to_markers(self):
-        is_primary = self.interaction_mode in [self.primary_mode, self.primary_endless_mode]
-        is_endless = "ENDLESS" in self.interaction_mode
+        eff_mode = self.interaction_mode
+        if eff_mode in ("ZOOM", "MOVE"):
+            eff_mode = getattr(self.marker_panel, "last_marker_mode", self.primary_mode)
+        is_primary = eff_mode in [self.primary_mode, self.primary_endless_mode]
+        is_endless = "ENDLESS" in eff_mode
         if is_endless:
             active_markers = (
                 self._get_primary_endless_markers()
@@ -456,9 +459,11 @@ class Base1DPlotView(QWidget):
             )
 
         if len(active_markers) >= 2:
-            self.zoom_history.append(self.plot_item.viewRect())
             sorted_m = sorted(active_markers, key=lambda m: m.value())
-            v1, v2 = sorted_m[0].value(), sorted_m[-1].value()
+            v1, v2 = float(sorted_m[0].value()), float(sorted_m[-1].value())
+            if v2 <= v1:
+                return
+            self.zoom_history.append(self.plot_item.viewRect())
             if is_primary:
                 self.plot_item.setXRange(v1, v2, padding=0)
             else:
@@ -770,6 +775,8 @@ class Base1DPlotView(QWidget):
 
         x_axis = self._get_x_axis()
         if is_primary:
+            if len(x_axis) == 0:
+                return
             c_min, c_max = float(x_axis[0]), float(x_axis[-1])
             val = max(c_min, min(c_max, v_pos.x()))
         else:
@@ -1006,6 +1013,8 @@ class Base1DPlotView(QWidget):
 
             x_axis = self._get_x_axis()
             if is_primary:
+                if len(x_axis) == 0:
+                    return
                 curr_min, curr_max = float(x_axis[0]), float(x_axis[-1])
                 g_prime = max(curr_min, min(curr_max, v_pos.x()))
             else:
@@ -1119,6 +1128,8 @@ class Base1DPlotView(QWidget):
 
         x_axis = self._get_x_axis()
         if is_primary:
+            if len(x_axis) == 0:
+                return
             curr_min, curr_max = float(x_axis[0]), float(x_axis[-1])
             val = max(curr_min, min(curr_max, v_pos.x()))
         else:
@@ -1190,6 +1201,9 @@ class Base1DPlotView(QWidget):
             val = float(sender.text())
             x_axis = self._get_x_axis()
             if is_primary or is_filter:
+                if len(x_axis) == 0:
+                    self.update_marker_info()
+                    return
                 curr_min, curr_max = float(x_axis[0]), float(x_axis[-1])
             else:
                 curr_min, curr_max = self._get_y_bounds()
@@ -1214,7 +1228,7 @@ class Base1DPlotView(QWidget):
                 return
 
             if name.startswith("st_"):
-                if not self.stats_bounds:
+                if not self.stats_bounds or len(x_axis) == 0:
                     return
                 x_min, x_max = float(x_axis[0]), float(x_axis[-1])
                 if "m" in name:
