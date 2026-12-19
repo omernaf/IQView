@@ -179,6 +179,8 @@ class FormattedLineEdit(QtWidgets.QLineEdit):
 
     def _format_text(self, text):
         if not text: return ""
+        if 'e' in text.lower():
+            return text
         try:
             MAX_CHARS = getattr(self, "_max_chars", 22)
             
@@ -237,7 +239,7 @@ class FormattedLineEdit(QtWidgets.QLineEdit):
         super().focusOutEvent(event)
 
 def key_event_to_name(event) -> str:
-    """Convert a QKeyEvent into a normalized keybind string (e.g. 'Ctrl', 'Space', 'T', 'F1', 'Ctrl+Z')."""
+    """Convert a QKeyEvent into a normalized keybind string (e.g. 'Ctrl', 'Space', 'T', 'F1', 'Ctrl+Z', 'Ctrl+Shift+Z', 'Ctrl+Space')."""
     key = event.key()
     if key in (QtCore.Qt.Key.Key_Control,):
         return "Ctrl"
@@ -245,15 +247,19 @@ def key_event_to_name(event) -> str:
         return "Shift"
     if key in (QtCore.Qt.Key.Key_Alt,):
         return "Alt"
-    if key in (QtCore.Qt.Key.Key_Space,):
-        return "Space"
-    
+
     mod = event.modifiers()
     parts = []
     if mod & QtCore.Qt.KeyboardModifier.ControlModifier:
         parts.append("Ctrl")
     if mod & QtCore.Qt.KeyboardModifier.AltModifier:
         parts.append("Alt")
+    if mod & QtCore.Qt.KeyboardModifier.ShiftModifier:
+        parts.append("Shift")
+
+    if key in (QtCore.Qt.Key.Key_Space,):
+        parts.append("Space")
+        return "+".join(parts)
 
     name = QtGui.QKeySequence(key).toString()
     if name == "Control":
@@ -920,7 +926,8 @@ class CustomViewBox(pg.ViewBox):
             super().mouseClickEvent(ev)
 
     def raise_custom_menu(self, ev):
-        menu = QtWidgets.QMenu()
+        parent_w = self.ui_controller if isinstance(self.ui_controller, QtWidgets.QWidget) else None
+        menu = QtWidgets.QMenu(parent_w)
         is_spec = getattr(self.ui_controller, 'is_spectrogram', False)
 
         # ── Overlay-specific context actions when right-clicking an overlay ──
