@@ -87,6 +87,7 @@ def enable_resizable_dialog(
         Qt.WindowType.Dialog
         | Qt.WindowType.CustomizeWindowHint
         | Qt.WindowType.WindowTitleHint
+        | Qt.WindowType.WindowSystemMenuHint
         | Qt.WindowType.WindowCloseButtonHint
     )
     if allow_maximize:
@@ -190,7 +191,11 @@ def ensure_all_buttons_fit(root: QWidget) -> None:
 
 
 def _available_screen_rect(widget: QWidget) -> QRect:
-    screen = widget.screen()
+    screen = None
+    if not widget.isVisible() and widget.parentWidget() is not None:
+        screen = widget.parentWidget().screen()
+    if screen is None:
+        screen = widget.screen()
     if screen is None and widget.parentWidget() is not None:
         screen = widget.parentWidget().screen()
     if screen is None:
@@ -225,6 +230,7 @@ def _measure_container_hint(dialog: QDialog) -> Tuple[QSize, QSize]:
 
     for tab_w in dialog.findChildren(QTabWidget):
         tab_bar_w = tab_w.tabBar().sizeHint().width() + 20
+        tab_bar_h = tab_w.tabBar().sizeHint().height() + 8
         min_w = max(min_w, tab_bar_w + 16)
         for i in range(tab_w.count()):
             page = tab_w.widget(i)
@@ -233,6 +239,7 @@ def _measure_container_hint(dialog: QDialog) -> Tuple[QSize, QSize]:
             _activate_widget_layout(page)
             pm = page.minimumSizeHint()
             min_w = max(min_w, pm.width() + 20)
+            min_h = max(min_h, pm.height() + tab_bar_h + 20)
 
     for stack_w in dialog.findChildren(QStackedWidget):
         for i in range(stack_w.count()):
@@ -242,6 +249,7 @@ def _measure_container_hint(dialog: QDialog) -> Tuple[QSize, QSize]:
             _activate_widget_layout(page)
             pm = page.minimumSizeHint()
             min_w = max(min_w, pm.width() + 20)
+            min_h = max(min_h, pm.height() + 20)
 
     return QSize(max_w, max_h), QSize(min_w, min_h)
 
