@@ -18,6 +18,7 @@
 - **Automatic `.overlays` Sidecar Persistence (`iqview/ui/main_window/overlay_manager.py`, `iqview/ui/main_window/__init__.py`, `iqview/ui/main_window/data_handler.py`, `iqview/ui/main_window/view_controller.py`)**: Removed automatic saving and loading of `<file>.overlays` sidecar files on window close, file switching, plugin overlay promotion, and initial spectrogram load so IQView no longer leaves `.overlays` files beside IQ captures. Manual JSON overlay export and import (`File -> Overlays -> Export Overlays...` / `Import Overlays...`) remain available.
 
 ### Fixed
+- **Guard Startup `QTimer.singleShot` (`iqview/ui/main_window/component_setup.py`)**: Passed `self` as context object to `QTimer.singleShot(250, self, ...)` so closing early cancels the callback.
 - **Export Source Name, `img.save()` Check & Case-Insensitive `.json` (`iqview/ui/export_dialog.py`)**: Preferred `file_path` over `<stdin>` for `.mat`/`.r3f`/audio/byte-sliced captures in `_get_source_name()`, reported `img.save()` failures via `QMessageBox.critical`, and matched `.json` case-insensitively.
 - **Profiling Zero-Duration Guard (`iqview/dsp/utils.py`)**: Guarded `total_time` division with `max(total_time, 1e-12)` when `profile_enabled=True`.
 - **Instant Frequency Region Stats Unit (`iqview/dsp/domain_transforms.py`)**: Returned `"Hz"` unit for Time Domain `"instant frequency"` / `"inst. freq"` statistics.

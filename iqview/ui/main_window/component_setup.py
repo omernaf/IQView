@@ -385,7 +385,7 @@ class UIComponentsMixin:
         self.tabs.tabBar().setTabButton(0, QTabBar.ButtonPosition.RightSide, None)
 
         self.set_interaction_mode('TIME')
-        QTimer.singleShot(250, lambda: self.set_interaction_mode('TIME'))
+        QTimer.singleShot(250, self, lambda: self.set_interaction_mode('TIME'))
 
     def _on_spectrogram_stack_changed(self, index):
         """Hide 1-Row scrollbars in Multi-Row mode and restore them when returning to 1-Row."""
