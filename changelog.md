@@ -18,6 +18,7 @@
 - **Automatic `.overlays` Sidecar Persistence (`iqview/ui/main_window/overlay_manager.py`, `iqview/ui/main_window/__init__.py`, `iqview/ui/main_window/data_handler.py`, `iqview/ui/main_window/view_controller.py`)**: Removed automatic saving and loading of `<file>.overlays` sidecar files on window close, file switching, plugin overlay promotion, and initial spectrogram load so IQView no longer leaves `.overlays` files beside IQ captures. Manual JSON overlay export and import (`File -> Overlays -> Export Overlays...` / `Import Overlays...`) remain available.
 
 ### Fixed
+- **Clamp Byte-Slice Stop Value in Window Title (`iqview/main.py`)**: Clamped `actual_stop` against `sb + len(data_source)` for in-memory audio/`.mat`/`.r3f` byte slices.
 - **Accept `os.PathLike` Sources in `iqview.show()` (`iqview/__init__.py`)**: Supported `pathlib.Path` and other `os.PathLike` objects via `os.fspath()`.
 - **Export Real Time-Domain Data & Expose `is_complex`/`norm_db` (`export_dialog.py`, `context.py`, `plugin_manager.py`)**: Exported real-valued Time Domain captures as `float32`/`.32f` instead of forcing `complex64`/`.32fc`, included `is_complex` and `norm_db` in exported metadata JSON and MAT files, and exposed `norm_db`/`is_complex` on `PluginContext`.
 - **CRC Checker Record Winning Endianness (`iqview/plugins/builtin/crc_checker.py`)**: Saved `metadata["crc_endianness"]` with the matched byte/bit order when `crc_endianness` is `"auto"`.
