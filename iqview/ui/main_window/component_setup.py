@@ -33,6 +33,23 @@ class DetachableTabBar(QTabBar):
         # Enforce the Spectrogram tab stays pinned after any reorder
         self.tabMoved.connect(self._on_tab_moved)
 
+        # Ensure ghost preview never leaks across Alt+Tab / app deactivation
+        from PyQt6.QtWidgets import QApplication
+        app = QApplication.instance()
+        if app is not None:
+            app.applicationStateChanged.connect(self._on_app_state_changed)
+            self.destroyed.connect(lambda _obj=None, a=app: self._disconnect_app_state(a))
+
+    def _disconnect_app_state(self, app):
+        try:
+            app.applicationStateChanged.disconnect(self._on_app_state_changed)
+        except Exception:
+            pass
+
+    def _on_app_state_changed(self, state):
+        if state != Qt.ApplicationState.ApplicationActive and self._is_dragging_out:
+            self._reset_drag_state()
+
     # ------------------------------------------------------------------ #
     #  Mouse event overrides                                               #
     # ------------------------------------------------------------------ #
@@ -47,6 +64,8 @@ class DetachableTabBar(QTabBar):
 
     def mouseMoveEvent(self, event):
         if not (event.buttons() & Qt.MouseButton.LeftButton):
+            if self._is_dragging_out:
+                self._reset_drag_state()
             super().mouseMoveEvent(event)
             return
 
@@ -193,6 +212,23 @@ class DetachableTabBar(QTabBar):
         self._drag_tab_index = -1
         self._is_dragging_out = False
         self._hide_ghost()
+
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key.Key_Escape and self._is_dragging_out:
+            self._reset_drag_state()
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
+    def focusOutEvent(self, event):
+        if self._is_dragging_out:
+            self._reset_drag_state()
+        super().focusOutEvent(event)
+
+    def hideEvent(self, event):
+        if self._is_dragging_out:
+            self._reset_drag_state()
+        super().hideEvent(event)
 
     # ------------------------------------------------------------------ #
     #  Spectrogram tab pinning                                             #
