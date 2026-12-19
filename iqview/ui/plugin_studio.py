@@ -2121,8 +2121,15 @@ class PluginStudioDialog(QDialog):
         )
         if not path:
             return
-        with open(path, "w", encoding="utf-8") as f:
-            f.write(code)
+        try:
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(code)
+        except OSError as exc:
+            QMessageBox.critical(
+                self, "Save Error",
+                f"Could not save plugin file to:\n{path}\n\n{exc}"
+            )
+            return
 
         # Update saved session parameters so stale params from old saves don't resurrect
         params_spec = chain.get_combined_params_spec()
@@ -2239,11 +2246,23 @@ class PluginStudioDialog(QDialog):
         cat = self.ed_tpl_category.currentText().strip() or "Custom"
         desc = self.ed_tpl_desc.text().strip() or ""
 
+        import keyword as _kw
         params_dict_lines = ["PLUGIN_PARAMS = {"]
         param_reads = []
         doc_table_rows = []
+        used_vars = set()
         for r in range(self.tbl_tpl_params.rowCount()):
-            key = (self.tbl_tpl_params.item(r, 0).text() if self.tbl_tpl_params.item(r, 0) else f"p{r}").strip()
+            raw_key = (self.tbl_tpl_params.item(r, 0).text() if self.tbl_tpl_params.item(r, 0) else f"p{r}").strip()
+            key = raw_key or f"p{r}"
+            var_name = re.sub(r"[^0-9a-zA-Z_]", "_", key)
+            if not var_name or var_name[0].isdigit() or _kw.iskeyword(var_name):
+                var_name = f"p_{var_name or r}"
+            base_var = var_name
+            suf = 2
+            while var_name in used_vars:
+                var_name = f"{base_var}_{suf}"
+                suf += 1
+            used_vars.add(var_name)
             ptype = (self.tbl_tpl_params.item(r, 1).text() if self.tbl_tpl_params.item(r, 1) else "float").strip()
             def_raw = (self.tbl_tpl_params.item(r, 2).text() if self.tbl_tpl_params.item(r, 2) else "0").strip()
             label = (self.tbl_tpl_params.item(r, 3).text() if self.tbl_tpl_params.item(r, 3) else key).strip()
@@ -2271,7 +2290,7 @@ class PluginStudioDialog(QDialog):
             params_dict_lines.append(
                 f"    {key!r}: {{\"type\": {ptype!r}, \"default\": {def_repr}, \"label\": {label!r}, \"tooltip\": {tip!r}}},"
             )
-            param_reads.append(f"    {key} = {cast_fn}(info.params.get({key!r}, {def_repr}))")
+            param_reads.append(f"    {var_name} = {cast_fn}(info.params.get({key!r}, {def_repr}))")
             doc_table_rows.append(
                 f"| **{label}** (`{key}`) | `{ptype}` | `{def_repr}` | {tip or '—'} |"
             )
@@ -2412,7 +2431,10 @@ class PluginStudioDialog(QDialog):
     return result
 """
 
-        code = f'''"""Custom IQView Plugin: {name}"""
+        safe_doc_name = name.replace('"""', r'\"\"\"')
+        safe_doc_desc = desc.replace('"""', r'\"\"\"')
+        safe_doc_params = doc_params_section.replace('"""', r'\"\"\"')
+        code = f'''"""Custom IQView Plugin: {safe_doc_name}"""
 
 import numpy as np
 from iqview import PluginResult
@@ -2423,13 +2445,13 @@ PLUGIN_DESCRIPTION = {desc!r}
 PLUGIN_CATEGORY = {cat!r}
 {extra_flags}
 
-PLUGIN_DOC = """# {name}
+PLUGIN_DOC = """# {safe_doc_name}
 
-{desc}
+{safe_doc_desc}
 
 {doc_op_section}
 
-{doc_params_section}
+{safe_doc_params}
 """
 
 {params_block}
@@ -2513,8 +2535,15 @@ PLUGIN_DOC = """# {name}
         )
         if not path:
             return
-        with open(path, "w", encoding="utf-8") as f:
-            f.write(code)
+        try:
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(code)
+        except OSError as exc:
+            QMessageBox.critical(
+                self, "Save Error",
+                f"Could not save plugin file to:\n{path}\n\n{exc}"
+            )
+            return
 
         loaded_name = self.parent_window._load_plugin_from_path(path)
         if loaded_name:
