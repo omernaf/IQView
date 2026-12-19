@@ -454,17 +454,40 @@ class ViewControllerMixin:
             return reply == QMessageBox.StandardButton.Yes
         return True
 
-    def open_time_domain_tab(self):
-        """Extracts the IQ data between the two time markers (or full range) and opens it in a new tab."""
+    def _get_analysis_segment_range(self):
+        """Return clamped (start_t, end_t) for opening analysis tabs, or None if no data is loaded."""
+        if not self._has_data():
+            return None
         markers = self.markers_time
-        if len(markers) < 2:
-            # Fallback to current view range. In waterfall mode, time is on Y.
+        if len(markers) >= 2:
+            sorted_m = sorted(markers, key=lambda m: m.value())
+            start_t, end_t = float(sorted_m[0].value()), float(sorted_m[1].value())
+        elif (
+            hasattr(self, 'spectrogram_stack')
+            and self.spectrogram_stack.currentIndex() == 1
+            and hasattr(self, 'multi_row_view')
+            and getattr(self.multi_row_view, 'rows', None)
+        ):
+            t_mins = [float(r['t_start']) for r in self.multi_row_view.rows]
+            t_maxs = [float(r['t_end']) for r in self.multi_row_view.rows]
+            start_t, end_t = min(t_mins), max(t_maxs)
+        else:
             xr, yr = self.spectrogram_view.view_box.viewRange()
             time_range = yr if self.spectrogram_view.is_waterfall else xr
-            start_t, end_t = time_range
-        else:
-            sorted_m = sorted(markers, key=lambda m: m.value())
-            start_t, end_t = sorted_m[0].value(), sorted_m[1].value()
+            start_t, end_t = min(float(time_range[0]), float(time_range[1])), max(float(time_range[0]), float(time_range[1]))
+        full_dur = float(getattr(self, 'time_duration', 0.0) or 0.0)
+        start_t = max(0.0, start_t)
+        if full_dur > 0.0:
+            end_t = min(full_dur, end_t)
+            start_t = min(start_t, end_t)
+        return start_t, end_t
+
+    def open_time_domain_tab(self):
+        """Extracts the IQ data between the two time markers (or active view range) and opens it in a new tab."""
+        bounds = self._get_analysis_segment_range()
+        if bounds is None:
+            return
+        start_t, end_t = bounds
         
         if not self._confirm_large_segment(start_t, end_t, "Time Domain"):
             return
@@ -479,14 +502,10 @@ class ViewControllerMixin:
 
     def open_frequency_domain_tab(self):
         """Extracts IQ data for the selected time range and opens a Frequency Domain analysis tab."""
-        markers = self.markers_time
-        if len(markers) < 2:
-            xr, yr = self.spectrogram_view.view_box.viewRange()
-            time_range = yr if self.spectrogram_view.is_waterfall else xr
-            start_t, end_t = time_range
-        else:
-            sorted_m = sorted(markers, key=lambda m: m.value())
-            start_t, end_t = sorted_m[0].value(), sorted_m[1].value()
+        bounds = self._get_analysis_segment_range()
+        if bounds is None:
+            return
+        start_t, end_t = bounds
             
         if not self._confirm_large_segment(start_t, end_t, "Frequency Domain"):
             return
@@ -501,14 +520,10 @@ class ViewControllerMixin:
 
     def open_eye_diagram_tab(self):
         """Extracts IQ data for the selected time range and opens an Eye Diagram tab."""
-        markers = self.markers_time
-        if len(markers) < 2:
-            xr, yr = self.spectrogram_view.view_box.viewRange()
-            time_range = yr if self.spectrogram_view.is_waterfall else xr
-            start_t, end_t = time_range
-        else:
-            sorted_m = sorted(markers, key=lambda m: m.value())
-            start_t, end_t = sorted_m[0].value(), sorted_m[1].value()
+        bounds = self._get_analysis_segment_range()
+        if bounds is None:
+            return
+        start_t, end_t = bounds
 
         if not self._confirm_large_segment(start_t, end_t, "Eye Diagram"):
             return
@@ -523,14 +538,10 @@ class ViewControllerMixin:
 
     def open_constellation_tab(self):
         """Extracts IQ data for the selected time range and opens a Constellation / Scatter Plot tab."""
-        markers = self.markers_time
-        if len(markers) < 2:
-            xr, yr = self.spectrogram_view.view_box.viewRange()
-            time_range = yr if self.spectrogram_view.is_waterfall else xr
-            start_t, end_t = time_range
-        else:
-            sorted_m = sorted(markers, key=lambda m: m.value())
-            start_t, end_t = sorted_m[0].value(), sorted_m[1].value()
+        bounds = self._get_analysis_segment_range()
+        if bounds is None:
+            return
+        start_t, end_t = bounds
 
         if not self._confirm_large_segment(start_t, end_t, "Scatter Plot"):
             return
