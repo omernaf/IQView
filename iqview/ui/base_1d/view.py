@@ -469,6 +469,8 @@ class Base1DPlotView(QWidget):
             return
         x_axis = self._get_x_axis()
         if len(x_axis) == 0:
+            self.x_scroll.hide()
+            self.y_scroll.hide()
             return
         self._block_signals = True
 
@@ -488,6 +490,8 @@ class Base1DPlotView(QWidget):
                 self.x_scroll.setValue(int(np.clip(pos, 0, max(0, 1000 - page_step))))
             else:
                 self.x_scroll.hide()
+        else:
+            self.x_scroll.hide()
 
         # Magnitude axis (Y)
         y_min_data, y_max_data = self._get_y_bounds()
@@ -504,6 +508,8 @@ class Base1DPlotView(QWidget):
                 self.y_scroll.setValue(int(np.clip(inv_pos, 0, max(0, 1000 - page_step))))
             else:
                 self.y_scroll.hide()
+        else:
+            self.y_scroll.hide()
 
         self._block_signals = False
 
@@ -515,6 +521,7 @@ class Base1DPlotView(QWidget):
             return
         self._block_signals = True
 
+        src = self.sender() if hasattr(self, "sender") else None
         val_x = self.x_scroll.value()
         val_y = self.y_scroll.value()
 
@@ -528,13 +535,12 @@ class Base1DPlotView(QWidget):
         width = xr[1] - xr[0]
         height = yr[1] - yr[0]
 
-        new_left = x_start + (val_x / 1000.0) * x_total
-        inv_val_y = 1000 - self.y_scroll.pageStep() - val_y
-        new_bottom = y_min_data + (inv_val_y / 1000.0) * y_range_total
-
-        if not self.x_scroll.isHidden():
+        if x_total > 0 and not self.x_scroll.isHidden() and (src is None or src is self.x_scroll):
+            new_left = x_start + (val_x / 1000.0) * x_total
             self.plot_item.setXRange(new_left, new_left + width, padding=0)
-        if not self.y_scroll.isHidden():
+        if y_range_total > 0 and not self.y_scroll.isHidden() and (src is None or src is self.y_scroll):
+            inv_val_y = 1000 - self.y_scroll.pageStep() - val_y
+            new_bottom = y_min_data + (inv_val_y / 1000.0) * y_range_total
             self.plot_item.setYRange(new_bottom, new_bottom + height, padding=0)
 
         self._block_signals = False
