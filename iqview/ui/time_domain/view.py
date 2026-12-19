@@ -377,6 +377,12 @@ class TimeDomainView(Base1DPlotView):
             is_freq_domain=False,
         )
         if stats is None:
+            self.marker_panel.clear_stats_fields()
+            self.stats_markers.clear()
+            if hasattr(self, 'stats_p10_line'):
+                self.stats_p10_line.hide()
+            if hasattr(self, 'stats_p90_line'):
+                self.stats_p90_line.hide()
             return
 
         b1, b2 = stats.b1, stats.b2
@@ -445,8 +451,8 @@ class TimeDomainView(Base1DPlotView):
         self.marker_panel.stats_max_time.setText(f"{t_max:.6f}")
         self.marker_panel.stats_min_time.setText(f"{t_min:.6f}")
 
-        self.marker_panel.stats_max_idx.setText(f"{stats.idx_max}")
-        self.marker_panel.stats_min_idx.setText(f"{stats.idx_min}")
+        self.marker_panel.stats_max_idx.setText(f"{int(round(t_max * self.rate)) + 1}")
+        self.marker_panel.stats_min_idx.setText(f"{int(round(t_min * self.rate)) + 1}")
 
         # Update graphical indicators
         self.stats_markers.setData([
