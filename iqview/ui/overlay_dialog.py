@@ -331,7 +331,7 @@ class OverlayDialog(QDialog):
     def _dspin(value: float, lo: float, hi: float, suffix: str = "") -> QDoubleSpinBox:
         sb = QDoubleSpinBox()
         sb.setRange(lo, hi)
-        sb.setDecimals(6)
+        sb.setDecimals(9 if suffix == "s" else 6)
         sb.setValue(value)
         if suffix:
             sb.setSuffix(f" {suffix}")
@@ -462,9 +462,11 @@ class OverlayDialog(QDialog):
 
         # Geometry
         if o.shape == OverlayShape.RECT:
+            t0, t1 = self.rect_t_min.value(), self.rect_t_max.value()
+            f0, f1 = self.rect_f_min.value(), self.rect_f_max.value()
             o.points = [
-                (self.rect_t_min.value(), self.rect_f_min.value()),
-                (self.rect_t_max.value(), self.rect_f_max.value()),
+                (min(t0, t1), min(f0, f1)),
+                (max(t0, t1), max(f0, f1)),
             ]
             o.center = None
 
