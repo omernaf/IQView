@@ -3,8 +3,8 @@
 Built-in IQView Plugin: Block FEC Decoder.
 
 Performs forward error correction decoding on `metadata["bits"]` block-by-block.
-Supports standard codes (Hamming(7,4), Hamming(8,4), Golay(23,12), Golay(24,12),
-Reed-Solomon over GF(256)), and custom user-provided Generator matrices G (k x n).
+Supports standard codes (Hamming(7,4), Hamming(8,4), Golay(23,12), Golay(24,12)),
+and custom user-provided Generator matrices G (k x n).
 If the total bitstream length is not divisible by the block length n, it automatically
 pads with trailing zeros to complete the final block.
 Tracks block error correction statistics (clean blocks where syndrome is 0, corrected
@@ -25,7 +25,7 @@ from iqview.overlays import OverlayShape
 PLUGIN_NAME              = "Block FEC Decoder"
 PLUGIN_DESCRIPTION       = (
     "Decodes block forward error correction codes (Hamming(7,4), Hamming(8,4), "
-    "Golay(23,12), Golay(24,12), Reed-Solomon, or custom Generator matrix G), "
+    "Golay(23,12), Golay(24,12), or custom Generator matrix G), "
     "zero-padding if needed and tracking syndrome correction metrics."
 )
 PLUGIN_CATEGORY          = "Bit Processing"
@@ -70,7 +70,7 @@ To decode using a custom linear block code:
 
 * **Extended Hamming(8,4)** (4 data bits $\\to$ 8 codeword bits with overall parity):
   ```
-  10001101, 01000111, 00101111, 00011011
+  10001101, 01000111, 00101110, 00011011
   ```
 
 * **Repetition Code [3,1]** (1 data bit repeated 3 times, corrects 1 error):
@@ -605,7 +605,11 @@ def run(samples: np.ndarray, info: PluginContext) -> PluginResult:
         total_bit_errors = 0
         decoded_chunks = []
 
+        cancelled = False
         for b_idx in range(total_blocks):
+            if (b_idx & 63) == 0 and info.is_cancelled():
+                cancelled = True
+                break
             blk = bits_proc[b_idx * n_block : (b_idx + 1) * n_block]
             msg_bits, err_count = block_decoder(blk)
             decoded_chunks.append(msg_bits)
@@ -617,6 +621,8 @@ def run(samples: np.ndarray, info: PluginContext) -> PluginResult:
                 total_bit_errors += err_count
             else:
                 uncorrectable_blocks += 1
+        if cancelled:
+            break
 
         out_bits = np.concatenate(decoded_chunks).astype(np.uint8)
 
@@ -641,7 +647,10 @@ def run(samples: np.ndarray, info: PluginContext) -> PluginResult:
         new_label = f"{base_label} [FEC: {code_name} ({clean_blocks}/{total_blocks} clean)]"
 
         base_hover = (getattr(ov, "hover_str", "") or "").strip()
-        kept_lines = [ln for ln in base_hover.splitlines() if not ln.startswith("FEC:")]
+        kept_lines = [
+            ln for ln in base_hover.splitlines()
+            if not ln.startswith("FEC:") and not ln.startswith("FEC (")
+        ]
         fec_line = (
             f"FEC ({code_name}): {total_blocks} blocks | "
             f"{clean_blocks} clean (s=0), {corrected_blocks} corrected (+{total_bit_errors} bits), "
