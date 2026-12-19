@@ -104,10 +104,14 @@ class OverlayInspectorDialog(QDialog):
         super().changeEvent(event)
 
     def _get_theme_name(self) -> str:
-        theme = "Dark"
-        if self.parent_window and hasattr(self.parent_window, "settings_mgr"):
-            theme = str(self.parent_window.settings_mgr.get("ui/theme", "Dark"))
-        return theme
+        node = self.parent_window or self.parent()
+        while node is not None:
+            sm = getattr(node, "settings_mgr", None)
+            if sm is not None:
+                return str(sm.get("ui/theme", "Dark"))
+            pw = getattr(node, "parent_window", None)
+            node = pw if pw is not None else (node.parent() if hasattr(node, "parent") else None)
+        return "Dark"
 
     def _get_theme_palette(self):
         return get_palette(self._get_theme_name())
