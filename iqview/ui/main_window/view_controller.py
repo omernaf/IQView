@@ -1,7 +1,7 @@
 import os
 import pyqtgraph as pg
 import numpy as np
-from PyQt6.QtCore import Qt, QTimer
+from PyQt6.QtCore import Qt, QTimer, QObject
 from PyQt6.QtWidgets import QFileDialog, QMessageBox
 from iqview.utils.helpers import (
     DTYPE_MAP, AUDIO_EXTENSIONS, SIGMF_EXTENSIONS,
@@ -820,7 +820,7 @@ class ViewControllerMixin:
 
     def update_grid(self, axis, force=False):
         if not hasattr(self, '_grid_timer'):
-            self._grid_timer = QTimer()
+            self._grid_timer = QTimer(self if isinstance(self, QObject) else None)
             self._grid_timer.setSingleShot(True)
             self._grid_timer.timeout.connect(self._do_update_grid)
             self._grid_pending_axes = set()
@@ -847,12 +847,14 @@ class ViewControllerMixin:
         active_markers = self.markers_freq if is_freq else self.markers_time
         grid_lines = self.grid_lines_freq if is_freq else self.grid_lines_time
         
+        is_multirow = hasattr(self, 'spectrogram_stack') and self.spectrogram_stack.currentIndex() == 1 and hasattr(self, 'multi_row_view') and len(self.multi_row_view.rows) > 0
         if not enabled:
             for line in grid_lines: self.spectrogram_view.plot_item.removeItem(line)
             grid_lines.clear()
             self.sync_multi_row_markers()
             return
-        if not tracking and not force: return
+        if not tracking and not force and grid_lines and (is_multirow or grid_lines[0].scene() is not None):
+            return
         for line in grid_lines: self.spectrogram_view.plot_item.removeItem(line)
         grid_lines.clear()
         if len(active_markers) != 2:
@@ -863,8 +865,6 @@ class ViewControllerMixin:
         if delta <= 0:
             self.sync_multi_row_markers()
             return
-
-        is_multirow = hasattr(self, 'spectrogram_stack') and self.spectrogram_stack.currentIndex() == 1 and hasattr(self, 'multi_row_view') and len(self.multi_row_view.rows) > 0
 
         if is_multirow:
             if is_freq:
