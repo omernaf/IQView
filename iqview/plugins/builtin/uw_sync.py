@@ -66,6 +66,8 @@ PLUGIN_PARAMS = {
     "min_match_pct": {
         "type": "float",
         "default": 90.0,
+        "min": 0.0,
+        "max": 100.0,
         "label": "Min Match Accuracy (%)",
         "tooltip": "Minimum bit match percentage required to lock sync (e.g. 90% allows 1 bit flip in a 16-bit sync word).",
     },
@@ -186,7 +188,7 @@ def run(samples: np.ndarray, info: PluginContext) -> PluginResult:
         return result
 
     uw_hex          = str(info.params.get("uw_hex", "0x7E76")).strip()
-    min_match_pct   = float(info.params.get("min_match_pct", 90.0))
+    min_match_pct   = float(np.clip(info.params.get("min_match_pct", 90.0), 0.0, 100.0))
     max_search_bits = int(info.params.get("max_search_bits", 512))
     allow_inverted  = bool(info.params.get("allow_inverted", True))
 
@@ -201,7 +203,7 @@ def run(samples: np.ndarray, info: PluginContext) -> PluginResult:
         return result
 
     L = len(uw_bits)
-    min_matching_bits = int(np.ceil((min_match_pct / 100.0) * L))
+    min_matching_bits = max(0, min(L, int(np.ceil((min_match_pct / 100.0) * L - 1e-9))))
     inv_uw_bits = 1 - uw_bits if allow_inverted else None
 
     synced_count = 0
@@ -232,7 +234,11 @@ def run(samples: np.ndarray, info: PluginContext) -> PluginResult:
         found_errors = 0
         found_match_pct = 0.0
 
+        cancelled = False
         for i in range(0, search_limit - L + 1):
+            if (i & 255) == 0 and info.is_cancelled():
+                cancelled = True
+                break
             window = bits[i : i + L]
             matches_normal = int(np.sum(window == uw_bits))
             if matches_normal >= min_matching_bits:
@@ -250,19 +256,19 @@ def run(samples: np.ndarray, info: PluginContext) -> PluginResult:
                     found_errors = L - matches_inv
                     found_match_pct = (matches_inv / float(L)) * 100.0
                     break
+        if cancelled:
+            break
 
         new_meta = copy.deepcopy(meta)
         new_meta["bits_pre_sync"] = _bits_to_str(bits)
 
         if found_idx != -1:
-            rx_window = bits[found_idx : found_idx + L]
-            if found_polarity == "inverted":
-                # Invert entire stream to resolve 180° ambiguity
-                bits = 1 - bits
-                rx_window = bits[found_idx : found_idx + L]
+            # Preserve the actual pre-inversion received sync word bits for uw_hex_received
+            rx_window = bits[found_idx : found_idx + L].copy()
+            work_bits = (1 - bits) if found_polarity == "inverted" else bits
 
             # Slice payload bits starting immediately after the Unique Word
-            payload_bits = bits[found_idx + L :]
+            payload_bits = work_bits[found_idx + L :]
             rx_hex = _bits_to_hex(rx_window).replace(" ", "")
 
             new_meta.update({
