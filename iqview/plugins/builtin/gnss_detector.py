@@ -88,10 +88,10 @@ Unlike terrestrial bursts (LoRa, FSK, Wi-Fi), GNSS signals operate via Direct Se
 | Parameter | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
 | **GNSS Band Selection** (`band_mode`) | `choice` | `Auto (Detect from Spectrum)` | Select a specific band or auto-discover all overlapping bands. |
-| **Max Doppler** (`doppler_max_khz`) | `float` | `7.0` | Maximum Doppler frequency search range in $\\pm \\text{kHz}$ (typically 5 to 10 kHz). |
-| **Doppler Step** (`doppler_step_hz`) | `float` | `500.0` | Doppler grid resolution in Hz (250 to 500 Hz for 1 ms coherent integration). |
-| **Non-Coherent Steps** (`integration_ms`) | `int` | `8` | Number of 1 ms intervals averaged non-coherently (4 to 20 ms). |
-| **Acquisition Threshold** (`pnr_threshold`) | `float` | `1.8` | Peak-to-Next-Peak ratio required to declare satellite acquisition. |
+| **Max Doppler** (`doppler_max_khz`) | `float` | `12.0` | Maximum Doppler frequency search range in $\\pm \\text{kHz}$ (typically 10 to 14 kHz). |
+| **Doppler Step** (`doppler_step_hz`) | `float` | `400.0` | Doppler grid resolution in Hz (250 to 500 Hz for 1 ms coherent integration). |
+| **Non-Coherent Steps** (`integration_ms`) | `int` | `10` | Number of 1 ms intervals averaged non-coherently (4 to 20 ms). |
+| **Acquisition Threshold** (`pnr_threshold`) | `float` | `1.6` | Peak-to-Next-Peak ratio required to declare satellite acquisition. |
 | **PRN Selection** (`prn_selection`) | `str` | `1-32` | CDMA satellites to search. GPS uses 1–32. BeiDou B1I uses 1–63. GLONASS ignores this and scans every in-band FDMA channel. |
 | **Open Plot Tab** (`debug_plots`) | `bool` | `True` | Launch an interactive 1D Plot tab showing the $C/N_0$ constellation bar chart and correlation peak profile. |
 """
@@ -579,7 +579,7 @@ def refine_peak_3pt(y_prev: float, y_mid: float, y_next: float, center_val: floa
     if abs(denom) < 1e-12:
         return center_val
     delta = float(y_next - y_prev) / denom
-    delta = float(np.clip(delta, -1.0, 1.0))
+    delta = float(np.clip(delta, -0.5, 0.5))
     return center_val + delta * step
 
 
@@ -591,6 +591,7 @@ def pcps_search_channel(
     doppler_bins: np.ndarray,
     num_blocks: int,
     pnr_threshold: float,
+    cancel_cb=None,
 ) -> Optional[Dict[str, Any]]:
     """
     Execute 2D Parallel Code Phase Search (PCPS) on baseband IQ.
@@ -622,6 +623,8 @@ def pcps_search_channel(
 
     # 2D search loop: wipe Doppler per candidate bin and circular-correlate
     for d_idx, fd in enumerate(doppler_bins):
+        if cancel_cb is not None and cancel_cb():
+            return None
         wipe_carrier = np.exp(-1j * 2.0 * np.pi * fd * t_1ms).astype(np.complex64)
         for b_start in block_starts:
             blk = baseband_iq[b_start : b_start + samples_per_ms] * wipe_carrier
@@ -652,12 +655,15 @@ def pcps_search_channel(
     noise_mean = float(np.mean(unmasked_vals)) if len(unmasked_vals) > 0 else (p2 + 1e-12)
     noise_std = float(np.std(unmasked_vals)) if len(unmasked_vals) > 0 else 1.0
 
-    # Sub-bin Doppler refinement
+    # Sub-bin Doppler refinement (skip parabolic shift at grid boundaries)
     best_fd = float(doppler_bins[d_max_idx])
     step_d = float(doppler_bins[1] - doppler_bins[0]) if len(doppler_bins) > 1 else 500.0
-    y_prev_d = float(corr_grid[max(0, d_max_idx - 1), tau_max_idx])
-    y_next_d = float(corr_grid[min(n_doppler - 1, d_max_idx + 1), tau_max_idx])
-    refined_fd = refine_peak_3pt(y_prev_d, p1, y_next_d, best_fd, step_d)
+    if 0 < d_max_idx < n_doppler - 1:
+        y_prev_d = float(corr_grid[d_max_idx - 1, tau_max_idx])
+        y_next_d = float(corr_grid[d_max_idx + 1, tau_max_idx])
+        refined_fd = refine_peak_3pt(y_prev_d, p1, y_next_d, best_fd, step_d)
+    else:
+        refined_fd = best_fd
 
     # Sub-sample code delay
     y_prev_tau = float(corr_grid[d_max_idx, (tau_max_idx - 1) % samples_per_ms])
@@ -856,6 +862,7 @@ def run(samples: np.ndarray, info: PluginContext) -> PluginResult:
                     doppler_bins=doppler_bins,
                     num_blocks=integration_ms,
                     pnr_threshold=pnr_threshold,
+                    cancel_cb=info.is_cancelled,
                 )
                 _keep(det, ch_k, ch_freq, channel_k=ch_k)
         else:
@@ -894,6 +901,7 @@ def run(samples: np.ndarray, info: PluginContext) -> PluginResult:
                     doppler_bins=doppler_bins,
                     num_blocks=integration_ms,
                     pnr_threshold=pnr_threshold,
+                    cancel_cb=info.is_cancelled,
                 )
                 _keep(det, prn, band_fc)
 
