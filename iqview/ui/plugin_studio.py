@@ -526,21 +526,30 @@ class PluginStudioDialog(QDialog):
 
         # Name, Category, Description row
         fields_row = QHBoxLayout()
+        fields_row.setSpacing(6)
         fields_row.addWidget(QLabel("Name:"))
         self.ed_chain_name = QLineEdit("Custom Detection & Demod Chain")
-        self.ed_chain_name.setMinimumWidth(200)
+        self.ed_chain_name.setMinimumWidth(140)
         fields_row.addWidget(self.ed_chain_name, 2)
 
+        fields_row.addSpacing(4)
         fields_row.addWidget(QLabel("Category:"))
         self.ed_chain_category = QComboBox()
         self.ed_chain_category.setEditable(True)
+        self.ed_chain_category.setSizeAdjustPolicy(
+            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
+        )
+        self.ed_chain_category.setMinimumContentsLength(10)
         self.ed_chain_category.addItems(list(PLUGIN_CATEGORY_ORDER) + ["Chains", "Custom"])
         self.ed_chain_category.setCurrentText("Chains")
-        self.ed_chain_category.setMinimumWidth(130)
+        self.ed_chain_category.setMinimumWidth(120)
+        self.ed_chain_category.setMaximumWidth(200)
         fields_row.addWidget(self.ed_chain_category, 1)
 
+        fields_row.addSpacing(4)
         fields_row.addWidget(QLabel("Description:"))
         self.ed_chain_desc = QLineEdit("Multi-step RF detection and analysis pipeline.")
+        self.ed_chain_desc.setMinimumWidth(140)
         fields_row.addWidget(self.ed_chain_desc, 3)
         meta_vbox.addLayout(fields_row)
 
