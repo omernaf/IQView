@@ -136,6 +136,8 @@ class DetachedViewWindow(QMainWindow):
         # We can dynamically determine a good title based on the view type or custom overlay title
         from .time_domain.view import TimeDomainView
         from .frequency_domain.view import FrequencyDomainView
+        from .eye_diagram_dialog import EyeDiagramView
+        from .constellation_dialog import ConstellationView
 
         custom_title = getattr(self.view, '_custom_tab_title', None)
         if custom_title:
@@ -144,6 +146,10 @@ class DetachedViewWindow(QMainWindow):
             base = "Time Domain"
         elif isinstance(self.view, FrequencyDomainView):
             base = "Freq Domain"
+        elif isinstance(self.view, EyeDiagramView):
+            base = "Eye Diagram"
+        elif isinstance(self.view, ConstellationView):
+            base = "Scatter Plot"
         else:
             base = "Detached View"
 
