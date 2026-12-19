@@ -1100,16 +1100,20 @@ def run(samples: np.ndarray, info: PluginContext) -> PluginResult:
         )
 
         # --- SUB-PLOT 2: Doppler Frequency & Orbital Motion ---
-        detected_all = []
-        for dets in all_detections.values():
-            detected_all.extend(dets)
-        detected_all = sorted(detected_all, key=lambda x: x["prn"])
+        band_bias: Dict[str, float] = {}
+        detected_pairs = []
+        for b_key, dets in all_detections.items():
+            if dets:
+                band_bias[b_key] = float(np.median([float(d["doppler_hz"]) for d in dets]))
+                for d in dets:
+                    detected_pairs.append((b_key, d))
+        detected_pairs.sort(key=lambda pair: pair[1]["prn"])
 
-        if detected_all:
-            prn_pts = np.array([float(d["prn"]) for d in detected_all], dtype=np.float64)
-            obs_d = np.array([float(d["doppler_hz"]) for d in detected_all], dtype=np.float32)
-            orb_d = np.array([float(d.get("doppler_orbital_est_hz", 0.0)) for d in detected_all], dtype=np.float32)
-            lo_bias_line = np.full(len(prn_pts), float(np.median(obs_d)), dtype=np.float32)
+        if detected_pairs:
+            prn_pts = np.array([float(d["prn"]) for _, d in detected_pairs], dtype=np.float64)
+            obs_d = np.array([float(d["doppler_hz"]) for _, d in detected_pairs], dtype=np.float32)
+            orb_d = np.array([float(d.get("doppler_orbital_est_hz", 0.0)) for _, d in detected_pairs], dtype=np.float32)
+            lo_bias_line = np.array([band_bias[b_key] for b_key, _ in detected_pairs], dtype=np.float32)
 
             result.add_plot(
                 title="Doppler & Motion",
