@@ -14,10 +14,10 @@ function iqview(data, fs, fc, nfft, options)
 % -s FFT, --fft FFT     FFT bin size
 
 arguments
-    data (1,:) double = []
+    data (1,:) {mustBeNumeric} = []
     fs double {mustBeScalarOrEmpty} = []
-    fc double = []
-    nfft double = []
+    fc double {mustBeScalarOrEmpty} = []
+    nfft double {mustBeScalarOrEmpty} = []
     options.Title (1,1) string = ""
     options.ForceTempFile (1,1) logical = false
 end
@@ -64,7 +64,7 @@ if ~isempty(nfft)
     cmd_args = [cmd_args, {'-s'}, {num2str(nfft, '%d')}];
 end
 if strlength(options.Title) > 0
-    cmd_args = [cmd_args, {'-n'}, {char(options.Title)}];
+    cmd_args = [cmd_args, {['--name=' char(options.Title)]}];
 end
 
 pb = java.lang.ProcessBuilder(cmd_args);
