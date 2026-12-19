@@ -1527,7 +1527,7 @@ class Base1DPlotView(QWidget):
 
     def update_grid(self, axis, force=False):
         if not hasattr(self, "_grid_timer"):
-            self._grid_timer = QTimer()
+            self._grid_timer = QTimer(self)
             self._grid_timer.setSingleShot(True)
             self._grid_timer.timeout.connect(self._do_update_grid)
             self._grid_pending_axes = set()
