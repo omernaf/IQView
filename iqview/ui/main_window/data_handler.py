@@ -496,7 +496,24 @@ class DataHandlerMixin:
         )
 
         duration = t_end - t_start
-        if duration <= 0:
+        if duration <= 0 or spectrogram is None or getattr(spectrogram, 'size', 0) == 0:
+            if self.is_first_load:
+                self.time_duration = 0.0
+                self.total_samples_in_cache = 0
+                self.full_spectrogram_cache = None
+                sv = getattr(self, 'spectrogram_view', None)
+                if sv is not None:
+                    sv._last_spectrogram = None
+                    sv.full_t_range = (0.0, 0.0)
+                    sv.full_f_range = (self.fc - self.rate / 2, self.fc + self.rate / 2)
+                    if hasattr(sv, 'img'):
+                        sv.img.clear()
+                    if hasattr(sv, '_empty_text_item'):
+                        sv._empty_text_item.setVisible(True)
+                        if hasattr(sv, '_recenter_empty_prompt'):
+                            sv._recenter_empty_prompt()
+                self.is_first_load = False
+                self.update_marker_info()
             return
 
         # On first load: store the full file duration so markers/scrollbars work
