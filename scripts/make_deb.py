@@ -2,10 +2,13 @@ import os
 import sys
 import tarfile
 import io
+import re
 import time
 import shutil
 import subprocess
 from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
 
 # Metadata
 PACKAGE_NAME = "iqview"
@@ -45,25 +48,52 @@ def create_ar_archive(output_path, files):
 
 def get_project_version():
     """Extract version from pyproject.toml."""
+    pyproject_path = REPO_ROOT / "pyproject.toml"
     try:
-        with open("pyproject.toml", "r") as f:
-            for line in f:
-                if line.strip().startswith("version ="):
-                    return line.split("=")[1].strip().strip('"').strip("'")
+        try:
+            import tomllib
+            with open(pyproject_path, "rb") as f:
+                data = tomllib.load(f)
+            ver = data.get("project", {}).get("version")
+            if ver:
+                return str(ver)
+        except ImportError:
+            in_project = False
+            with open(pyproject_path, "r", encoding="utf-8") as f:
+                for line in f:
+                    s = line.strip()
+                    if s.startswith("["):
+                        in_project = (s == "[project]")
+                        continue
+                    if in_project and s.startswith("version"):
+                        m = re.match(r'^version\s*=\s*["\']([^"\']+)["\']', s)
+                        if m:
+                            return m.group(1)
     except Exception:
         pass
     return "0.8.1"
 
+def _wheel_version_key(path: Path):
+    m = re.match(r"^iqview-([0-9][0-9A-Za-z.]*)-", path.name)
+    if m:
+        parts = []
+        for tok in re.split(r"[.\-+]", m.group(1)):
+            if tok.isdigit():
+                parts.append((0, int(tok), ""))
+            else:
+                parts.append((1, 0, tok))
+        return tuple(parts)
+    return ((0, 0, ""),)
+
 def find_wheel():
-    """Find the .whl in dist/. Only needed for offline builds."""
-    dist_dir = Path("dist")
+    """Find the latest .whl in dist/. Only needed for offline builds."""
+    dist_dir = REPO_ROOT / "dist"
     if not dist_dir.exists():
         return None
     wheels = list(dist_dir.glob("iqview-*.whl"))
     if not wheels:
         return None
-    # Return the latest one
-    return sorted(wheels)[-1]
+    return sorted(wheels, key=_wheel_version_key)[-1]
 
 def make_deb(offline_wheels=None):
     version = get_project_version()
@@ -170,27 +200,27 @@ python3 -m venv "$VENV_DIR"
 # the "site-level" configuration for the virtual environment.
 PIP_CONF_FOUND=""
 
-# Build the candidate list
-CANDIDATES=""
+# Build the candidate list safely as an array (preserves spaces in paths)
+CANDIDATES=()
 
 # 1-2: Invoking user's config (only if SUDO_USER is set and isn't root)
 if [ -n "$SUDO_USER" ] && [ "$SUDO_USER" != "root" ]; then
     INVOKER_HOME=$(getent passwd "$SUDO_USER" | cut -d: -f6)
     if [ -n "$INVOKER_HOME" ]; then
-        CANDIDATES="$INVOKER_HOME/.config/pip/pip.conf $INVOKER_HOME/.pip/pip.conf"
+        CANDIDATES+=("$INVOKER_HOME/.config/pip/pip.conf" "$INVOKER_HOME/.pip/pip.conf")
     fi
 fi
 
 # 3-4: Root's config
-CANDIDATES="$CANDIDATES /root/.config/pip/pip.conf /root/.pip/pip.conf"
+CANDIDATES+=("/root/.config/pip/pip.conf" "/root/.pip/pip.conf")
 
 # 5: System-wide
-CANDIDATES="$CANDIDATES /etc/pip.conf"
+CANDIDATES+=("/etc/pip.conf")
 
-for pip_conf in $CANDIDATES; do
+for pip_conf in "${{CANDIDATES[@]}}"; do
     if [ -f "$pip_conf" ]; then
-        cp "$pip_conf" "$VENV_DIR/pip.conf"
-        echo "Copied pip configuration from $pip_conf into venv"
+        install -m 600 "$pip_conf" "$VENV_DIR/pip.conf"
+        echo "Copied pip configuration from $pip_conf into venv (mode 0600)"
         PIP_CONF_FOUND="$pip_conf"
         break
     fi
@@ -301,7 +331,7 @@ exit 0
         # pip install will populate the venv at install time.
 
     # 3. Create the .deb
-    dist_dir = Path("dist")
+    dist_dir = REPO_ROOT / "dist"
     dist_dir.mkdir(parents=True, exist_ok=True)
     output_filename = str(dist_dir / f"{PACKAGE_NAME}_{version}{suffix}_{ARCHITECTURE}.deb")
     create_ar_archive(output_filename, [
