@@ -610,11 +610,13 @@ class UIComponentsMixin:
         from ..frequency_domain.view import FrequencyDomainView
         from ..eye_diagram_dialog import EyeDiagramView
         from ..constellation_dialog import ConstellationView
+        from ..plugin_plot_view import PluginPlotView
 
         td_indices = []
         fd_indices = []
         ed_indices = []
         cd_indices = []
+        pp_indices = []
         custom_groups = {}
 
         for i in range(1, self.tabs.count()):
@@ -630,6 +632,8 @@ class UIComponentsMixin:
                 ed_indices.append(i)
             elif isinstance(widget, ConstellationView):
                 cd_indices.append(i)
+            elif isinstance(widget, PluginPlotView):
+                pp_indices.append(i)
 
         # Update custom-named tabs (e.g. '<Overlay Name> - Time Domain')
         for title, indices in custom_groups.items():
@@ -666,3 +670,10 @@ class UIComponentsMixin:
         elif len(cd_indices) > 1:
             for i, idx in enumerate(cd_indices):
                 self.tabs.setTabText(idx, f"Scatter Plot ({i+1})")
+
+        # Update Plugin Plot tabs without custom title
+        if len(pp_indices) == 1:
+            self.tabs.setTabText(pp_indices[0], "Plugin Plot")
+        elif len(pp_indices) > 1:
+            for i, idx in enumerate(pp_indices):
+                self.tabs.setTabText(idx, f"Plugin Plot ({i+1})")

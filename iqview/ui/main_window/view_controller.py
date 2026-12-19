@@ -608,15 +608,20 @@ class ViewControllerMixin:
         from ..frequency_domain.view import FrequencyDomainView
         from ..eye_diagram_dialog import EyeDiagramView
         from ..constellation_dialog import ConstellationView
+        from ..plugin_plot_view import PluginPlotView
 
         if isinstance(widget, TimeDomainView):
             label = "Time Domain"
+        elif isinstance(widget, FrequencyDomainView):
+            label = "Freq Domain"
         elif isinstance(widget, EyeDiagramView):
             label = "Eye Diagram"
         elif isinstance(widget, ConstellationView):
             label = "Scatter Plot"
+        elif isinstance(widget, PluginPlotView):
+            label = getattr(widget, '_custom_tab_title', None) or "Plugin Plot"
         else:
-            label = "Freq Domain"
+            label = getattr(widget, '_custom_tab_title', None) or "Plot"
         self.tabs.addTab(widget, label)
         self.tabs.setCurrentWidget(widget)
         self.update_tab_names()
