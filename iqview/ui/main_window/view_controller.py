@@ -722,10 +722,12 @@ class ViewControllerMixin:
             self.multi_row_view.fit_to_markers(active_markers)
             return
 
-        if len(active_markers) == 2:
+        if len(active_markers) >= 2:
+            vals = [float(m.value()) for m in active_markers]
+            v_min, v_max = min(vals), max(vals)
+            if v_max <= v_min:
+                return
             self.push_zoom_state()
-            v1, v2 = active_markers[0].value(), active_markers[1].value()
-            v_min, v_max = min(v1, v2), max(v1, v2)
             waterfall = self.spectrogram_view.is_waterfall
             if is_freq:
                 # freq axis: Y in standard, X in waterfall
