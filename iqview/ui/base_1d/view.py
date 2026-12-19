@@ -250,10 +250,6 @@ class Base1DPlotView(QWidget):
             super().keyPressEvent(event)
             return
 
-        if event.modifiers() == Qt.KeyboardModifier.ControlModifier and event.key() == Qt.Key.Key_Z:
-            self.undo_zoom()
-            return
-
         if key_name == self._get_kb("keybinds/zoom_mode", "Ctrl"):
             if self.interaction_mode not in ("ZOOM", "MOVE"):
                 self._prev_interaction_mode = self.interaction_mode

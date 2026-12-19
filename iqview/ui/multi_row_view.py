@@ -1047,9 +1047,15 @@ class MultiRowSpectrogramView(QWidget):
     # ------------------------------------------------------------------
 
     def keyPressEvent(self, ev):
-        """Forward key presses to the parent window so T/F/Ctrl shortcuts work."""
-        self.parent_window.keyPressEvent(ev)
+        """Forward key presses to parent_window only when detached; otherwise let Qt propagate once."""
+        if self.parent_window is not None and self.window() is not self.parent_window:
+            self.parent_window.keyPressEvent(ev)
+        else:
+            super().keyPressEvent(ev)
 
     def keyReleaseEvent(self, ev):
-        """Forward key releases to the parent window."""
-        self.parent_window.keyReleaseEvent(ev)
+        """Forward key releases to parent_window only when detached; otherwise let Qt propagate once."""
+        if self.parent_window is not None and self.window() is not self.parent_window:
+            self.parent_window.keyReleaseEvent(ev)
+        else:
+            super().keyReleaseEvent(ev)
