@@ -132,8 +132,8 @@ class RegionStatsWidget(QWidget):
             self.st_layout.addWidget(self.st_delta_v1, 1, 3); self.st_layout.addWidget(self.st_delta_v2, 2, 3)
             self.st_layout.addWidget(self.st_center_v1, 1, 4); self.st_layout.addWidget(self.st_center_v2, 2, 4)
 
-            self.st_row_v1_lbl = QLabel("Index"); self.st_row_v1_lbl.setObjectName("header_label")
-            self.st_row_v2_lbl = QLabel("Region (Hz)"); self.st_row_v2_lbl.setObjectName("header_label")
+            self.st_row_v1_lbl = QLabel("Region (Hz)"); self.st_row_v1_lbl.setObjectName("header_label")
+            self.st_row_v2_lbl = QLabel("Index"); self.st_row_v2_lbl.setObjectName("header_label")
             self.st_layout.addWidget(self.st_row_v1_lbl, 1, 0, Qt.AlignmentFlag.AlignRight)
             self.st_layout.addWidget(self.st_row_v2_lbl, 2, 0, Qt.AlignmentFlag.AlignRight)
         else:
@@ -163,10 +163,10 @@ class RegionStatsWidget(QWidget):
         self.res_layout.setHorizontalSpacing(10)
         self.res_layout.setVerticalSpacing(4)
 
-        lbl_max = QLabel("Maximum"); lbl_max.setFont(self.header_font); lbl_max.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        lbl_max.setStyleSheet("color: #888; text-transform: uppercase; font-size: 10px;")
-        lbl_min = QLabel("Minimum"); lbl_min.setFont(self.header_font); lbl_min.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        lbl_min.setStyleSheet("color: #888; text-transform: uppercase; font-size: 10px;")
+        lbl_max = QLabel("Maximum"); lbl_max.setFont(self.header_font); lbl_max.setAlignment(Qt.AlignmentFlag.AlignCenter); lbl_max.setObjectName("header_label")
+        lbl_max.setStyleSheet("text-transform: uppercase; font-size: 10px;")
+        lbl_min = QLabel("Minimum"); lbl_min.setFont(self.header_font); lbl_min.setAlignment(Qt.AlignmentFlag.AlignCenter); lbl_min.setObjectName("header_label")
+        lbl_min.setStyleSheet("text-transform: uppercase; font-size: 10px;")
         self.res_layout.addWidget(lbl_max, 0, 1)
         self.res_layout.addWidget(lbl_min, 0, 2)
 
