@@ -77,7 +77,7 @@ def _open_windows(path: str, parent_hwnd: int) -> OpenPyResult:
     command = _windows_open_command()
     if command_opens_in_editor(command):
         try:
-            os.startfile(path)  # noqa: S606 - user asked to open the file in their editor
+            os.startfile(path, "open")  # noqa: S606 - user asked to open the file in their editor
             return OpenPyResult()
         except OSError:
             pass
