@@ -905,14 +905,20 @@ class OverlayItem(pg.GraphicsObject):
         handle = self._hit_handle(pos)
         self._hover_handle = handle
         if handle:
+            vb = self.getViewBox() if hasattr(self, "getViewBox") else None
+            y_inv = (
+                bool(vb.yInverted())
+                if (vb is not None and hasattr(vb, "yInverted"))
+                else bool(getattr(self, "waterfall", False))
+            )
             diag_fwd = {'tr', 'bl'}
             diag_bwd = {'tl', 'br'}
             horz     = {'ml', 'mr'}
             vert     = {'tm', 'bm'}
             if handle in diag_fwd:
-                self.setCursor(Qt.CursorShape.SizeBDiagCursor)
+                self.setCursor(Qt.CursorShape.SizeFDiagCursor if y_inv else Qt.CursorShape.SizeBDiagCursor)
             elif handle in diag_bwd:
-                self.setCursor(Qt.CursorShape.SizeFDiagCursor)
+                self.setCursor(Qt.CursorShape.SizeBDiagCursor if y_inv else Qt.CursorShape.SizeFDiagCursor)
             elif handle in horz:
                 self.setCursor(Qt.CursorShape.SizeHorCursor)
             elif handle in vert:
