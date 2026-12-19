@@ -119,7 +119,7 @@ PLUGIN_PARAMS = {
     "max_samples": {
         "type": "int",
         "default": 1000000,
-        "min": 1024,
+        "min": 0,
         "label": "Max Samples to Compare",
         "tooltip": "Maximum sample length to analyze from each signal (0 = unlimited)",
     },
@@ -443,7 +443,7 @@ def run(samples: np.ndarray, info: PluginContext) -> PluginResult:
                 s2_sub = s2[: max(0, n1 + tau)]
                 s1_sub = s1[-tau : -tau + len(s2_sub)]
             phase_rot = -phase_pk_iq
-            t_sub = np.arange(len(s1_sub)) / fs + t0_scope
+            t_sub = (np.arange(len(s1_sub)) + max(0, -tau)) / fs + t0_scope
 
         if len(s1_sub) > 0 and len(s2_sub) > 0:
             # Optimal gain scaling & carrier phase rotation
@@ -527,7 +527,7 @@ def run(samples: np.ndarray, info: PluginContext) -> PluginResult:
         else:
             f2_track = f2_inst[: max(0, len(f1_inst) + lag_samples_iq)]
             f1_track = f1_inst[-lag_samples_iq : -lag_samples_iq + len(f2_track)]
-            t_track = np.arange(len(f1_track)) / fs + t0_scope
+            t_track = (np.arange(len(f1_track)) + max(0, -lag_samples_iq)) / fs + t0_scope
 
     if len(f1_track) < 2:
         min_track_len = min(len(f1_inst), len(f2_inst))
@@ -626,20 +626,27 @@ def run(samples: np.ndarray, info: PluginContext) -> PluginResult:
     # --- Step 9: Spectrogram Overlay Annotation ---
     if draw_overlay:
         if not swapped_iq:
-            t_match_start = t0_scope + max(0.0, lag_s_iq)
-            t_match_end = t_match_start + (n2 / fs)
+            ov_i0 = max(0, lag_samples_iq)
+            ov_i1 = min(n1, lag_samples_iq + n2)
+            t_match_start = t0_scope + ov_i0 / fs
+            t_match_end = t0_scope + max(ov_i0, ov_i1) / fs
             align_desc = f"Lag: {lag_s_iq * 1e3:+.3f} ms in Signal 1"
         else:
-            t_match_start = t0_scope
-            t_match_end = t0_scope + (n1 / fs)
-            align_desc = f"Signal 1 matches inside Signal 2 @ +{lag_s_iq * 1e3:.3f} ms"
+            ov_i0 = max(0, -lag_samples_iq)
+            ov_i1 = min(n1, n2 - lag_samples_iq)
+            t_match_start = t0_scope + ov_i0 / fs
+            t_match_end = t0_scope + max(ov_i0, ov_i1) / fs
+            if lag_samples_iq >= 0:
+                align_desc = f"Signal 1 matches inside Signal 2 @ +{lag_s_iq * 1e3:.3f} ms"
+            else:
+                align_desc = f"Signal 1 overlaps Signal 2 @ {lag_s_iq * 1e3:+.3f} ms"
 
         f_span = max(obw1_hz, fs * 0.1)
         f_mid = fc + cfo1_hz
 
         tag_text = f"Match: IQ={val_pk_iq:.3f} Diff={val_pk_diff:.3f} FM={val_pk_fm:.3f}"
         if swapped_iq:
-            tag_text += f" (in S2 @ +{lag_s_iq * 1e3:.1f}ms)"
+            tag_text += f" (in S2 @ {lag_s_iq * 1e3:+.1f}ms)"
 
         hover_text = (
             f"Signal Comparison Match:\n"
@@ -687,7 +694,7 @@ def run(samples: np.ndarray, info: PluginContext) -> PluginResult:
         )
 
     # --- Step 10: Result Summary and Logging ---
-    result.message = (
+    result.log(
         f"Match: IQ={val_pk_iq:.3f}, Diff={val_pk_diff:.3f}, FM={val_pk_fm:.3f} "
         f"@ {lag_s_iq * 1e3:+.3f} ms | EVM: {evm_rms_pct:.1f}%"
     )
