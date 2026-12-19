@@ -131,9 +131,8 @@ class MultiRowSpectrogramView(QWidget):
             self._inner_layout.addWidget(pw)
 
             # Connect freq-range sync — use factory to avoid late-binding
-            pi.getViewBox().sigRangeChanged.connect(
-                self._make_range_handler(idx)
-            )
+            range_handler = self._make_range_handler(idx)
+            pi.getViewBox().sigRangeChanged.connect(range_handler)
 
             self.rows.append({
                 'widget': pw,
@@ -143,12 +142,21 @@ class MultiRowSpectrogramView(QWidget):
                 't_start': 0.0,
                 't_end':   1.0,
                 'marker_items': [],
+                'overlay_items': [],
+                'range_handler': range_handler,
             })
 
         # Remove excess row widgets (pop from tail)
         while len(self.rows) > n:
             row = self.rows.pop()
             self._clear_row_markers(row)
+            self._clear_row_overlays(row)
+            handler = row.get('range_handler')
+            if handler is not None:
+                try:
+                    row['plot'].getViewBox().sigRangeChanged.disconnect(handler)
+                except (TypeError, RuntimeError):
+                    pass
             for w in (row['label'], row['widget']):
                 self._inner_layout.removeWidget(w)
                 w.hide()
