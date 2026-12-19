@@ -747,6 +747,8 @@ class PluginStudioDialog(QDialog):
         self.tbl_tpl_params.setHorizontalHeaderLabels(["Key", "Type", "Default", "Label", "Tooltip"])
         self.tbl_tpl_params.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
         self.tbl_tpl_params.horizontalHeader().setStretchLastSection(True)
+        self.tbl_tpl_params.setColumnWidth(0, 128)
+        self.tbl_tpl_params.setColumnWidth(1, 60)
         self.tbl_tpl_params.itemChanged.connect(lambda _: self._update_template_code_preview())
         param_layout.addWidget(self.tbl_tpl_params, 1)
 

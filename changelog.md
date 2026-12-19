@@ -18,6 +18,7 @@
 - **Automatic `.overlays` Sidecar Persistence (`iqview/ui/main_window/overlay_manager.py`, `iqview/ui/main_window/__init__.py`, `iqview/ui/main_window/data_handler.py`, `iqview/ui/main_window/view_controller.py`)**: Removed automatic saving and loading of `<file>.overlays` sidecar files on window close, file switching, plugin overlay promotion, and initial spectrogram load so IQView no longer leaves `.overlays` files beside IQ captures. Manual JSON overlay export and import (`File -> Overlays -> Export Overlays...` / `Import Overlays...`) remain available.
 
 ### Fixed
+- **Create Plugin Parameter Table Width (`iqview/ui/plugin_studio.py`)**: Set explicit initial widths for `Key` (`128 px`) and `Type` (`60 px`) columns so parameter names like `smooth_samples` fit without truncation.
 - **Time Domain Y-Axis Display Casing (`iqview/ui/time_domain/view.py`)**: Mapped the left Y-axis label through `_display_labels` so it reads `Magnitude [dB]` matching the toolbar button.
 - **Replace Raw LaTeX in Plugin Docs (`gnss_detector.py`, `signal_comparator.py`)**: Replaced literal `$f_c$` with `` `fc` `` so `QTextBrowser.setMarkdown()` renders cleanly.
 - **Editable `QComboBox` Padding (`iqview/ui/themes.py`)**: Styled `QComboBox:editable` and its inner `QLineEdit` cleanly so editable combos (such as `CRC Position`) match non-editable alignment without extra left padding.
