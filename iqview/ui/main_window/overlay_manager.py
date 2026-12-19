@@ -212,6 +212,17 @@ class OverlayManagerMixin:
     # Placement via click / drag (called from CustomViewBox)
     # ------------------------------------------------------------------
 
+    def _active_view_range(self):
+        """Return (xr, yr) from Multi-Row row 0 when Multi-Row mode is active, else 1-Row view."""
+        if (
+            hasattr(self, 'spectrogram_stack')
+            and self.spectrogram_stack.currentIndex() == 1
+            and hasattr(self, 'multi_row_view')
+            and getattr(self.multi_row_view, 'rows', None)
+        ):
+            return self.multi_row_view.rows[0]['plot'].viewRange()
+        return self.spectrogram_view.plot_item.viewRange()
+
     def place_overlay_by_click(self, view_pos) -> None:
         """
         Single-click in OVERLAY mode → place a default-sized shape centered at the click.
@@ -229,7 +240,7 @@ class OverlayManagerMixin:
         if hasattr(self, 'marker_panel') and hasattr(self.marker_panel, 'cb_overlay_shape'):
             shape = self.marker_panel.cb_overlay_shape.currentData() or OverlayShape.LINE
             
-        xr, yr = self.spectrogram_view.plot_item.viewRange()
+        xr, yr = self._active_view_range()
         w = abs(xr[1] - xr[0]) * 0.1
         h = abs(yr[1] - yr[0]) * 0.1
         # Convert view-space w/h to logical time/freq extents
@@ -287,7 +298,7 @@ class OverlayManagerMixin:
             t1, f1 = end_view.x(),   end_view.y()
 
         # Require a minimum drag distance to avoid accidental placements
-        xr, yr = self.spectrogram_view.plot_item.viewRange()
+        xr, yr = self._active_view_range()
         min_w = abs(xr[1] - xr[0]) * 0.005
         min_h = abs(yr[1] - yr[0]) * 0.005
         # Use view-space drag for the threshold check
