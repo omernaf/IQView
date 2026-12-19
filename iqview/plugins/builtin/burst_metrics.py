@@ -67,6 +67,7 @@ def _measure_burst(
     fs: float,
     obw_percent: float = 99.0,
     external_noise_psd: float | None = None,
+    cancel_cb=None,
 ):
     """Compute spectral and time-domain metrics for a baseband burst."""
     n = len(iq)
@@ -80,19 +81,24 @@ def _measure_burst(
     papr_db = float(10.0 * np.log10(peak_pwr / mean_pwr))
 
     nfft = min(4096, max(64, 1 << int(np.ceil(np.log2(min(n * 2, 2048))))))
-    win = np.hanning(n).astype(np.float64)
-    win_norm = max(float(np.sum(win ** 2)), 1e-20)
     if n <= nfft:
+        win = np.hanning(n).astype(np.float64)
+        win_norm = max(float(np.sum(win ** 2)), 1e-20)
         spec = (np.abs(sp_fft.fftshift(sp_fft.fft(iq * win, n=nfft))) ** 2) / win_norm
         count = 1
     else:
-        # Average overlapping segments (Welch-style)
+        # Average overlapping segments (Welch-style), including the trailing segment
         step = max(1, nfft // 2)
         seg_win = np.hanning(nfft).astype(np.float64)
         seg_norm = max(float(np.sum(seg_win ** 2)), 1e-20)
         acc = np.zeros(nfft, dtype=np.float64)
         count = 0
-        for s0 in range(0, n - nfft + 1, step):
+        starts = list(range(0, n - nfft + 1, step))
+        if not starts or starts[-1] < (n - nfft):
+            starts.append(n - nfft)
+        for i_seg, s0 in enumerate(starts):
+            if cancel_cb is not None and (i_seg & 15) == 0 and cancel_cb():
+                return None
             seg = iq[s0 : s0 + nfft] * seg_win
             acc += (np.abs(sp_fft.fftshift(sp_fft.fft(seg, n=nfft))) ** 2) / seg_norm
             count += 1
@@ -174,7 +180,7 @@ def _measure_burst(
     else:
         cfo_hz = 0.5 * (f_lo_rel + f_hi_rel)
 
-    psd_db = 10.0 * np.log10(np.maximum(spec, 1e-24))
+    psd_db = 10.0 * np.log10(np.maximum(spec / max(float(fs), 1e-30), 1e-24))
 
     return {
         "snr_db": snr_db,
@@ -241,6 +247,7 @@ def run(samples: np.ndarray, info) -> PluginResult:
             burst_fs,
             obw_percent=obw_percent,
             external_noise_psd=ext_n0,
+            cancel_cb=info.is_cancelled,
         )
         if metrics is None:
             continue
@@ -328,12 +335,12 @@ def run(samples: np.ndarray, info) -> PluginResult:
             }]
             result.add_plot(
                 title=f"Burst #{b_num} PSD",
-                y={"PSD (dB)": metrics["psd_db"]},
+                y={"PSD (dB/Hz)": metrics["psd_db"]},
                 x=freqs_abs,
                 fs=burst_fs,
                 x_label="Frequency",
                 x_units="Hz",
-                y_label="Power (dB)",
+                y_label="PSD (dB/Hz)",
                 primary_mode="FREQ",
                 regions=regions,
             )
