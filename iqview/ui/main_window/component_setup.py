@@ -34,21 +34,22 @@ class DetachableTabBar(QTabBar):
         self.tabMoved.connect(self._on_tab_moved)
 
         # Ensure ghost preview never leaks across Alt+Tab / app deactivation
+        import weakref
         from PyQt6.QtWidgets import QApplication
         app = QApplication.instance()
         if app is not None:
-            app.applicationStateChanged.connect(self._on_app_state_changed)
-            self.destroyed.connect(lambda _obj=None, a=app: self._disconnect_app_state(a))
-
-    def _disconnect_app_state(self, app):
-        try:
-            app.applicationStateChanged.disconnect(self._on_app_state_changed)
-        except Exception:
-            pass
-
-    def _on_app_state_changed(self, state):
-        if state != Qt.ApplicationState.ApplicationActive and self._is_dragging_out:
-            self._reset_drag_state()
+            bar_ref = weakref.ref(self)
+            def _on_state(state, _ref=bar_ref):
+                bar = _ref()
+                if bar is not None and state != Qt.ApplicationState.ApplicationActive and bar._is_dragging_out:
+                    bar._reset_drag_state()
+            def _cleanup(_obj=None, _a=app, _fn=_on_state):
+                try:
+                    _a.applicationStateChanged.disconnect(_fn)
+                except (TypeError, RuntimeError):
+                    pass
+            app.applicationStateChanged.connect(_on_state)
+            self.destroyed.connect(_cleanup)
 
     # ------------------------------------------------------------------ #
     #  Mouse event overrides                                               #

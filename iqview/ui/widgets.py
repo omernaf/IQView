@@ -1174,12 +1174,19 @@ class CustomViewBox(pg.ViewBox):
         export_act = menu.addAction("Export...")
         def open_export():
             try:
+                import weakref
                 from .export_dialog import ExportDialog
                 parent_w = self.ui_controller if isinstance(self.ui_controller, QtWidgets.QWidget) else None
-                self.export_dialog = ExportDialog(self.ui_controller, parent=parent_w)
-                self.export_dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
-                self.export_dialog.destroyed.connect(lambda _o=None: setattr(self, 'export_dialog', None))
-                self.export_dialog.show()
+                dlg = ExportDialog(self.ui_controller, parent=parent_w)
+                self.export_dialog = dlg
+                dlg.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
+                vb_ref = weakref.ref(self)
+                def _clear_export(_o=None, _ref=vb_ref):
+                    vb = _ref()
+                    if vb is not None:
+                        vb.export_dialog = None
+                dlg.destroyed.connect(_clear_export)
+                dlg.show()
             except Exception as e:
                 from PyQt6.QtWidgets import QMessageBox
                 QMessageBox.warning(self.ui_controller, "Export Unavailable", 
