@@ -139,7 +139,8 @@ def _find_tight_burst_time(
 
     p90 = float(np.percentile(env, 90.0))
     peak_env = float(np.max(env))
-    thresh_mult = 10.0 ** (threshold_db / 10.0)
+    safe_thresh_db = float(np.clip(threshold_db, -200.0, 200.0)) if np.isfinite(threshold_db) else 6.0
+    thresh_mult = 10.0 ** (safe_thresh_db / 10.0)
 
     # Check if there is a burst significantly above the noise floor
     if peak_env < noise_floor * thresh_mult:
@@ -257,7 +258,8 @@ def _fit_tight_burst_freq(
     est_time_noise_floor = spec_noise
 
     peak_spec = float(np.max(spec_smooth))
-    thresh_mult = 10.0 ** (max(threshold_db, 6.0) / 10.0)
+    safe_thresh_db = float(np.clip(threshold_db, 6.0, 200.0)) if np.isfinite(threshold_db) else 6.0
+    thresh_mult = 10.0 ** (safe_thresh_db / 10.0)
 
     # Reject out-of-band noise AND distant spectral sidelobes below (1 - obw_fraction) of peak
     rel_floor = max(0.005, min(0.10, 1.0 - obw_fraction))
@@ -359,6 +361,9 @@ def run(samples: np.ndarray, info) -> PluginResult:
 
     params = info.params
     threshold_db     = float(params.get("threshold_db", 6.0))
+    if not np.isfinite(threshold_db):
+        threshold_db = 6.0
+    threshold_db     = float(np.clip(threshold_db, -200.0, 200.0))
     obw_percent      = float(np.clip(params.get("obw_percent", 99.0), 50.0, 99.9))
     smooth_window_us = max(1.0, float(params.get("smooth_window_us", 25.0)))
     min_gap_ms       = max(0.0, float(params.get("min_gap_ms", 0.1)))

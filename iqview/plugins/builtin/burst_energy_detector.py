@@ -204,6 +204,9 @@ def run(samples: np.ndarray, info) -> PluginResult:
 
     params = info.params
     threshold_db     = float(params.get("threshold_db", 8.0))
+    if not np.isfinite(threshold_db):
+        threshold_db = 8.0
+    threshold_db     = float(np.clip(threshold_db, -200.0, 200.0))
     min_duration_ms  = max(0.0, float(params.get("min_duration_ms", 0.2)))
     min_gap_ms       = max(0.0, float(params.get("min_gap_ms", 0.1)))
     smooth_window_us = max(1.0, float(params.get("smooth_window_us", 50.0)))
