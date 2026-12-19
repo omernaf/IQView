@@ -82,7 +82,7 @@ def _freq_overlap_ratio(f0_a: float, f1_a: float, f0_b: float, f1_b: float) -> f
 
 
 def _concat_cached_iq(rec_a: dict, rec_b: dict):
-    """If both working overlay records have cached IQ at matching sample rate and frequency center, stitch them."""
+    """If both working overlay records have compatible cached IQ, re-mix to merged center and stitch."""
     iq_a = rec_a.get("iq")
     iq_b = rec_b.get("iq")
     fs_a = rec_a.get("fs")
@@ -96,24 +96,56 @@ def _concat_cached_iq(rec_a: dict, rec_b: dict):
     if abs(fc_a - fc_b) > 0.05 * fs_a:
         return None, None
 
+    # Order chronologically so negative-gap edge cases after transitive merges work cleanly
+    if float(rec_b["t0"]) < float(rec_a["t0"]):
+        rec_a, rec_b = rec_b, rec_a
+        iq_a, iq_b = iq_b, iq_a
+        fs_a, fs_b = fs_b, fs_a
+        fc_a, fc_b = fc_b, fc_a
+
+    f0_new = min(rec_a["f0"], rec_b["f0"])
+    f1_new = max(rec_a["f1"], rec_b["f1"])
+    fc_new = 0.5 * (f0_new + f1_new)
+    if (f1_new - f0_new) > 0.98 * fs_a:
+        return None, None
+
     t0_a, t1_a = float(rec_a["t0"]), float(rec_a["t1"])
     t0_b, t1_b = float(rec_b["t0"]), float(rec_b["t1"])
+    arr_a = np.asarray(iq_a, dtype=np.complex64)
+    arr_b = np.asarray(iq_b, dtype=np.complex64)
+
+    shift_a = fc_a - fc_new
+    shift_b = fc_b - fc_new
+    if abs(shift_a) > 1e-3:
+        ta = np.arange(len(arr_a), dtype=np.float64) / fs_a
+        arr_a = (arr_a * np.exp(2j * np.pi * shift_a * ta)).astype(np.complex64)
+    if abs(shift_b) > 1e-3:
+        tb = (np.arange(len(arr_b), dtype=np.float64) / fs_a) + (t0_b - t0_a)
+        arr_b = (arr_b * np.exp(2j * np.pi * shift_b * tb)).astype(np.complex64)
+
     if t0_b >= t1_a:
         gap_s = t0_b - t1_a
         gap_n = max(0, int(round(gap_s * fs_a)))
         if gap_n > 0:
             zeros = np.zeros(gap_n, dtype=np.complex64)
-            stitched = np.concatenate([np.asarray(iq_a, dtype=np.complex64), zeros, np.asarray(iq_b, dtype=np.complex64)])
+            stitched = np.concatenate([arr_a, zeros, arr_b])
         else:
-            stitched = np.concatenate([np.asarray(iq_a, dtype=np.complex64), np.asarray(iq_b, dtype=np.complex64)])
+            stitched = np.concatenate([arr_a, arr_b])
         return stitched, float(fs_a)
     elif t1_b > t1_a:
-        # Partial time overlap
         overlap_s = t1_a - t0_b
-        skip_n = min(len(iq_b), max(0, int(round(overlap_s * fs_a))))
-        stitched = np.concatenate([np.asarray(iq_a, dtype=np.complex64), np.asarray(iq_b[skip_n:], dtype=np.complex64)])
+        skip_n = min(len(arr_b), max(0, int(round(overlap_s * fs_a))))
+        stitched = np.concatenate([arr_a, arr_b[skip_n:]])
         return stitched, float(fs_a)
-    return np.asarray(iq_a, dtype=np.complex64), float(fs_a)
+    return arr_a, float(fs_a)
+
+
+_STALE_MERGED_META_KEYS = (
+    "bits", "bits_pre_crc", "bits_pre_sync", "hex", "num_bits",
+    "crc_valid", "crc_hex", "crc_calculated", "crc_poly", "crc_bits",
+    "snr_db", "peak_snr_db", "obw_hz", "obw_percent", "cfo_hz",
+    "papr_db", "rms_dbfs", "baud_rate", "f_dev_hz", "modulation",
+)
 
 
 def run(samples: np.ndarray, info) -> PluginResult:
@@ -167,36 +199,49 @@ def run(samples: np.ndarray, info) -> PluginResult:
     removed_ids = []
 
     if merge_gap_s >= 0.0 and len(working) > 1:
-        kept = []
-        for item in working:
-            merged_into_existing = False
-            for target in reversed(kept):
-                if (item["t0"] - target["t1"]) > merge_gap_s:
-                    # Since sorted by t0, earlier items with t1 too far back might not match,
-                    # but another channel could still have a later t1, so check all active
-                    continue
-                ov_ratio = _freq_overlap_ratio(
-                    target["f0"], target["f1"], item["f0"], item["f1"]
-                )
-                if ov_ratio >= min_freq_overlap and (item["t0"] - target["t1"]) <= merge_gap_s:
-                    stitched_iq, stitched_fs = _concat_cached_iq(target, item)
-                    target["t0"] = min(target["t0"], item["t0"])
-                    target["t1"] = max(target["t1"], item["t1"])
-                    target["f0"] = min(target["f0"], item["f0"])
-                    target["f1"] = max(target["f1"], item["f1"])
-                    target["iq"] = stitched_iq
-                    target["fs"] = stitched_fs
-                    target["merged"] += 1
-                    target["changed"] = True
-                    removed_ids.append(item["o"].id)
-                    merged_into_existing = True
-                    break
-            if not merged_into_existing:
-                kept.append(item)
-        working = kept
+        def _can_merge(a: dict, b: dict) -> bool:
+            gap = max(a["t0"] - b["t1"], b["t0"] - a["t1"])
+            if gap > merge_gap_s:
+                return False
+            ov_ratio = _freq_overlap_ratio(a["f0"], a["f1"], b["f0"], b["f1"])
+            return ov_ratio >= min_freq_overlap
+
+        def _merge_pair(target: dict, item: dict) -> None:
+            stitched_iq, stitched_fs = _concat_cached_iq(target, item)
+            target["t0"] = min(target["t0"], item["t0"])
+            target["t1"] = max(target["t1"], item["t1"])
+            target["f0"] = min(target["f0"], item["f0"])
+            target["f1"] = max(target["f1"], item["f1"])
+            target["iq"] = stitched_iq
+            target["fs"] = stitched_fs
+            target["merged"] += item["merged"]
+            target["changed"] = True
+            removed_ids.append(item["o"].id)
+
+        merged_any = True
+        while merged_any and len(working) > 1:
+            if info.is_cancelled():
+                return result
+            merged_any = False
+            kept = []
+            for item in working:
+                if info.is_cancelled():
+                    return result
+                merged_into_existing = False
+                for target in reversed(kept):
+                    if _can_merge(target, item):
+                        _merge_pair(target, item)
+                        merged_into_existing = True
+                        merged_any = True
+                        break
+                if not merged_into_existing:
+                    kept.append(item)
+            working = kept
 
     n_updated = 0
     for item in working:
+        if info.is_cancelled():
+            return result
         t0, t1 = item["t0"], item["t1"]
         f0, f1 = item["f0"], item["f1"]
 
@@ -229,9 +274,13 @@ def run(samples: np.ndarray, info) -> PluginResult:
         if item["changed"]:
             o = item["o"]
             new_meta = copy.deepcopy(getattr(o, "metadata", {}) or {})
-            new_meta["duration_ms"] = round((t1 - t0) * 1e3, 4)
             if item["merged"] > 1:
+                for stale_k in _STALE_MERGED_META_KEYS:
+                    new_meta.pop(stale_k, None)
                 new_meta["merged_bursts"] = int(item["merged"])
+            new_meta["duration_ms"] = round((t1 - t0) * 1e3, 4)
+            new_meta["fc_hz"] = round(0.5 * (f0 + f1), 2)
+            new_meta["bw_hz"] = round(max(0.0, f1 - f0), 2)
 
             update_fields = {
                 "points": [(t0, f0), (t1, f1)],
