@@ -147,7 +147,8 @@ class TimeDomainView(Base1DPlotView):
         self.x_scroll = QScrollBar(Qt.Orientation.Horizontal)
         self.y_scroll = QScrollBar(Qt.Orientation.Vertical)
         
-        scrollbar_style = get_scrollbar_stylesheet(get_palette(self.parent_window.settings_mgr.get("ui/theme", "Dark")))
+        theme_init = self.settings_mgr.get("ui/theme", "Dark") if self.settings_mgr else "Dark"
+        scrollbar_style = get_scrollbar_stylesheet(get_palette(theme_init))
         self.x_scroll.setStyleSheet(scrollbar_style)
         self.y_scroll.setStyleSheet(scrollbar_style)
         
@@ -354,7 +355,7 @@ class TimeDomainView(Base1DPlotView):
         if not self.stats_region.isVisible():
             self.marker_panel.clear_stats_fields()
             if len(self.stats_bounds) == 1:
-                prec1 = int(self.settings_mgr.get("ui/label_precision", 9))
+                prec1 = int(self.settings_mgr.get("ui/label_precision", 9)) if self.settings_mgr else 9
                 self.marker_panel.st_row_v1_lbl.setText("Samples")
                 self.marker_panel.st_row_v2_lbl.setText("Region (s)")
                 self.marker_panel.st_row_v3_lbl.setText("1/T (Hz)")
@@ -391,7 +392,7 @@ class TimeDomainView(Base1DPlotView):
         t_max, t_min = stats.x_max, stats.x_min
 
         # --- Update Marker Panel Region Definition ---
-        prec1 = int(self.settings_mgr.get("ui/label_precision", 9))
+        prec1 = int(self.settings_mgr.get("ui/label_precision", 9)) if self.settings_mgr else 9
         self.marker_panel.st_row_v1_lbl.setText("Samples")
         self.marker_panel.st_row_v2_lbl.setText("Region (s)")
         self.marker_panel.st_row_v3_lbl.setText("1/T (Hz)")
@@ -504,7 +505,7 @@ class TimeDomainView(Base1DPlotView):
         
         self.plot_item.getAxis('left').setLabel(y_label)
         
-        theme = self.parent_window.settings_mgr.get("ui/theme", "Dark")
+        theme = self.settings_mgr.get("ui/theme", "Dark") if self.settings_mgr else "Dark"
         p = get_palette(theme)
         pen = pg.mkPen('#0072BD', width=0.5)
         self.plot_item.plot(self.time_axis, data, pen=pen, connect='finite')
@@ -620,7 +621,7 @@ class TimeDomainView(Base1DPlotView):
                 self.marker_panel.m_widgets[i]['v1'].blockSignals(True)
                 self.marker_panel.m_widgets[i]['v2'].blockSignals(True)
                 
-                prec1 = int(self.settings_mgr.get("ui/label_precision", 9)) if is_time else int(self.settings_mgr.get("ui/label_precision", 6))
+                prec1 = (int(self.settings_mgr.get("ui/label_precision", 9)) if is_time else int(self.settings_mgr.get("ui/label_precision", 6))) if self.settings_mgr else (9 if is_time else 6)
                 self.marker_panel.m_widgets[i]['v1'].setText(f"{m_val:.{prec1}f}")
                 
                 if is_time:
@@ -636,7 +637,7 @@ class TimeDomainView(Base1DPlotView):
         # Update Delta/Center
         if len(sorted_m) == 2:
             v1, v2 = sorted_m[0].value(), sorted_m[1].value()
-            prec1 = int(self.settings_mgr.get("ui/label_precision", 9)) if is_time else int(self.settings_mgr.get("ui/label_precision", 6))
+            prec1 = (int(self.settings_mgr.get("ui/label_precision", 9)) if is_time else int(self.settings_mgr.get("ui/label_precision", 6))) if self.settings_mgr else (9 if is_time else 6)
             
             self.marker_panel.delta_v1.blockSignals(True)
             self.marker_panel.center_v1.blockSignals(True)
@@ -679,7 +680,7 @@ class TimeDomainView(Base1DPlotView):
         self.update_grid('MAG')
 
     def refresh_theme(self):
-        theme = self.parent_window.settings_mgr.get("ui/theme", "Dark")
+        theme = self.settings_mgr.get("ui/theme", "Dark") if self.settings_mgr else "Dark"
         p = get_palette(theme)
         
         self.update_toolbar_style()
@@ -696,16 +697,16 @@ class TimeDomainView(Base1DPlotView):
         self._update_plot(self.current_plot_data, self.y_label_text)
 
     def refresh_plot_style(self):
-        theme = self.parent_window.settings_mgr.get("ui/theme", "Dark")
+        theme = self.settings_mgr.get("ui/theme", "Dark") if self.settings_mgr else "Dark"
         p = get_palette(theme)
         self.plot_widget.setBackground(p.plot_bg)
         
         from PyQt6.QtGui import QFont
         font = QFont()
-        font.setPointSize(int(self.parent_window.settings_mgr.get("ui/axis_font_size", 10)))
+        font.setPointSize(int(self.settings_mgr.get("ui/axis_font_size", 10)) if self.settings_mgr else 10)
         
-        grid_enabled = bool(self.parent_window.settings_mgr.get("ui/grid_enabled", True))
-        grid_alpha = int(self.parent_window.settings_mgr.get("ui/grid_alpha", 30)) / 100.0
+        grid_enabled = bool(self.settings_mgr.get("ui/grid_enabled", True)) if self.settings_mgr else True
+        grid_alpha = (int(self.settings_mgr.get("ui/grid_alpha", 30)) if self.settings_mgr else 30) / 100.0
         
         self.plot_item.getAxis('left').setTickFont(font)
         self.plot_item.getAxis('bottom').setTickFont(font)

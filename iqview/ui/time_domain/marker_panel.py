@@ -28,7 +28,8 @@ class TimeDomainMarkerPanel(Base1DMarkerPanel):
         )
 
         if display_mode in ['TIME', 'TIME_ENDLESS']:
-            show_inv = self.controller.settings_mgr.get("ui/show_inv_time", False)
+            sm = getattr(self.controller, 'settings_mgr', None)
+            show_inv = bool(sm.get("ui/show_inv_time", False)) if sm else False
             self.row_v1_label.setText("Samples")
             self.row_v2_label.setText("Time (sec)")
             self.row_v3_label.setText("1/T (Hz)")
