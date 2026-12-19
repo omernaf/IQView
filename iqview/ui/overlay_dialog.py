@@ -89,8 +89,14 @@ class OverlayDialog(QDialog):
         self.setModal(True)
 
         theme = "Dark"
-        if self.parent_window is not None and hasattr(self.parent_window, "settings_mgr"):
-            theme = self.parent_window.settings_mgr.get("ui/theme", "Dark")
+        node = self.parent_window or self.parent()
+        while node is not None:
+            sm = getattr(node, "settings_mgr", None)
+            if sm is not None:
+                theme = str(sm.get("ui/theme", "Dark"))
+                break
+            pw = getattr(node, "parent_window", None)
+            node = pw if pw is not None else (node.parent() if hasattr(node, "parent") else None)
         self.setStyleSheet(get_main_stylesheet(theme))
 
         self._build_ui()
