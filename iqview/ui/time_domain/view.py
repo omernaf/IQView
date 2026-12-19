@@ -516,7 +516,8 @@ class TimeDomainView(Base1DPlotView):
                 self.plot_item.addItem(self.stats_p90_line)
             self.stats_p90_line.setZValue(90)
         
-        self.plot_item.getAxis('left').setLabel(y_label)
+        axis_label = self._display_labels.get(y_label, y_label) if hasattr(self, '_display_labels') else y_label
+        self.plot_item.getAxis('left').setLabel(axis_label)
         
         theme = self.settings_mgr.get("ui/theme", "Dark") if self.settings_mgr else "Dark"
         p = get_palette(theme)
