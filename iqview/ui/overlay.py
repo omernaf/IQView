@@ -366,13 +366,14 @@ class Overlay:
                 seg = (seg * np.exp(-2j * np.pi * f_offset * t_vec)).astype(np.complex64)
 
         # Step B: Low-pass filter to overlay bandwidth [-bw/2, +bw/2]
-        if filter_bw and has_freq_bounds and bw < fs * 0.98 and len(seg) >= 18:
+        if filter_bw and has_freq_bounds and bw < fs * 0.98 and len(seg) >= 4:
             try:
                 from scipy.signal import butter, sosfiltfilt
                 cutoff = min(bw * 0.5, fs * 0.49)
                 if cutoff > 0:
                     sos = butter(6, cutoff / (0.5 * fs), btype="low", output="sos")
-                    seg = sosfiltfilt(sos, seg).astype(np.complex64)
+                    padlen = min(3 * (2 * len(sos) + 1 - min((sos[:, 2] == 0).sum(), (sos[:, 5] == 0).sum())), max(0, len(seg) - 1))
+                    seg = sosfiltfilt(sos, seg, padlen=padlen).astype(np.complex64)
             except Exception:
                 pass
 
@@ -550,7 +551,7 @@ class Overlay:
             "locked":       self.locked,
             "z_order":      self.z_order,
             "source":       self.source,
-            "metadata":     self.metadata,
+            "metadata":     dict(self.metadata) if isinstance(self.metadata, dict) else {},
         }
 
     @classmethod
@@ -558,7 +559,8 @@ class Overlay:
         o = cls()
         o.id           = d.get("id", str(uuid.uuid4()))
         o.shape        = OverlayShape(d.get("shape", "RECT"))
-        o.points       = [tuple(p) for p in d.get("points", [])]
+        raw_pts        = d.get("points")
+        o.points       = [tuple(p) for p in raw_pts] if isinstance(raw_pts, (list, tuple)) else []
         raw_center     = d.get("center")
         o.center       = tuple(raw_center) if raw_center else None
         o.color        = d.get("color",        "#00aaff")
@@ -573,7 +575,8 @@ class Overlay:
         o.locked       = bool(d.get("locked",  False))
         o.z_order      = int(d.get("z_order", 8))
         o.source       = d.get("source",    "user")
-        o.metadata     = d.get("metadata",  {})
+        raw_meta       = d.get("metadata")
+        o.metadata     = dict(raw_meta) if isinstance(raw_meta, dict) else {}
         return o
 
     # ------------------------------------------------------------------
@@ -598,7 +601,12 @@ class Overlay:
         return None
 
     def tag_anchor(self) -> Optional[QPointF]:
-        """World-space anchor for the display_str text (pg.TextItem position)."""
+        """World-space anchor for the display_str text (pg.TextItem position).
+
+        In world space (Standard spectrogram), ``y`` is frequency increasing
+        upward, so ``br.bottom()`` is ``f_max`` (visual top) and ``br.top()``
+        is ``f_min`` (visual bottom).
+        """
         br = self.bounding_rect()
         if br is None:
             # For LINE/HLINE the manager sets the label position separately
@@ -606,10 +614,10 @@ class Overlay:
         cx, cy = br.center().x(), br.center().y()
         pos_map = {
             "center":       (cx, cy),
-            "top-left":     (br.left(),  br.top()),
-            "top-right":    (br.right(), br.top()),
-            "bottom-left":  (br.left(),  br.bottom()),
-            "bottom-right": (br.right(), br.bottom()),
+            "top-left":     (br.left(),  br.bottom()),
+            "top-right":    (br.right(), br.bottom()),
+            "bottom-left":  (br.left(),  br.top()),
+            "bottom-right": (br.right(), br.top()),
         }
         x, y = pos_map.get(self.tag_pos, (cx, cy))
         return QPointF(x, y)
