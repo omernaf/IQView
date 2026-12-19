@@ -38,10 +38,32 @@ def format_hover_bits(
         bits_str = "".join(c for c in bits if c in "01")
     elif isinstance(bits, (bytes, bytearray)):
         bits_str = "".join(f"{b:08b}" for b in bits)
+    elif isinstance(bits, bool):
+        bits_str = "1" if bits else "0"
+    elif isinstance(bits, int):
+        bits_str = f"{bits:b}" if bits >= 0 else ""
     elif hasattr(bits, "__iter__"):
-        bits_str = "".join("1" if int(b) else "0" for b in bits)
+        chars = []
+        for b in bits:
+            if isinstance(b, str):
+                s = b.strip()
+                if s in ("0", "1"):
+                    chars.append(s)
+            elif isinstance(b, (bytes, bytearray)):
+                chars.extend(f"{byte:08b}" for byte in b)
+            elif b is None:
+                continue
+            else:
+                try:
+                    fv = float(b)
+                except (TypeError, ValueError):
+                    continue
+                if fv != fv:  # NaN
+                    continue
+                chars.append("1" if int(bool(fv)) else "0")
+        bits_str = "".join(chars)
     else:
-        bits_str = str(bits)
+        bits_str = "".join(c for c in str(bits) if c in "01")
 
     n_bits = len(bits_str)
     if n_bits == 0:
