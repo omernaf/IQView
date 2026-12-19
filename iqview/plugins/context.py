@@ -431,8 +431,10 @@ class PluginContext:
     )
 
     def __getitem__(self, key: str) -> Any:
-        if hasattr(self, key) and not key.startswith("_"):
-            return getattr(self, key)
+        if isinstance(key, str) and not key.startswith("_") and hasattr(self, key):
+            val = getattr(self, key)
+            if key in self._DICT_KEYS or not callable(val):
+                return val
         raise KeyError(key)
 
     def __setitem__(self, key: str, value: Any) -> None:
@@ -442,7 +444,11 @@ class PluginContext:
             setattr(self, key, value)
 
     def __contains__(self, key: object) -> bool:
-        return isinstance(key, str) and not key.startswith("_") and hasattr(self, key)
+        if not isinstance(key, str) or key.startswith("_") or not hasattr(self, key):
+            return False
+        if key in self._DICT_KEYS:
+            return True
+        return not callable(getattr(self, key))
 
     def get(self, key: str, default: Any = None) -> Any:
         if key in self:
