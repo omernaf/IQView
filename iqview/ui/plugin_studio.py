@@ -1302,6 +1302,8 @@ class PluginStudioDialog(QDialog):
                     tc = c
                 typed_choices.append(tc)
                 w.addItem(str(c), userData=tc)
+            if bool(spec.get("editable", False)):
+                w.setEditable(True)
             matched = False
             if val is not None:
                 for idx, tc in enumerate(typed_choices):
@@ -1315,7 +1317,9 @@ class PluginStudioDialog(QDialog):
                             w.setCurrentIndex(idx)
                             matched = True
                             break
-            if not matched and typed_choices:
+            if not matched and w.isEditable() and val is not None:
+                w.setCurrentText(str(val))
+            elif not matched and typed_choices:
                 w.setCurrentIndex(0)
         elif ptype == "int":
             w = ScientificNumberEdit(
@@ -1371,6 +1375,13 @@ class PluginStudioDialog(QDialog):
         if isinstance(w, QCheckBox):
             return w.isChecked()
         if isinstance(w, QComboBox):
+            if w.isEditable():
+                txt = w.currentText()
+                idx = w.currentIndex()
+                if idx >= 0 and w.itemText(idx) == txt:
+                    data = w.itemData(idx)
+                    return data if data is not None else txt
+                return txt
             data = w.currentData()
             return data if data is not None else w.currentText()
         if isinstance(w, QLineEdit):

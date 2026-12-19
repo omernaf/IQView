@@ -157,6 +157,7 @@ PLUGIN_PARAMS = {
         "type": "choice",
         "default": "end",
         "choices": ["end", "start"],
+        "editable": True,
         "label": "CRC Position",
         "tooltip": "'end' (last bits of packet), 'start' (first bits), or 0-indexed integer bit position.",
     },

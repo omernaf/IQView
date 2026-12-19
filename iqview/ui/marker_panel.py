@@ -2402,7 +2402,11 @@ class PluginConfigDialog(QDialog):
                 raw_choices = spec.get("choices") if "choices" in spec else spec.get("options", [])
                 choices = [str(c) for c in raw_choices]
                 widget.addItems(choices)
+                if bool(spec.get("editable", False)):
+                    widget.setEditable(True)
                 if curr_val is not None and str(curr_val) in choices:
+                    widget.setCurrentText(str(curr_val))
+                elif curr_val is not None and widget.isEditable():
                     widget.setCurrentText(str(curr_val))
                 elif choices:
                     widget.setCurrentIndex(0)
