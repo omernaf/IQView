@@ -106,11 +106,46 @@ def _parse_bits(raw: Any) -> Optional[np.ndarray]:
     if raw is None:
         return None
     if isinstance(raw, str):
-        cleaned = [1 if c in ("1", "T", "t") else 0 for c in raw if c in ("0", "1", "T", "t", "F", "f")]
-        return np.asarray(cleaned, dtype=np.uint8) if cleaned else None
-    if isinstance(raw, (list, tuple, np.ndarray)):
-        arr = np.asarray(raw, dtype=np.uint8).ravel()
+        s = raw.strip()
+        if s.lower().startswith("0b"):
+            s = s[2:]
+        if not s:
+            return None
+        # Allow pure binary strings (with common separators) or explicit bool tokens
+        if all(c in "01_ \t\r\n,-" for c in s):
+            cleaned = [1 if c == "1" else 0 for c in s if c in "01"]
+            return np.asarray(cleaned, dtype=np.uint8) if cleaned else None
+        tokens = [tok.strip().lower() for tok in s.replace(",", " ").split() if tok.strip()]
+        if tokens and all(tok in ("0", "1", "t", "f", "true", "false") for tok in tokens):
+            cleaned = [1 if tok in ("1", "t", "true") else 0 for tok in tokens]
+            return np.asarray(cleaned, dtype=np.uint8) if cleaned else None
+        return None
+    if isinstance(raw, np.ndarray) and raw.dtype.kind in ("u", "i", "b"):
+        arr = raw.ravel()
         return (arr != 0).astype(np.uint8) if len(arr) > 0 else None
+    if isinstance(raw, (list, tuple, np.ndarray)):
+        cleaned = []
+        for item in np.asarray(raw, dtype=object).ravel():
+            if item is None:
+                continue
+            if isinstance(item, str):
+                tok = item.strip().lower()
+                if tok in ("1", "t", "true"):
+                    cleaned.append(1)
+                elif tok in ("0", "f", "false"):
+                    cleaned.append(0)
+                continue
+            if isinstance(item, (bool, np.bool_)):
+                cleaned.append(1 if item else 0)
+                continue
+            try:
+                fv = float(item)
+            except (TypeError, ValueError):
+                continue
+            if fv != fv:  # NaN erasure
+                continue
+            cleaned.append(1 if fv != 0.0 else 0)
+        return np.asarray(cleaned, dtype=np.uint8) if cleaned else None
     if isinstance(raw, (bytes, bytearray)):
         bits = []
         for b in raw:
