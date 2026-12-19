@@ -19,7 +19,7 @@ def main():
     # filename = "samples/temp_10Msps_433MHz.32fc"
     # filename = "samples/mavic_air_2.16tc"
     # filename = "samples/long_sweep.32fc"
-    # filename = "samples/very_long_sweep.32fc"
+    # filename = "samples/very_long_sweep.32fc"m
     # filename = "samples/long_cw.32fc"
     # filename = "samples/chirp_rate_3MHz.32fc";
     # filename = "samples/noise.32fc"
@@ -27,12 +27,13 @@ def main():
     # filename = "samples/file_example_WAV_5MG.wav"
     # filename = "samples/temp.32fc"
     # filename = "samples/mavic_long_50MHz.mat"
-    filename = "samples/mavic_long.mat"
+    # filename = "samples/mavic_long.mat"
     # filename = "samples/burst_cw.32fc";
     # filename = "samples/QPSK_RC_10sps.32fc"
     # filename = "samples/LoRa_401MHz_4MHz/lora_process_energy_1.bin"
     # filename = "samples/fsk_fhss_low_coded_50MHz.32fc"
     # filename = "samples/gnss_fs_4MHz_fc_1575.42MHz.16tc"
+    filename = "samples/144700_batch0.16tc"
 
     # filename = "iqview_testdata/bad.mat"
     sample_rate = 1e6  # 2 MHz
