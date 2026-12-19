@@ -18,6 +18,7 @@
 - **Automatic `.overlays` Sidecar Persistence (`iqview/ui/main_window/overlay_manager.py`, `iqview/ui/main_window/__init__.py`, `iqview/ui/main_window/data_handler.py`, `iqview/ui/main_window/view_controller.py`)**: Removed automatic saving and loading of `<file>.overlays` sidecar files on window close, file switching, plugin overlay promotion, and initial spectrogram load so IQView no longer leaves `.overlays` files beside IQ captures. Manual JSON overlay export and import (`File -> Overlays -> Export Overlays...` / `Import Overlays...`) remain available.
 
 ### Fixed
+- **Clamp `nfft` in `compute_psd()` (`iqview/dsp/dsp.py`)**: Clamped `nfft >= nperseg` (Welch) and `nfft >= len(samples)` (Periodogram) to prevent unhandled `ValueError`.
 - **Multi-Token & Quoted OrBit Command Discovery (`iqview/utils/orbit_bridge.py`)**: Parsed `custom_cmd` with `shlex.split` (and bare-path fallback) so quoted Windows paths and commands like `python -m orbit` resolve properly.
 - **Explicit Windows `open` Verb (`iqview/utils/open_py_file.py`)**: Passed `"open"` to `os.startfile(path, "open")` to match `_windows_open_command()`.
 - **Scoped Boolean Coercion in `SettingsManager.get()` (`iqview/utils/settings_manager.py`)**: Only coerced `"true"`/`"false"` strings to `bool` when the default value is a `bool`.
