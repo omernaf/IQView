@@ -206,6 +206,8 @@ def get_main_stylesheet(theme_name):
         }}
         QComboBox:hover {{ border-color: {p.border_light}; }}
         QComboBox:focus {{ border-color: {p.accent}; }}
+        QComboBox:editable {{ padding: 0px 22px 0px 0px; }}
+        QComboBox:editable QLineEdit {{ border: none; background: transparent; padding: 2px 4px 2px 6px; }}
         QComboBox::drop-down {{
             subcontrol-origin: padding;
             subcontrol-position: top right;
