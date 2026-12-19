@@ -315,11 +315,13 @@ class TimeDomainView(Base1DPlotView):
         if hasattr(self, 'range_label'):
             self.range_label.setText(f"Range: {self.start_time:,.6f} to {end_time:,.6f} s  |  Fs: {self.rate:g} Hz")
         self.zoom_y_dict.clear()
+        self._skip_cache_zoom_y = True
         checked_btn = self.mode_group.checkedButton()
         target_btn = checked_btn or (self.plot_buttons[0] if self.plot_buttons else None)
         mode_name = (target_btn.property("mode_key") or target_btn.text()) if target_btn else "Real"
         if mode_name in self.available_modes:
             self.available_modes[mode_name]()
+        self._skip_cache_zoom_y = False
         self.update_marker_info()
         self.update_statistics()
 
@@ -487,7 +489,7 @@ class TimeDomainView(Base1DPlotView):
     def _update_plot(self, data, y_label):
         # 1. Save current view ranges (if not first run)
         old_x_range = None
-        if not self._first_plot and hasattr(self, 'view_box') and self.view_box.viewRect() is not None:
+        if not self._first_plot and not getattr(self, '_skip_cache_zoom_y', False) and hasattr(self, 'view_box') and self.view_box.viewRect() is not None:
             old_x_range, old_y_range = self.view_box.viewRange()
             self.zoom_y_dict[self.y_label_text] = old_y_range
 
