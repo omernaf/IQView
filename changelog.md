@@ -18,6 +18,7 @@
 - **Automatic `.overlays` Sidecar Persistence (`iqview/ui/main_window/overlay_manager.py`, `iqview/ui/main_window/__init__.py`, `iqview/ui/main_window/data_handler.py`, `iqview/ui/main_window/view_controller.py`)**: Removed automatic saving and loading of `<file>.overlays` sidecar files on window close, file switching, plugin overlay promotion, and initial spectrogram load so IQView no longer leaves `.overlays` files beside IQ captures. Manual JSON overlay export and import (`File -> Overlays -> Export Overlays...` / `Import Overlays...`) remain available.
 
 ### Fixed
+- **Constellation Frequency Offset Spinbox Width (`iqview/ui/constellation_dialog.py`)**: Widened `Coarse`/`Medium`/`Fine` frequency spinboxes (`125`–`135 px`) and `grp_freq` minimum width (`260 px`) so `0.00000 Hz` is no longer clipped to `0.00000 H`.
 - **Plugin Studio Search Bar Width (`iqview/ui/plugin_studio.py`)**: Stacked the **Search plugins…** input above the category filter combo in **Manage & Run** (with clear button enabled) so neither is squeezed at default width.
 - **Chain Builder `Category` Combo Overlap (`iqview/ui/plugin_studio.py`)**: Constrained `ed_chain_category` with `AdjustToMinimumContentsLengthWithIcon`, balanced row spacing/minimum widths so the `Category` dropdown no longer overlaps `"Description:"`.
 - **Overlay Dialog Light Theme Resolution (`iqview/ui/overlay_dialog.py`)**: Walked `parent_window`/`parent()` to locate `settings_mgr` so `OverlayDialog` honors Light mode when opened with `parent=...`.

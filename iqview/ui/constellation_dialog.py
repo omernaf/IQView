@@ -427,7 +427,7 @@ class ConstellationView(QWidget):
         self._spin_f_coarse.setSingleStep(max(0.1, round(max_f_coarse / 100.0, 1)))
         self._spin_f_coarse.setDecimals(1)
         self._spin_f_coarse.setSuffix(" Hz")
-        self._spin_f_coarse.setFixedWidth(105)
+        self._spin_f_coarse.setMinimumWidth(125)
 
         row_fc = QHBoxLayout()
         row_fc.addWidget(self._sld_f_coarse)
@@ -441,7 +441,7 @@ class ConstellationView(QWidget):
         self._spin_f_medium.setSingleStep(max(0.01, round(max_f_medium / 100.0, 3)))
         self._spin_f_medium.setDecimals(3 if max_f_medium < 100 else 1)
         self._spin_f_medium.setSuffix(" Hz")
-        self._spin_f_medium.setFixedWidth(105)
+        self._spin_f_medium.setMinimumWidth(125)
 
         row_fm = QHBoxLayout()
         row_fm.addWidget(self._sld_f_medium)
@@ -455,7 +455,7 @@ class ConstellationView(QWidget):
         self._spin_f_fine.setSingleStep(max(0.0001, round(max_f_fine / 100.0, 5)))
         self._spin_f_fine.setDecimals(5 if max_f_fine < 1 else 3)
         self._spin_f_fine.setSuffix(" Hz")
-        self._spin_f_fine.setFixedWidth(105)
+        self._spin_f_fine.setMinimumWidth(135)
 
         row_ff = QHBoxLayout()
         row_ff.addWidget(self._sld_f_fine)
@@ -475,7 +475,7 @@ class ConstellationView(QWidget):
         self._sld_f_fine.valueChanged.connect(self._on_freq_fine_slider)
         self._spin_f_fine.valueChanged.connect(self._on_freq_fine_spin)
 
-        grp_freq.setMinimumWidth(220)
+        grp_freq.setMinimumWidth(260)
         ctrl.addWidget(grp_freq)
 
         # ── 4. Signal Info Panel ────────────────────────────────────────────
