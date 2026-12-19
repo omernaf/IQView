@@ -153,7 +153,12 @@ def _estimate_baud_rate(f_demod: np.ndarray, fs: float) -> float:
         if n_m < 16:
             break
         if m == 1:
-            f_m = f_demod
+            # Mild zero-phase smoothing suppresses raw discriminator noise spikes at moderate SNR
+            if n >= 5:
+                k3 = np.array([0.25, 0.5, 0.25], dtype=np.float64)
+                f_m = np.convolve(f_demod, k3, mode="same")
+            else:
+                f_m = f_demod
         else:
             f_m = f_demod[: n_m * m].reshape(n_m, m).mean(axis=1)
         fs_m = fs / m
