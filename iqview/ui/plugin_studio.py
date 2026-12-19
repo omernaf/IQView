@@ -1529,11 +1529,13 @@ class PluginStudioDialog(QDialog):
             for key, spec in params_spec.items():
                 if not isinstance(spec, dict):
                     spec = {"type": type(spec).__name__, "default": spec, "label": key}
-                lbl = str(spec.get("label", key))
-                ptype = str(spec.get("type", "str"))
-                def_val = str(spec.get("default", ""))
-                tip = str(spec.get("tooltip", "") or "—")
-                rows_md.append(f"| **{lbl}** (`{key}`) | `{ptype}` | `{def_val}` | {tip} |")
+                def _esc_md(s: str) -> str:
+                    return str(s).replace("|", "\\|").replace("\r\n", " ").replace("\n", " ").replace("\r", " ")
+                lbl = _esc_md(spec.get("label", key))
+                ptype = _esc_md(spec.get("type", "str"))
+                def_val = _esc_md(spec.get("default", ""))
+                tip = _esc_md(spec.get("tooltip", "") or "—")
+                rows_md.append(f"| **{lbl}** (`{_esc_md(key)}`) | `{ptype}` | `{def_val}` | {tip} |")
 
             table_md = (
                 "### Parameters Reference\n\n"
@@ -1858,7 +1860,7 @@ class PluginStudioDialog(QDialog):
             return
         loaded_name = self.parent_window._load_plugin_from_path(path)
         if not loaded_name:
-            QMessageBox.warning(self, "Load Failed", f"Could not load plugin from:\n{path}")
+            # _load_plugin_from_path already displays an error dialog on failure
             return
         info = self.parent_window._loaded_plugins.get(loaded_name)
         if not info or info.get("chain") is None:

@@ -18,6 +18,7 @@
 - **Automatic `.overlays` Sidecar Persistence (`iqview/ui/main_window/overlay_manager.py`, `iqview/ui/main_window/__init__.py`, `iqview/ui/main_window/data_handler.py`, `iqview/ui/main_window/view_controller.py`)**: Removed automatic saving and loading of `<file>.overlays` sidecar files on window close, file switching, plugin overlay promotion, and initial spectrogram load so IQView no longer leaves `.overlays` files beside IQ captures. Manual JSON overlay export and import (`File -> Overlays -> Export Overlays...` / `Import Overlays...`) remain available.
 
 ### Fixed
+- **Plugin Studio Markdown Table Escaping & Single Error Dialog (`iqview/ui/plugin_studio.py`)**: Escaped `|` and newlines in generated Markdown table cells and removed the redundant second warning popup in `_on_open_chain_py_file()`.
 - **Overlay No-Op Setters & Label Refresh Sync (`iqview/ui/overlay.py`)**: Preserved cached `iq`/`fs` when bound setters receive unchanged values, added `ignoreBounds=True`, and synced `_label` visibility in `OverlayItem.refresh()`.
 - **Log Viewer `app` Stream Filter (`iqview/ui/log_viewer_dialog.py`)**: Added `"app"` to the stream filter dropdown in `LogViewerDialog`.
 - **Display Non-Standard CLI `fft_size` (`iqview/ui/side_panel.py`)**: Added custom CLI `fft_size` values to `fft_combo` when absent instead of silently showing `65536`.
