@@ -69,7 +69,7 @@ Performs comprehensive dual-signal comparison between the active workspace signa
 5. **Subtraction Phase Difference ($\\Delta\\theta$ in Radians)**:
    Instantaneous phase difference $\\text{wrap}_{[-\\pi, \\pi]}(\\arg(s_1) - \\arg(s_2))$ in radians, revealing phase noise and tracking errors.
 6. **Spectral Density Comparison (PSD)**:
-   Overlaid Welch Power Spectral Density in dB/Hz, reporting Occupied Bandwidth (OBW) and Spectral Centroid ($f_c$) for both signals.
+   Overlaid Welch Power Spectral Density in dB/Hz, reporting Occupied Bandwidth (OBW) and Spectral Centroid (`fc`) for both signals.
 7. **Aligned FM Demodulation Overlay**:
    Overlaid instantaneous frequency tracks showing symbol-level and modulation-level alignment.
 

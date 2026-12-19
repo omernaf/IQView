@@ -41,7 +41,7 @@ Unlike terrestrial bursts (LoRa, FSK, Wi-Fi), GNSS signals operate via Direct Se
 
 ### Supported GNSS Bands & Signals
 
-| Band | Carrier Frequency ($f_c$) | Chipping Rate | Code Length & Period | Modulation / Standard |
+| Band | Carrier Frequency (`fc`) | Chipping Rate | Code Length & Period | Modulation / Standard |
 | :--- | :--- | :--- | :--- | :--- |
 | **GPS L1 C/A** | **1575.42 MHz** | 1.023 Mchips/s | 1023 chips (1.0 ms) | BPSK(1), Gold Codes (IS-GPS-200) |
 | **GPS L5** | **1176.45 MHz** | 10.230 Mchips/s | 10,230 chips (1.0 ms) | QPSK I5, IS-GPS-705 |
