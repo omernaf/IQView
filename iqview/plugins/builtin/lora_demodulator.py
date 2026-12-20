@@ -71,8 +71,8 @@ Demodulation focuses purely on the physical layer: extracting the raw integer va
 * `metadata["symbol_time_ms"]`: Symbol duration in milliseconds ($2^{SF} / BW \\times 10^3$)
 * `metadata["symbol_rate"]`: Symbol rate in symbols/sec ($BW / 2^{SF}$)
 * `metadata["chirp_direction"]`: `"up"` (standard uplink) or `"down"` (inverted downlink)
-* `metadata["netid"]`: `[netid1, netid2]` (integers $0 \\dots 2^{SF}-1$)
-* `metadata["netid_hex"]`: Formatted hex string (e.g. `0x12 0x22`)
+* `metadata["netid"]`: `[netid1, netid2]` (raw integers $0 \\dots 2^{SF}-1$)
+* `metadata["netid_hex"]`: Decoded NetID / Sync Word byte in hex (e.g. `[8, 16]` → `0x12`)
 * `metadata["cfo_hz"]`: Carrier Frequency Offset in Hz (relative to overlay center)
 * `metadata["num_symbols"]`: Number of payload symbols decoded
 * `metadata["symbols"]`: List of raw integer symbol values after SFD
@@ -804,6 +804,13 @@ def _demodulate_lora_iq(
     }
 
 
+def _decode_netid_hex(netid: List[int]) -> str:
+    """Decode the two LoRa NetID / Sync Word symbols ([hi*8, lo*8]) to a hex byte string."""
+    hi = int(round(int(netid[0]) / 8.0)) & 0x0F
+    lo = int(round(int(netid[1]) / 8.0)) & 0x0F
+    return f"0x{(hi << 4) | lo:02X}"
+
+
 def _fm_demod(iq: np.ndarray, fs: float, cfo_hz: float = 0.0) -> np.ndarray:
     """Instantaneous frequency in Hz, derotated by CFO prior to np.angle() to prevent wrapping."""
     if iq is None or len(iq) < 2 or fs <= 0.0:
@@ -929,7 +936,7 @@ def run(samples: np.ndarray, info: PluginContext) -> PluginResult:
         symbol_rate  = float(bw / (2 ** sf))
         sym_time_ms  = float((2 ** sf) / bw * 1000.0)
 
-        netid_hex_str = f"0x{netid[0]:02X} 0x{netid[1]:02X}"
+        netid_hex_str = _decode_netid_hex(netid)
         bw_str = _format_hz(bw)
         obw_str = _format_hz(obw_hz)
         dir_label = "Upchirp (Standard)" if direction == "up" else "Downchirp (Inverted)"
@@ -952,7 +959,7 @@ def run(samples: np.ndarray, info: PluginContext) -> PluginResult:
         })
 
         # 2. Display label and hover tooltip
-        display_label = f"LoRa SF{sf} {bw_str} | NetID: [{netid[0]},{netid[1]}] | {num_symbols} syms"
+        display_label = f"LoRa SF{sf} {bw_str} | NetID: {netid_hex_str} | {num_symbols} syms"
 
         preview_syms = symbols[:max_hover_symbols]
         syms_str = ", ".join(str(s) for s in preview_syms)
@@ -962,7 +969,7 @@ def run(samples: np.ndarray, info: PluginContext) -> PluginResult:
         hover_lines = [
             f"LoRa Physical Layer ({dir_label})",
             f"SF: {sf} | BW: {bw_str} (OBW: {obw_str}) | T_sym: {sym_time_ms:.3f} ms ({symbol_rate:.1f} sym/s)",
-            f"CFO: {cfo_hz:+.1f} Hz | NetID: [{netid[0]}, {netid[1]}] ({netid_hex_str})",
+            f"CFO: {cfo_hz:+.1f} Hz | NetID: {netid_hex_str}",
             f"Payload Symbols ({num_symbols}):",
             f"[{syms_str}]",
         ]
