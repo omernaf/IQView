@@ -186,8 +186,9 @@ class PluginPlotView(Base1DPlotView):
         self._marker_age = {}
         self._marker_age_counter = 0
 
-        self.markers_y_dict = {}
-        self.markers_y_endless_dict = {}
+        self.y_label_text = "Amplitude"
+        self.markers_y_dict = {self.y_label_text: []}
+        self.markers_y_endless_dict = {self.y_label_text: []}
         self.zoom_y_dict = {}
         self._first_plot = True
 
@@ -205,7 +206,6 @@ class PluginPlotView(Base1DPlotView):
 
         self.x_label_text = "Time"
         self.x_units_text = "s"
-        self.y_label_text = "Amplitude"
         self._active_primary_mode = "TIME"
         self.start_time = 0.0
         self.rate = 1.0
@@ -361,11 +361,11 @@ class PluginPlotView(Base1DPlotView):
         first_arr = next(iter(traces.values()))
         n_pts = len(first_arr)
 
-        # Ensure all traces in a multi-trace dict match length n_pts
+        # Ensure all traces in a multi-trace dict match length n_pts (NaN-pad so dB traces aren't distorted)
         for k, arr in list(traces.items()):
             if len(arr) != n_pts:
                 m = min(len(arr), n_pts)
-                padded = np.zeros(n_pts, dtype=np.float64)
+                padded = np.full(n_pts, np.nan, dtype=np.float64)
                 padded[:m] = arr[:m]
                 traces[k] = padded
 
@@ -402,6 +402,11 @@ class PluginPlotView(Base1DPlotView):
             x_arr = np.array([float(x_arr[0]), float(x_arr[0]) + 1.0 / max(fs, 1.0)])
             for k in traces:
                 traces[k] = np.repeat(traces[k], 2)
+        elif len(x_arr) > 1 and np.any(np.diff(x_arr) < 0):
+            order = np.argsort(x_arr, kind="mergesort")
+            x_arr = x_arr[order]
+            for k in list(traces.keys()):
+                traces[k] = traces[k][order]
 
         raw_regions = spec.get("regions") or []
         norm_regions = []
@@ -584,6 +589,7 @@ class PluginPlotView(Base1DPlotView):
         target = self.plots[idx]
         base_x = base["x"]
         n_base = len(base_x)
+        self._base_rate = float(base["fs"]) if base.get("fs", 0) > 0 else 1.0
         max_factor = self._update_oversample_spin_bounds(n_base)
         factor = max(0.01, min(float(factor), max_factor))
         if abs(factor - 1.0) < 1e-6 or n_base == 0:
@@ -594,11 +600,27 @@ class PluginPlotView(Base1DPlotView):
             from scipy import signal as sp_signal
             max_samples = max(n_base, self.MAX_OVERSAMPLE_SAMPLES)
             num_out = max(2, min(max_samples, int(round(n_base * factor))))
+            if n_base > 1:
+                dx_base = (float(base_x[-1]) - float(base_x[0])) / float(n_base - 1)
+                new_x = float(base_x[0]) + np.arange(num_out, dtype=np.float64) * (dx_base * (n_base / float(num_out)))
+            else:
+                new_x = np.linspace(float(base_x[0]), float(base_x[-1]), num_out)
             new_traces = {}
             for k, arr in base["traces"].items():
-                new_traces[k] = np.asarray(sp_signal.resample(arr, num_out), dtype=np.float64)
+                if np.all(np.isfinite(arr)):
+                    new_traces[k] = np.asarray(sp_signal.resample(arr, num_out), dtype=np.float64)
+                else:
+                    finite_mask = np.isfinite(arr)
+                    if np.count_nonzero(finite_mask) == 0:
+                        new_traces[k] = np.full(num_out, np.nan, dtype=np.float64)
+                    else:
+                        interp_vals = np.interp(new_x, base_x[finite_mask], arr[finite_mask])
+                        # Preserve NaN gaps where nearest source sample was non-finite
+                        src_idx = np.clip(np.searchsorted(base_x, new_x, side="left"), 0, n_base - 1)
+                        interp_vals[~finite_mask[src_idx]] = np.nan
+                        new_traces[k] = interp_vals
             target["traces"] = new_traces
-            target["x"] = np.linspace(float(base_x[0]), float(base_x[-1]), num_out)
+            target["x"] = new_x
             target["fs"] = base["fs"] * (num_out / n_base)
 
     def _on_oversample_factor_changed(self, val: float) -> None:
@@ -735,7 +757,7 @@ class PluginPlotView(Base1DPlotView):
 
         for i, (t_name, t_arr) in enumerate(self._active_traces.items()):
             color = TRACE_COLORS[i % len(TRACE_COLORS)]
-            pen = pg.mkPen(color, width=1.2 if is_multi else 0.8)
+            pen = pg.mkPen(color, width=0.5)
             if is_multi:
                 self.plot_item.plot(self.time_axis, t_arr, pen=pen, name=t_name)
             else:
@@ -801,6 +823,8 @@ class PluginPlotView(Base1DPlotView):
             self.update_statistics()
 
         self.update_marker_info()
+        self.update_grid("TIME", force=True)
+        self.update_grid("MAG", force=True)
         self.update_scrollbars()
 
     # ------------------------------------------------------------------
@@ -934,6 +958,12 @@ class PluginPlotView(Base1DPlotView):
             is_freq_domain=is_freq_mode,
         )
         if stats is None:
+            self.marker_panel.clear_stats_fields()
+            self.stats_markers.clear()
+            if getattr(self, "stats_p10_line", None) is not None:
+                self.stats_p10_line.hide()
+            if getattr(self, "stats_p90_line", None) is not None:
+                self.stats_p90_line.hide()
             return
 
         b1, b2 = stats.b1, stats.b2
@@ -1138,6 +1168,8 @@ class PluginPlotView(Base1DPlotView):
 
         self.plot_item.getAxis("left").setPen(p.text_dim)
         self.plot_item.getAxis("bottom").setPen(p.text_dim)
+        self.plot_item.getAxis("left").setTextPen(p.text_dim)
+        self.plot_item.getAxis("bottom").setTextPen(p.text_dim)
         if hasattr(self, "view_box") and hasattr(self.view_box, "refresh_theme"):
             self.view_box.refresh_theme()
         self._style_stats_region()

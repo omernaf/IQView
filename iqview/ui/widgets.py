@@ -179,6 +179,8 @@ class FormattedLineEdit(QtWidgets.QLineEdit):
 
     def _format_text(self, text):
         if not text: return ""
+        if 'e' in text.lower():
+            return text
         try:
             MAX_CHARS = getattr(self, "_max_chars", 22)
             
@@ -237,7 +239,7 @@ class FormattedLineEdit(QtWidgets.QLineEdit):
         super().focusOutEvent(event)
 
 def key_event_to_name(event) -> str:
-    """Convert a QKeyEvent into a normalized keybind string (e.g. 'Ctrl', 'Space', 'T', 'F1', 'Ctrl+Z')."""
+    """Convert a QKeyEvent into a normalized keybind string (e.g. 'Ctrl', 'Space', 'T', 'F1', 'Ctrl+Z', 'Ctrl+Shift+Z', 'Ctrl+Space')."""
     key = event.key()
     if key in (QtCore.Qt.Key.Key_Control,):
         return "Ctrl"
@@ -245,15 +247,19 @@ def key_event_to_name(event) -> str:
         return "Shift"
     if key in (QtCore.Qt.Key.Key_Alt,):
         return "Alt"
-    if key in (QtCore.Qt.Key.Key_Space,):
-        return "Space"
-    
+
     mod = event.modifiers()
     parts = []
     if mod & QtCore.Qt.KeyboardModifier.ControlModifier:
         parts.append("Ctrl")
     if mod & QtCore.Qt.KeyboardModifier.AltModifier:
         parts.append("Alt")
+    if mod & QtCore.Qt.KeyboardModifier.ShiftModifier:
+        parts.append("Shift")
+
+    if key in (QtCore.Qt.Key.Key_Space,):
+        parts.append("Space")
+        return "+".join(parts)
 
     name = QtGui.QKeySequence(key).toString()
     if name == "Control":
@@ -895,15 +901,17 @@ class CustomViewBox(pg.ViewBox):
                     hit_overlays = []
 
                 if hit_overlays:
-                    self.ui_controller.select_overlay(hit_overlays[0].id, scroll_to_row=True)
                     is_double = getattr(ev, 'double', lambda: False)()
                     if is_double and hasattr(self.ui_controller, 'inspect_overlay'):
+                        self.ui_controller.select_overlay(hit_overlays[0].id, scroll_to_row=True)
                         self.ui_controller.inspect_overlay(hit_overlays[0])
                         ev.accept()
                         return
-                    ev.accept()
-                    return
-                elif getattr(self.ui_controller, 'selected_overlay_id', None) is not None:
+                    if mode == 'OVERLAY':
+                        self.ui_controller.select_overlay(hit_overlays[0].id, scroll_to_row=True)
+                        ev.accept()
+                        return
+                elif mode == 'OVERLAY' and getattr(self.ui_controller, 'selected_overlay_id', None) is not None:
                     self.ui_controller.select_overlay(None, scroll_to_row=False)
 
             if mode in ['TIME', 'FREQ', 'MAG', 'Y', 'FILTER', 'TIME_ENDLESS', 'FREQ_ENDLESS', 'MAG_ENDLESS', 'STATS']:
@@ -920,7 +928,8 @@ class CustomViewBox(pg.ViewBox):
             super().mouseClickEvent(ev)
 
     def raise_custom_menu(self, ev):
-        menu = QtWidgets.QMenu()
+        parent_w = self.ui_controller if isinstance(self.ui_controller, QtWidgets.QWidget) else None
+        menu = QtWidgets.QMenu(parent_w)
         is_spec = getattr(self.ui_controller, 'is_spectrogram', False)
 
         # ── Overlay-specific context actions when right-clicking an overlay ──
@@ -934,21 +943,22 @@ class CustomViewBox(pg.ViewBox):
             if hit_overlays:
                 top_ov = hit_overlays[0]
                 tag_preview = f" '{top_ov.display_str}'" if top_ov.display_str else f" ({top_ov.shape.value})"
+                tag_menu = tag_preview.replace("&", "&&")
 
-                inspect_act = menu.addAction(f"Inspect Overlay{tag_preview} & Metadata…")
+                inspect_act = menu.addAction(f"Inspect Overlay{tag_menu} && Metadata…")
                 inspect_act.triggered.connect(
                     lambda _c=False, o=top_ov: self.ui_controller.inspect_overlay(o)
                 )
 
                 from iqview.utils.orbit_bridge import overlay_has_bits
                 if overlay_has_bits(top_ov) and hasattr(self.ui_controller, 'open_overlay_in_orbit'):
-                    orbit_act = menu.addAction(f"Open in OrBit{tag_preview}")
+                    orbit_act = menu.addAction(f"Open in OrBit{tag_menu}")
                     orbit_act.triggered.connect(
                         lambda _c=False, o=top_ov: self.ui_controller.open_overlay_in_orbit(o)
                     )
 
                 if top_ov.duration > 0 and hasattr(self.ui_controller, 'analyze_overlay_in_tab'):
-                    an_menu = menu.addMenu(f"Analyze Overlay{tag_preview} in…")
+                    an_menu = menu.addMenu(f"Analyze Overlay{tag_menu} in…")
                     for lbl, mode_k in [
                         ("Time Domain (DDC Baseband)", "time"),
                         ("Frequency Domain (DDC Baseband)", "freq"),
@@ -1164,9 +1174,19 @@ class CustomViewBox(pg.ViewBox):
         export_act = menu.addAction("Export...")
         def open_export():
             try:
+                import weakref
                 from .export_dialog import ExportDialog
-                self.export_dialog = ExportDialog(self.ui_controller)
-                self.export_dialog.show()
+                parent_w = self.ui_controller if isinstance(self.ui_controller, QtWidgets.QWidget) else None
+                dlg = ExportDialog(self.ui_controller, parent=parent_w)
+                self.export_dialog = dlg
+                dlg.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
+                vb_ref = weakref.ref(self)
+                def _clear_export(_o=None, _ref=vb_ref):
+                    vb = _ref()
+                    if vb is not None:
+                        vb.export_dialog = None
+                dlg.destroyed.connect(_clear_export)
+                dlg.show()
             except Exception as e:
                 from PyQt6.QtWidgets import QMessageBox
                 QMessageBox.warning(self.ui_controller, "Export Unavailable", 

@@ -33,6 +33,24 @@ class DetachableTabBar(QTabBar):
         # Enforce the Spectrogram tab stays pinned after any reorder
         self.tabMoved.connect(self._on_tab_moved)
 
+        # Ensure ghost preview never leaks across Alt+Tab / app deactivation
+        import weakref
+        from PyQt6.QtWidgets import QApplication
+        app = QApplication.instance()
+        if app is not None:
+            bar_ref = weakref.ref(self)
+            def _on_state(state, _ref=bar_ref):
+                bar = _ref()
+                if bar is not None and state != Qt.ApplicationState.ApplicationActive and bar._is_dragging_out:
+                    bar._reset_drag_state()
+            def _cleanup(_obj=None, _a=app, _fn=_on_state):
+                try:
+                    _a.applicationStateChanged.disconnect(_fn)
+                except (TypeError, RuntimeError):
+                    pass
+            app.applicationStateChanged.connect(_on_state)
+            self.destroyed.connect(_cleanup)
+
     # ------------------------------------------------------------------ #
     #  Mouse event overrides                                               #
     # ------------------------------------------------------------------ #
@@ -47,6 +65,8 @@ class DetachableTabBar(QTabBar):
 
     def mouseMoveEvent(self, event):
         if not (event.buttons() & Qt.MouseButton.LeftButton):
+            if self._is_dragging_out:
+                self._reset_drag_state()
             super().mouseMoveEvent(event)
             return
 
@@ -193,6 +213,23 @@ class DetachableTabBar(QTabBar):
         self._drag_tab_index = -1
         self._is_dragging_out = False
         self._hide_ghost()
+
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key.Key_Escape and self._is_dragging_out:
+            self._reset_drag_state()
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
+    def focusOutEvent(self, event):
+        if self._is_dragging_out:
+            self._reset_drag_state()
+        super().focusOutEvent(event)
+
+    def hideEvent(self, event):
+        if self._is_dragging_out:
+            self._reset_drag_state()
+        super().hideEvent(event)
 
     # ------------------------------------------------------------------ #
     #  Spectrogram tab pinning                                             #
@@ -349,7 +386,13 @@ class UIComponentsMixin:
         self.tabs.tabBar().setTabButton(0, QTabBar.ButtonPosition.RightSide, None)
 
         self.set_interaction_mode('TIME')
-        QTimer.singleShot(250, lambda: self.set_interaction_mode('TIME'))
+        self._startup_mode_timer = QTimer(self)
+        self._startup_mode_timer.setSingleShot(True)
+        def _sync_startup_mode():
+            if getattr(self, 'interaction_mode', 'TIME') == 'TIME':
+                self.set_interaction_mode('TIME')
+        self._startup_mode_timer.timeout.connect(_sync_startup_mode)
+        self._startup_mode_timer.start(250)
 
     def _on_spectrogram_stack_changed(self, index):
         """Hide 1-Row scrollbars in Multi-Row mode and restore them when returning to 1-Row."""
@@ -414,16 +457,19 @@ class UIComponentsMixin:
         # --- Help / Logs Menu ---
         help_menu = mb.addMenu("&Help")
         logs_action = QAction("Application &Logs...", self)
-        logs_action.setStatusTip("Open the application log viewer [L]")
+        logs_kb = self.settings_mgr.get("keybinds/open_logs", "L") if hasattr(self, 'settings_mgr') and self.settings_mgr else "L"
+        logs_action.setStatusTip(f"Open the application log viewer [{logs_kb}]")
         logs_action.triggered.connect(self.open_log_viewer)
         help_menu.addAction(logs_action)
 
     def _rebuild_recent_menu(self):
         """Populate the Open Recent sub-menu from settings."""
+        for old_act in list(self.recent_menu.actions()):
+            old_act.deleteLater()
         self.recent_menu.clear()
         recent = self._get_recent_files()
         if not recent:
-            placeholder = QAction("(no recent files)", self)
+            placeholder = QAction("(no recent files)", self.recent_menu)
             placeholder.setEnabled(False)
             self.recent_menu.addAction(placeholder)
             return
@@ -433,7 +479,7 @@ class UIComponentsMixin:
             fs = item[2] if len(item) > 2 else None
             fc = item[3] if len(item) > 3 else None
             
-            action = QAction(os.path.basename(path) or path, self)
+            action = QAction((os.path.basename(path) or path).replace("&", "&&"), self.recent_menu)
             
             tooltip_parts = []
             if t_str: tooltip_parts.append(t_str)
@@ -448,7 +494,7 @@ class UIComponentsMixin:
             action.triggered.connect(lambda checked, p=path, t=t_str, r=fs, c=fc: self.load_new_file(p, type_str=t, fs=r, fc=c))
             self.recent_menu.addAction(action)
         self.recent_menu.addSeparator()
-        clear_action = QAction("Clear Recent", self)
+        clear_action = QAction("Clear Recent", self.recent_menu)
         clear_action.triggered.connect(self._clear_recent_files)
         self.recent_menu.addAction(clear_action)
 
@@ -572,11 +618,13 @@ class UIComponentsMixin:
         from ..frequency_domain.view import FrequencyDomainView
         from ..eye_diagram_dialog import EyeDiagramView
         from ..constellation_dialog import ConstellationView
+        from ..plugin_plot_view import PluginPlotView
 
         td_indices = []
         fd_indices = []
         ed_indices = []
         cd_indices = []
+        pp_indices = []
         custom_groups = {}
 
         for i in range(1, self.tabs.count()):
@@ -592,6 +640,8 @@ class UIComponentsMixin:
                 ed_indices.append(i)
             elif isinstance(widget, ConstellationView):
                 cd_indices.append(i)
+            elif isinstance(widget, PluginPlotView):
+                pp_indices.append(i)
 
         # Update custom-named tabs (e.g. '<Overlay Name> - Time Domain')
         for title, indices in custom_groups.items():
@@ -628,3 +678,10 @@ class UIComponentsMixin:
         elif len(cd_indices) > 1:
             for i, idx in enumerate(cd_indices):
                 self.tabs.setTabText(idx, f"Scatter Plot ({i+1})")
+
+        # Update Plugin Plot tabs without custom title
+        if len(pp_indices) == 1:
+            self.tabs.setTabText(pp_indices[0], "Plugin Plot")
+        elif len(pp_indices) > 1:
+            for i, idx in enumerate(pp_indices):
+                self.tabs.setTabText(idx, f"Plugin Plot ({i+1})")

@@ -11,7 +11,7 @@ class FrequencyDomainMarkerPanel(Base1DMarkerPanel):
         super().__init__(
             controller,
             primary_mode='FREQ',
-            fixed_height=116,
+            fixed_height=136,
             row_v1_default="Index",
             row_v2_default="Frequency (Hz)",
             row_v3_default=None,
@@ -73,8 +73,8 @@ class FrequencyDomainMarkerPanel(Base1DMarkerPanel):
             display_label = y_axis_label
             if "[" in y_axis_label and "]" in y_axis_label:
                 display_label = y_axis_label.replace("[", "(").replace("]", ")")
-            if not display_label.startswith("PSD"):
-                display_label = display_label.capitalize()
+            if not display_label.startswith("PSD") and display_label:
+                display_label = display_label[0].upper() + display_label[1:]
             self.row_v1_label.setText(display_label)
             self.row_v1_label.show()
             self.row_v2_label.hide()
@@ -102,9 +102,14 @@ class FrequencyDomainMarkerPanel(Base1DMarkerPanel):
         if not is_freq:
             if "[" in unit_main and "]" in unit_main:
                 unit_main = unit_main.split("[")[-1].rstrip("]")
-            elif not unit_main.startswith("PSD"):
-                unit_main = unit_main.capitalize()
+            elif not unit_main.startswith("PSD") and unit_main:
+                unit_main = unit_main[0].upper() + unit_main[1:]
         unit_sub = "Bin" if is_freq else ""
+        s = self._get_settings_mgr()
+        try:
+            user_prec = int(s.get("ui/label_precision", 6)) if s is not None else 6
+        except (TypeError, ValueError):
+            user_prec = 6
         self.endless_widget.update_markers(
             markers=markers,
             mode=mode,
@@ -113,7 +118,7 @@ class FrequencyDomainMarkerPanel(Base1DMarkerPanel):
             unit_sub=unit_sub,
             pos_suffix="hz",
             sub_suffix="bin",
-            prec=(3 if is_freq else 6),
+            prec=(3 if is_freq else user_prec),
             sub_val_fn=lambda val: self.controller.freq_to_index(val),
             on_header_created=self.refresh_theme,
         )

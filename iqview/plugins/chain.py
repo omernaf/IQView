@@ -22,6 +22,7 @@ from __future__ import annotations
 import copy
 import importlib.util
 import os
+import sys
 import threading
 import uuid
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
@@ -131,11 +132,18 @@ class PluginChain:
         if spec is None or spec.loader is None:
             return None
         mod = importlib.util.module_from_spec(spec)
+        sys.modules[mod_name] = mod
         loading_files.add(norm)
         try:
             spec.loader.exec_module(mod)
-            if hasattr(mod, "CHAIN") and isinstance(mod.CHAIN, PluginChain) and not hasattr(mod, "run"):
-                mod.CHAIN.bind_to_module(mod, module_path=norm)
+            chain_obj = getattr(mod, "CHAIN", None)
+            if not isinstance(chain_obj, PluginChain):
+                chain_obj = getattr(mod, "PLUGIN_CHAIN", None)
+            if isinstance(chain_obj, PluginChain) and not hasattr(mod, "run"):
+                chain_obj.bind_to_module(mod, module_path=norm)
+        except Exception:
+            sys.modules.pop(mod_name, None)
+            raise
         finally:
             loading_files.discard(norm)
         self._file_module_cache[norm] = (mtime, mod)
@@ -530,12 +538,17 @@ class PluginChain:
             # On a full chain re-run from Step 0, automatically remove stale overlays
             # previously created by this same chain inside the active time scope so
             # re-running a chain cleanly replaces its previous detections.
+            _sh = getattr(o, "shape", None)
+            _sh_val = getattr(_sh, "value", _sh)
+            _in_time_scope = (
+                _sh_val in ("Y_REGION", "HLINE")
+                or (o.t_end >= t_start_scope and o.t_start <= t_end_scope)
+            )
             if (
                 is_full_run
                 and chain_source
                 and getattr(o, "source", None) == chain_source
-                and o.t_end >= t_start_scope
-                and o.t_start <= t_end_scope
+                and _in_time_scope
             ):
                 final_result.remove(o.id)
                 continue
@@ -861,10 +874,12 @@ def generate_chain_py(
         step_names = [str(s[0]) for s in steps]
         description = " → ".join(step_names)
 
+    safe_doc_name = str(chain_name).replace('"""', r'\"\"\"')
+    safe_doc_desc = str(description).replace('"""', r'\"\"\"')
     lines = [
-        f'"""{chain_name} — IQView Plugin Chain',
+        f'"""{safe_doc_name} — IQView Plugin Chain',
         "",
-        f"Pipeline: {description}",
+        f"Pipeline: {safe_doc_desc}",
         '"""',
         "",
         "from __future__ import annotations",

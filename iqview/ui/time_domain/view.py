@@ -147,7 +147,8 @@ class TimeDomainView(Base1DPlotView):
         self.x_scroll = QScrollBar(Qt.Orientation.Horizontal)
         self.y_scroll = QScrollBar(Qt.Orientation.Vertical)
         
-        scrollbar_style = get_scrollbar_stylesheet(get_palette(self.parent_window.settings_mgr.get("ui/theme", "Dark")))
+        theme_init = self.settings_mgr.get("ui/theme", "Dark") if self.settings_mgr else "Dark"
+        scrollbar_style = get_scrollbar_stylesheet(get_palette(theme_init))
         self.x_scroll.setStyleSheet(scrollbar_style)
         self.y_scroll.setStyleSheet(scrollbar_style)
         
@@ -202,6 +203,11 @@ class TimeDomainView(Base1DPlotView):
         self.y_scroll.valueChanged.connect(self.scroll_view)
 
     def rebuild_plot_buttons(self):
+        prev_key = None
+        for btn in self.plot_buttons:
+            if btn.isChecked():
+                prev_key = btn.property("mode_key") or btn.text()
+                break
         # Clear existing buttons
         for btn in self.plot_buttons:
             self.mode_group.removeButton(btn)
@@ -240,14 +246,20 @@ class TimeDomainView(Base1DPlotView):
                 self.plot_buttons_layout.addWidget(btn)
                 btn.clicked.connect(self.available_modes[name])
                 self.plot_buttons.append(btn)
-                if i == 0: btn.setChecked(True)
+                if prev_key is not None and name == prev_key:
+                    btn.setChecked(True)
+                elif prev_key is None and i == 0:
+                    btn.setChecked(True)
                 
         self.update_button_tooltips()
 
-        # Immediately re-trigger the first selected mode to update the plot view
-        if len(self.plot_buttons) > 0:
-            first_plot_name = self.plot_buttons[0].property("mode_key") or self.plot_buttons[0].text()
-            self.available_modes[first_plot_name]()
+        if self.plot_buttons:
+            checked_btn = next((b for b in self.plot_buttons if b.isChecked()), None)
+            if checked_btn is None:
+                checked_btn = self.plot_buttons[0]
+                checked_btn.setChecked(True)
+            selected_name = checked_btn.property("mode_key") or checked_btn.text()
+            self.available_modes[selected_name]()
 
     def set_interaction_mode(self, mode):
         if mode == 'Y': mode = 'MAG'
@@ -303,11 +315,15 @@ class TimeDomainView(Base1DPlotView):
         if hasattr(self, 'range_label'):
             self.range_label.setText(f"Range: {self.start_time:,.6f} to {end_time:,.6f} s  |  Fs: {self.rate:g} Hz")
         self.zoom_y_dict.clear()
+        self._skip_cache_zoom_y = True
         checked_btn = self.mode_group.checkedButton()
         target_btn = checked_btn or (self.plot_buttons[0] if self.plot_buttons else None)
         mode_name = (target_btn.property("mode_key") or target_btn.text()) if target_btn else "Real"
         if mode_name in self.available_modes:
             self.available_modes[mode_name]()
+        self._skip_cache_zoom_y = False
+        self.update_marker_info()
+        self.update_statistics()
 
     def _plot_mode(self, mode_name: str):
         filter_len = int(self.settings_mgr.get("core/inst_freq_filter_len", 7)) if self.settings_mgr else 7
@@ -352,7 +368,7 @@ class TimeDomainView(Base1DPlotView):
         if not self.stats_region.isVisible():
             self.marker_panel.clear_stats_fields()
             if len(self.stats_bounds) == 1:
-                prec1 = int(self.settings_mgr.get("ui/label_precision", 9))
+                prec1 = int(self.settings_mgr.get("ui/label_precision", 9)) if self.settings_mgr else 9
                 self.marker_panel.st_row_v1_lbl.setText("Samples")
                 self.marker_panel.st_row_v2_lbl.setText("Region (s)")
                 self.marker_panel.st_row_v3_lbl.setText("1/T (Hz)")
@@ -377,13 +393,19 @@ class TimeDomainView(Base1DPlotView):
             is_freq_domain=False,
         )
         if stats is None:
+            self.marker_panel.clear_stats_fields()
+            self.stats_markers.clear()
+            if hasattr(self, 'stats_p10_line'):
+                self.stats_p10_line.hide()
+            if hasattr(self, 'stats_p90_line'):
+                self.stats_p90_line.hide()
             return
 
         b1, b2 = stats.b1, stats.b2
         t_max, t_min = stats.x_max, stats.x_min
 
         # --- Update Marker Panel Region Definition ---
-        prec1 = int(self.settings_mgr.get("ui/label_precision", 9))
+        prec1 = int(self.settings_mgr.get("ui/label_precision", 9)) if self.settings_mgr else 9
         self.marker_panel.st_row_v1_lbl.setText("Samples")
         self.marker_panel.st_row_v2_lbl.setText("Region (s)")
         self.marker_panel.st_row_v3_lbl.setText("1/T (Hz)")
@@ -445,8 +467,8 @@ class TimeDomainView(Base1DPlotView):
         self.marker_panel.stats_max_time.setText(f"{t_max:.6f}")
         self.marker_panel.stats_min_time.setText(f"{t_min:.6f}")
 
-        self.marker_panel.stats_max_idx.setText(f"{stats.idx_max}")
-        self.marker_panel.stats_min_idx.setText(f"{stats.idx_min}")
+        self.marker_panel.stats_max_idx.setText(f"{int(round(t_max * self.rate)) + 1}")
+        self.marker_panel.stats_min_idx.setText(f"{int(round(t_min * self.rate)) + 1}")
 
         # Update graphical indicators
         self.stats_markers.setData([
@@ -467,7 +489,7 @@ class TimeDomainView(Base1DPlotView):
     def _update_plot(self, data, y_label):
         # 1. Save current view ranges (if not first run)
         old_x_range = None
-        if not self._first_plot and hasattr(self, 'view_box') and self.view_box.viewRect() is not None:
+        if not self._first_plot and not getattr(self, '_skip_cache_zoom_y', False) and hasattr(self, 'view_box') and self.view_box.viewRect() is not None:
             old_x_range, old_y_range = self.view_box.viewRange()
             self.zoom_y_dict[self.y_label_text] = old_y_range
 
@@ -494,9 +516,10 @@ class TimeDomainView(Base1DPlotView):
                 self.plot_item.addItem(self.stats_p90_line)
             self.stats_p90_line.setZValue(90)
         
-        self.plot_item.getAxis('left').setLabel(y_label)
+        axis_label = self._display_labels.get(y_label, y_label) if hasattr(self, '_display_labels') else y_label
+        self.plot_item.getAxis('left').setLabel(axis_label)
         
-        theme = self.parent_window.settings_mgr.get("ui/theme", "Dark")
+        theme = self.settings_mgr.get("ui/theme", "Dark") if self.settings_mgr else "Dark"
         p = get_palette(theme)
         pen = pg.mkPen('#0072BD', width=0.5)
         self.plot_item.plot(self.time_axis, data, pen=pen, connect='finite')
@@ -612,7 +635,7 @@ class TimeDomainView(Base1DPlotView):
                 self.marker_panel.m_widgets[i]['v1'].blockSignals(True)
                 self.marker_panel.m_widgets[i]['v2'].blockSignals(True)
                 
-                prec1 = int(self.settings_mgr.get("ui/label_precision", 9)) if is_time else int(self.settings_mgr.get("ui/label_precision", 6))
+                prec1 = (int(self.settings_mgr.get("ui/label_precision", 9)) if is_time else int(self.settings_mgr.get("ui/label_precision", 6))) if self.settings_mgr else (9 if is_time else 6)
                 self.marker_panel.m_widgets[i]['v1'].setText(f"{m_val:.{prec1}f}")
                 
                 if is_time:
@@ -628,7 +651,7 @@ class TimeDomainView(Base1DPlotView):
         # Update Delta/Center
         if len(sorted_m) == 2:
             v1, v2 = sorted_m[0].value(), sorted_m[1].value()
-            prec1 = int(self.settings_mgr.get("ui/label_precision", 9)) if is_time else int(self.settings_mgr.get("ui/label_precision", 6))
+            prec1 = (int(self.settings_mgr.get("ui/label_precision", 9)) if is_time else int(self.settings_mgr.get("ui/label_precision", 6))) if self.settings_mgr else (9 if is_time else 6)
             
             self.marker_panel.delta_v1.blockSignals(True)
             self.marker_panel.center_v1.blockSignals(True)
@@ -671,7 +694,7 @@ class TimeDomainView(Base1DPlotView):
         self.update_grid('MAG')
 
     def refresh_theme(self):
-        theme = self.parent_window.settings_mgr.get("ui/theme", "Dark")
+        theme = self.settings_mgr.get("ui/theme", "Dark") if self.settings_mgr else "Dark"
         p = get_palette(theme)
         
         self.update_toolbar_style()
@@ -688,16 +711,16 @@ class TimeDomainView(Base1DPlotView):
         self._update_plot(self.current_plot_data, self.y_label_text)
 
     def refresh_plot_style(self):
-        theme = self.parent_window.settings_mgr.get("ui/theme", "Dark")
+        theme = self.settings_mgr.get("ui/theme", "Dark") if self.settings_mgr else "Dark"
         p = get_palette(theme)
         self.plot_widget.setBackground(p.plot_bg)
         
         from PyQt6.QtGui import QFont
         font = QFont()
-        font.setPointSize(int(self.parent_window.settings_mgr.get("ui/axis_font_size", 10)))
+        font.setPointSize(int(self.settings_mgr.get("ui/axis_font_size", 10)) if self.settings_mgr else 10)
         
-        grid_enabled = bool(self.parent_window.settings_mgr.get("ui/grid_enabled", True))
-        grid_alpha = int(self.parent_window.settings_mgr.get("ui/grid_alpha", 30)) / 100.0
+        grid_enabled = bool(self.settings_mgr.get("ui/grid_enabled", True)) if self.settings_mgr else True
+        grid_alpha = (int(self.settings_mgr.get("ui/grid_alpha", 30)) if self.settings_mgr else 30) / 100.0
         
         self.plot_item.getAxis('left').setTickFont(font)
         self.plot_item.getAxis('bottom').setTickFont(font)

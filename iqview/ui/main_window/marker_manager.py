@@ -1095,10 +1095,20 @@ class MarkerManagerMixin:
             else:
                 self.spectrogram_view.plot_item.removeItem(marker)
                 active_markers.remove(marker)
-            # Renumber remaining labels
+            # Renumber remaining labels and keep backing overlay display_str in sync
             for i, m in enumerate(active_markers):
-                if hasattr(m, 'label'):
-                    m.label.setText(f"M{i+1}")
+                new_lbl = f"M{i+1}"
+                lbl = getattr(m, 'label', None)
+                if lbl is not None:
+                    if hasattr(lbl, 'setFormat'):
+                        lbl.setFormat(new_lbl)
+                    else:
+                        lbl.setText(new_lbl)
+                m_oid = self._find_overlay_id_for_item(m)
+                if m_oid and hasattr(self, '_get_overlay_by_id'):
+                    ov = self._get_overlay_by_id(m_oid)
+                    if ov is not None:
+                        ov.display_str = new_lbl
             self.update_marker_info()
 
     def _find_overlay_id_for_item(self, item):

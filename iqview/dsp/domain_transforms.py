@@ -293,7 +293,7 @@ def compute_region_statistics(
         unit_str = "dB"
     elif "rad" in y_lower or "phase" in y_lower:
         unit_str = "rad"
-    elif not is_freq_domain and "hz" in y_lower:
+    elif not is_freq_domain and ("hz" in y_lower or "instant frequency" in y_lower or "inst. freq" in y_lower):
         unit_str = "Hz"
     elif "magnitude^2" in y_lower:
         unit_str = "Linear²"

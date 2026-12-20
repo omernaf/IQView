@@ -910,7 +910,7 @@ class SpectrogramView(QWidget):
     def capture_raw_image(self):
         """Captures only the spectrogram image data as a QImage, matching on-screen orientation and aspect ratio."""
         pix = self.img.getPixmap()
-        if pix.isNull():
+        if pix is None or pix.isNull():
             return QtGui.QImage()
             
         raw_img = pix.toImage()

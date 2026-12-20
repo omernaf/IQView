@@ -137,8 +137,11 @@ class SpectrogramWindow(QMainWindow, UIComponentsMixin, MarkerManagerMixin, Over
         theme = self.settings_mgr.get("ui/theme", "Light")
         self.setStyleSheet(get_main_stylesheet(theme))
         
-        if hasattr(self, 'sidebar') and hasattr(self.sidebar, 'update_button_tooltips'):
-            self.sidebar.update_button_tooltips()
+        if hasattr(self, 'sidebar'):
+            if hasattr(self.sidebar, 'refresh_theme'):
+                self.sidebar.refresh_theme()
+            if hasattr(self.sidebar, 'update_button_tooltips'):
+                self.sidebar.update_button_tooltips()
         if hasattr(self, 'marker_panel'):
             self.marker_panel.refresh_theme()
         if hasattr(self, '_plugins_menu') and hasattr(self, '_rebuild_plugins_menu'):
@@ -246,17 +249,19 @@ class SpectrogramWindow(QMainWindow, UIComponentsMixin, MarkerManagerMixin, Over
     def handle_tab_context_menu(self, index, pos):
         """Show context menu for a tab."""
         menu = QMenu(self)
-        
-        if index > 0:
-            undock_action = QAction("Undock", self)
-            undock_action.triggered.connect(lambda: self.undock_tab(index))
-            menu.addAction(undock_action)
-            menu.addSeparator()
-            
-        close_action = QAction("Close Tab", self)
-        close_action.triggered.connect(lambda: self.close_tab(index))
-        menu.addAction(close_action)
-        menu.exec(pos)
+        try:
+            if index > 0:
+                undock_action = QAction("Undock", menu)
+                undock_action.triggered.connect(lambda: self.undock_tab(index))
+                menu.addAction(undock_action)
+                menu.addSeparator()
+
+            close_action = QAction("Close Tab", menu)
+            close_action.triggered.connect(lambda: self.close_tab(index))
+            menu.addAction(close_action)
+            menu.exec(pos)
+        finally:
+            menu.deleteLater()
 
     def close_detached_view(self, dv_window):
         """Called when a detached window is closed."""
@@ -473,7 +478,7 @@ class SpectrogramWindow(QMainWindow, UIComponentsMixin, MarkerManagerMixin, Over
     def dragEnterEvent(self, event):
         if event.mimeData().hasUrls():
             urls = event.mimeData().urls()
-            if urls and urls[0].isLocalFile():
+            if urls and urls[0].isLocalFile() and os.path.isfile(urls[0].toLocalFile()):
                 event.acceptProposedAction()
                 return
         super().dragEnterEvent(event)

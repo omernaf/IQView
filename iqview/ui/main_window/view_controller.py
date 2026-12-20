@@ -1,7 +1,7 @@
 import os
 import pyqtgraph as pg
 import numpy as np
-from PyQt6.QtCore import Qt, QTimer
+from PyQt6.QtCore import Qt, QTimer, QObject
 from PyQt6.QtWidgets import QFileDialog, QMessageBox
 from iqview.utils.helpers import (
     DTYPE_MAP, AUDIO_EXTENSIONS, SIGMF_EXTENSIONS,
@@ -236,7 +236,7 @@ class ViewControllerMixin:
         if self.filter_region:
             if mode and getattr(self, 'filter_placed', False):
                 self.filter_region.show()
-            elif not mode:
+            elif not mode and getattr(self, 'interaction_mode', None) != 'FILTER':
                 self.filter_region.hide()
         
         # Trigger reprocessing if we have data
@@ -454,17 +454,40 @@ class ViewControllerMixin:
             return reply == QMessageBox.StandardButton.Yes
         return True
 
-    def open_time_domain_tab(self):
-        """Extracts the IQ data between the two time markers (or full range) and opens it in a new tab."""
+    def _get_analysis_segment_range(self):
+        """Return clamped (start_t, end_t) for opening analysis tabs, or None if no data is loaded."""
+        if not self._has_data():
+            return None
         markers = self.markers_time
-        if len(markers) < 2:
-            # Fallback to current view range. In waterfall mode, time is on Y.
+        if len(markers) >= 2:
+            sorted_m = sorted(markers, key=lambda m: m.value())
+            start_t, end_t = float(sorted_m[0].value()), float(sorted_m[1].value())
+        elif (
+            hasattr(self, 'spectrogram_stack')
+            and self.spectrogram_stack.currentIndex() == 1
+            and hasattr(self, 'multi_row_view')
+            and getattr(self.multi_row_view, 'rows', None)
+        ):
+            t_mins = [float(r['t_start']) for r in self.multi_row_view.rows]
+            t_maxs = [float(r['t_end']) for r in self.multi_row_view.rows]
+            start_t, end_t = min(t_mins), max(t_maxs)
+        else:
             xr, yr = self.spectrogram_view.view_box.viewRange()
             time_range = yr if self.spectrogram_view.is_waterfall else xr
-            start_t, end_t = time_range
-        else:
-            sorted_m = sorted(markers, key=lambda m: m.value())
-            start_t, end_t = sorted_m[0].value(), sorted_m[1].value()
+            start_t, end_t = min(float(time_range[0]), float(time_range[1])), max(float(time_range[0]), float(time_range[1]))
+        full_dur = float(getattr(self, 'time_duration', 0.0) or 0.0)
+        start_t = max(0.0, start_t)
+        if full_dur > 0.0:
+            end_t = min(full_dur, end_t)
+            start_t = min(start_t, end_t)
+        return start_t, end_t
+
+    def open_time_domain_tab(self):
+        """Extracts the IQ data between the two time markers (or active view range) and opens it in a new tab."""
+        bounds = self._get_analysis_segment_range()
+        if bounds is None:
+            return
+        start_t, end_t = bounds
         
         if not self._confirm_large_segment(start_t, end_t, "Time Domain"):
             return
@@ -479,14 +502,10 @@ class ViewControllerMixin:
 
     def open_frequency_domain_tab(self):
         """Extracts IQ data for the selected time range and opens a Frequency Domain analysis tab."""
-        markers = self.markers_time
-        if len(markers) < 2:
-            xr, yr = self.spectrogram_view.view_box.viewRange()
-            time_range = yr if self.spectrogram_view.is_waterfall else xr
-            start_t, end_t = time_range
-        else:
-            sorted_m = sorted(markers, key=lambda m: m.value())
-            start_t, end_t = sorted_m[0].value(), sorted_m[1].value()
+        bounds = self._get_analysis_segment_range()
+        if bounds is None:
+            return
+        start_t, end_t = bounds
             
         if not self._confirm_large_segment(start_t, end_t, "Frequency Domain"):
             return
@@ -501,14 +520,10 @@ class ViewControllerMixin:
 
     def open_eye_diagram_tab(self):
         """Extracts IQ data for the selected time range and opens an Eye Diagram tab."""
-        markers = self.markers_time
-        if len(markers) < 2:
-            xr, yr = self.spectrogram_view.view_box.viewRange()
-            time_range = yr if self.spectrogram_view.is_waterfall else xr
-            start_t, end_t = time_range
-        else:
-            sorted_m = sorted(markers, key=lambda m: m.value())
-            start_t, end_t = sorted_m[0].value(), sorted_m[1].value()
+        bounds = self._get_analysis_segment_range()
+        if bounds is None:
+            return
+        start_t, end_t = bounds
 
         if not self._confirm_large_segment(start_t, end_t, "Eye Diagram"):
             return
@@ -523,14 +538,10 @@ class ViewControllerMixin:
 
     def open_constellation_tab(self):
         """Extracts IQ data for the selected time range and opens a Constellation / Scatter Plot tab."""
-        markers = self.markers_time
-        if len(markers) < 2:
-            xr, yr = self.spectrogram_view.view_box.viewRange()
-            time_range = yr if self.spectrogram_view.is_waterfall else xr
-            start_t, end_t = time_range
-        else:
-            sorted_m = sorted(markers, key=lambda m: m.value())
-            start_t, end_t = sorted_m[0].value(), sorted_m[1].value()
+        bounds = self._get_analysis_segment_range()
+        if bounds is None:
+            return
+        start_t, end_t = bounds
 
         if not self._confirm_large_segment(start_t, end_t, "Scatter Plot"):
             return
@@ -583,6 +594,8 @@ class ViewControllerMixin:
         # setParent(None) breaks the parent-child link so Qt won't destroy it.
         widget.hide()
         widget.setParent(None)
+        if hasattr(target_dv, '_orig_object_name'):
+            widget.setObjectName(target_dv._orig_object_name)
         target_dv.view = None
 
         # Close the now-empty detached window (closeEvent is a no-op because
@@ -595,15 +608,20 @@ class ViewControllerMixin:
         from ..frequency_domain.view import FrequencyDomainView
         from ..eye_diagram_dialog import EyeDiagramView
         from ..constellation_dialog import ConstellationView
+        from ..plugin_plot_view import PluginPlotView
 
         if isinstance(widget, TimeDomainView):
             label = "Time Domain"
+        elif isinstance(widget, FrequencyDomainView):
+            label = "Freq Domain"
         elif isinstance(widget, EyeDiagramView):
             label = "Eye Diagram"
         elif isinstance(widget, ConstellationView):
             label = "Scatter Plot"
+        elif isinstance(widget, PluginPlotView):
+            label = getattr(widget, '_custom_tab_title', None) or "Plugin Plot"
         else:
-            label = "Freq Domain"
+            label = getattr(widget, '_custom_tab_title', None) or "Plot"
         self.tabs.addTab(widget, label)
         self.tabs.setCurrentWidget(widget)
         self.update_tab_names()
@@ -711,10 +729,12 @@ class ViewControllerMixin:
             self.multi_row_view.fit_to_markers(active_markers)
             return
 
-        if len(active_markers) == 2:
+        if len(active_markers) >= 2:
+            vals = [float(m.value()) for m in active_markers]
+            v_min, v_max = min(vals), max(vals)
+            if v_max <= v_min:
+                return
             self.push_zoom_state()
-            v1, v2 = active_markers[0].value(), active_markers[1].value()
-            v_min, v_max = min(v1, v2), max(v1, v2)
             waterfall = self.spectrogram_view.is_waterfall
             if is_freq:
                 # freq axis: Y in standard, X in waterfall
@@ -807,7 +827,7 @@ class ViewControllerMixin:
 
     def update_grid(self, axis, force=False):
         if not hasattr(self, '_grid_timer'):
-            self._grid_timer = QTimer()
+            self._grid_timer = QTimer(self if isinstance(self, QObject) else None)
             self._grid_timer.setSingleShot(True)
             self._grid_timer.timeout.connect(self._do_update_grid)
             self._grid_pending_axes = set()
@@ -834,12 +854,14 @@ class ViewControllerMixin:
         active_markers = self.markers_freq if is_freq else self.markers_time
         grid_lines = self.grid_lines_freq if is_freq else self.grid_lines_time
         
+        is_multirow = hasattr(self, 'spectrogram_stack') and self.spectrogram_stack.currentIndex() == 1 and hasattr(self, 'multi_row_view') and len(self.multi_row_view.rows) > 0
         if not enabled:
             for line in grid_lines: self.spectrogram_view.plot_item.removeItem(line)
             grid_lines.clear()
             self.sync_multi_row_markers()
             return
-        if not tracking and not force: return
+        if not tracking and not force and grid_lines and (is_multirow or grid_lines[0].scene() is not None):
+            return
         for line in grid_lines: self.spectrogram_view.plot_item.removeItem(line)
         grid_lines.clear()
         if len(active_markers) != 2:
@@ -850,8 +872,6 @@ class ViewControllerMixin:
         if delta <= 0:
             self.sync_multi_row_markers()
             return
-
-        is_multirow = hasattr(self, 'spectrogram_stack') and self.spectrogram_stack.currentIndex() == 1 and hasattr(self, 'multi_row_view') and len(self.multi_row_view.rows) > 0
 
         if is_multirow:
             if is_freq:
@@ -1400,6 +1420,8 @@ class ViewControllerMixin:
             self.sidebar.num_rows_edit.setText('1')
         if hasattr(self, 'spectrogram_stack'):
             self.spectrogram_stack.setCurrentIndex(0)
+        if hasattr(self, 'multi_row_view') and hasattr(self.multi_row_view, '_ensure_rows'):
+            self.multi_row_view._ensure_rows(0)
 
         # Clear all markers without spawning a premature duplicate worker
         self.clear_all_markers(_reprocess=False)

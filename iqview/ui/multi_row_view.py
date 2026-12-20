@@ -131,9 +131,8 @@ class MultiRowSpectrogramView(QWidget):
             self._inner_layout.addWidget(pw)
 
             # Connect freq-range sync — use factory to avoid late-binding
-            pi.getViewBox().sigRangeChanged.connect(
-                self._make_range_handler(idx)
-            )
+            range_handler = self._make_range_handler(idx)
+            pi.getViewBox().sigRangeChanged.connect(range_handler)
 
             self.rows.append({
                 'widget': pw,
@@ -143,12 +142,21 @@ class MultiRowSpectrogramView(QWidget):
                 't_start': 0.0,
                 't_end':   1.0,
                 'marker_items': [],
+                'overlay_items': [],
+                'range_handler': range_handler,
             })
 
         # Remove excess row widgets (pop from tail)
         while len(self.rows) > n:
             row = self.rows.pop()
             self._clear_row_markers(row)
+            self._clear_row_overlays(row)
+            handler = row.get('range_handler')
+            if handler is not None:
+                try:
+                    row['plot'].getViewBox().sigRangeChanged.disconnect(handler)
+                except (TypeError, RuntimeError):
+                    pass
             for w in (row['label'], row['widget']):
                 self._inner_layout.removeWidget(w)
                 w.hide()
@@ -340,7 +348,7 @@ class MultiRowSpectrogramView(QWidget):
         g_width = int(settings_mgr.get("ui/marker_grid_width", 1))
 
         qg_color = pg.mkColor(g_color)
-        qg_color.setAlpha(g_alpha)
+        qg_color.setAlphaF(max(0.0, min(1.0, g_alpha / 100.0)))
         g_pen = pg.mkPen(qg_color, width=g_width, style=g_style)
 
         filter_pen = pg.mkPen('#ff6400', width=2, style=Qt.PenStyle.DashLine)
@@ -422,7 +430,15 @@ class MultiRowSpectrogramView(QWidget):
 
     def sync_overlays(self, overlays, is_waterfall):
         """Re-render all overlays across all rows."""
-        from .overlay import OverlayItem, OverlayShape
+        from .overlay import OverlayItem, OverlayShape, _BORDER_STYLE_MAP
+
+        selected_id = getattr(self.parent_window, 'selected_overlay_id', None)
+        label_opts = {
+            'position': 0.1,
+            'color': '#f5f7fa',
+            'fill': pg.mkBrush(18, 18, 22, 200),
+            'anchors': [(0, 0), (0, 0)],
+        }
 
         for row in self.rows:
             self._clear_row_overlays(row)
@@ -435,6 +451,10 @@ class MultiRowSpectrogramView(QWidget):
 
                 shape = getattr(o, 'shape', None)
                 z_ord = getattr(o, 'z_order', 8)
+                bc = getattr(o, 'border_color', None) or o.color
+                b_style = _BORDER_STYLE_MAP.get(getattr(o, 'border_style', 'solid'), Qt.PenStyle.SolidLine)
+                line_pen = pg.mkPen(bc, width=o.border_width, style=b_style)
+                disp_str = getattr(o, 'display_str', '') or ''
 
                 hover_tip = o.get_truncated_hover() if hasattr(o, 'get_truncated_hover') else (getattr(o, 'hover_str', '') or '')
 
@@ -443,7 +463,14 @@ class MultiRowSpectrogramView(QWidget):
                     is_last_row = (row is self.rows[-1])
                     in_row = (t_s <= t_val <= t_e) if is_last_row else (t_s <= t_val < t_e)
                     if in_row:
-                        line = pg.InfiniteLine(pos=t_val, angle=(0 if is_waterfall else 90), movable=False, pen=pg.mkPen(o.color, width=o.border_width))
+                        line = pg.InfiniteLine(
+                            pos=t_val,
+                            angle=(0 if is_waterfall else 90),
+                            movable=False,
+                            pen=line_pen,
+                            label=disp_str or None,
+                            labelOpts=label_opts if disp_str else {},
+                        )
                         line.setZValue(z_ord)
                         if hover_tip:
                             line.setToolTip(hover_tip)
@@ -452,7 +479,14 @@ class MultiRowSpectrogramView(QWidget):
 
                 elif shape in [OverlayShape.HLINE, "HLINE"]:
                     f_val = o.points[0][1] if o.points else (o.center[1] if o.center else 0.0)
-                    line = pg.InfiniteLine(pos=f_val, angle=(90 if is_waterfall else 0), movable=False, pen=pg.mkPen(o.color, width=o.border_width))
+                    line = pg.InfiniteLine(
+                        pos=f_val,
+                        angle=(90 if is_waterfall else 0),
+                        movable=False,
+                        pen=line_pen,
+                        label=disp_str or None,
+                        labelOpts=label_opts if disp_str else {},
+                    )
                     line.setZValue(z_ord)
                     if hover_tip:
                         line.setToolTip(hover_tip)
@@ -470,7 +504,7 @@ class MultiRowSpectrogramView(QWidget):
                     if overlaps:
                         c = pg.mkColor(o.color)
                         c.setAlphaF(getattr(o, 'alpha', 0.25))
-                        reg = pg.LinearRegionItem(values=[t_min_o, t_max_o], orientation=('horizontal' if is_waterfall else 'vertical'), brush=pg.mkBrush(c), pen=pg.mkPen(o.color, width=o.border_width), movable=False)
+                        reg = pg.LinearRegionItem(values=[t_min_o, t_max_o], orientation=('horizontal' if is_waterfall else 'vertical'), brush=pg.mkBrush(c), pen=line_pen, movable=False)
                         reg.setZValue(z_ord)
                         if hover_tip:
                             reg.setToolTip(hover_tip)
@@ -482,7 +516,7 @@ class MultiRowSpectrogramView(QWidget):
                     f_max_o = max(o.points[0][1], o.points[1][1]) if len(o.points) >= 2 else 0.0
                     c = pg.mkColor(o.color)
                     c.setAlphaF(getattr(o, 'alpha', 0.25))
-                    reg = pg.LinearRegionItem(values=[f_min_o, f_max_o], orientation=('vertical' if is_waterfall else 'horizontal'), brush=pg.mkBrush(c), pen=pg.mkPen(o.color, width=o.border_width), movable=False)
+                    reg = pg.LinearRegionItem(values=[f_min_o, f_max_o], orientation=('vertical' if is_waterfall else 'horizontal'), brush=pg.mkBrush(c), pen=line_pen, movable=False)
                     reg.setZValue(z_ord)
                     if hover_tip:
                         reg.setToolTip(hover_tip)
@@ -510,6 +544,7 @@ class MultiRowSpectrogramView(QWidget):
                             on_selected=getattr(self.parent_window, 'select_overlay', None),
                             on_double_clicked=getattr(self.parent_window, '_on_overlay_item_double_clicked', None),
                         )
+                        item._selected = (getattr(o, 'id', None) == selected_id)
                         item.setZValue(z_ord)
                         item.setVisible(getattr(o, 'visible', True))
                         row['plot'].addItem(item)
@@ -557,8 +592,8 @@ class MultiRowSpectrogramView(QWidget):
         # Auto-initialize levels if they are still at default [0.0, 1.0]
         if abs(levels[0]) < 1e-6 and abs(levels[1] - 1.0) < 1e-6:
             valid_chunks = [
-                s.ravel()[np.isfinite(s.ravel()) & (s.ravel() > float(np.max(s)) - 180.0)]
-                for s in spectra if s.size > 0 and np.any(np.isfinite(s))
+                s.ravel()[np.isfinite(s.ravel()) & (s.ravel() > float(np.nanmax(s)) - 180.0)]
+                for s in spectra if s is not None and s.size > 0 and np.any(np.isfinite(s))
             ]
             valid_chunks = [c for c in valid_chunks if len(c) > 0]
             if valid_chunks:
@@ -1012,9 +1047,15 @@ class MultiRowSpectrogramView(QWidget):
     # ------------------------------------------------------------------
 
     def keyPressEvent(self, ev):
-        """Forward key presses to the parent window so T/F/Ctrl shortcuts work."""
-        self.parent_window.keyPressEvent(ev)
+        """Forward key presses to parent_window only when detached; otherwise let Qt propagate once."""
+        if self.parent_window is not None and self.window() is not self.parent_window:
+            self.parent_window.keyPressEvent(ev)
+        else:
+            super().keyPressEvent(ev)
 
     def keyReleaseEvent(self, ev):
-        """Forward key releases to the parent window."""
-        self.parent_window.keyReleaseEvent(ev)
+        """Forward key releases to parent_window only when detached; otherwise let Qt propagate once."""
+        if self.parent_window is not None and self.window() is not self.parent_window:
+            self.parent_window.keyReleaseEvent(ev)
+        else:
+            super().keyReleaseEvent(ev)

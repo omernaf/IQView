@@ -311,7 +311,12 @@ class ExportDialog(QtWidgets.QDialog):
     def _get_source_name(self):
         s = self.ui_controller
         parent_obj = getattr(s, 'parent_window', None) if (self.is_time_domain or self.is_freq_domain or self.is_plugin_plot) else s
-        src = getattr(parent_obj, 'data_source', 'N/A') if parent_obj is not None else 'N/A'
+        if parent_obj is None:
+            return 'N/A'
+        fp = getattr(parent_obj, 'file_path', None)
+        if fp:
+            return str(fp)
+        src = getattr(parent_obj, 'data_source', 'N/A')
         if isinstance(src, (bytes, bytearray)):
             return "<stdin>"
         return str(src)
@@ -571,7 +576,8 @@ class ExportDialog(QtWidgets.QDialog):
         if path:
             if not path.lower().endswith(f".{fmt}"):
                 path += f".{fmt}"
-            img.save(path)
+            if not img.save(path):
+                QtWidgets.QMessageBox.critical(self, "Export Error", f"Failed to save image to {os.path.basename(path)}.")
 
     def _reset_copy_btn_text(self):
         try:
@@ -619,35 +625,43 @@ class ExportDialog(QtWidgets.QDialog):
 
             is_mat = self.radio_mat.isChecked()
             is_npy = self.radio_npy.isChecked()
+            td_pw = getattr(s, 'parent_window', None)
+            td_is_complex = bool(getattr(s, 'is_complex', getattr(td_pw, 'is_complex', np.iscomplexobj(data))))
+            td_norm_db = float(getattr(s, 'norm_db', getattr(td_pw, 'norm_db', 0.0)) or 0.0)
             if is_mat:
                 ext, filter_str = "mat", "MATLAB Files (*.mat)"
             elif is_npy:
                 ext, filter_str = "npy", "NumPy Files (*.npy)"
-            else:
+            elif td_is_complex:
                 ext, filter_str = "32fc", "Raw Binary Files (*.32fc)"
+            else:
+                ext, filter_str = "32f", "Raw Binary Files (*.32f)"
 
             path, _ = QtWidgets.QFileDialog.getSaveFileName(self, "Export Data", "", filter_str)
             if not path: return
             if not path.lower().endswith(f".{ext}"): path += f".{ext}"
 
             try:
+                out_arr = data.astype(np.complex64) if td_is_complex else np.asarray(data.real, dtype=np.float32)
                 if is_mat:
                     fc_val = float(getattr(
                         s, 'center_freq',
-                        getattr(getattr(s, 'parent_window', None), 'fc', 0.0),
+                        getattr(td_pw, 'fc', 0.0),
                     ))
                     scipy.io.savemat(path, {
-                        "Y": (data / np.sqrt(10)).astype(np.complex64),
+                        "Y": (out_arr / np.sqrt(10)).astype(np.complex64 if td_is_complex else np.float32),
                         "XDelta": self._safe_xdelta(s.rate),
                         "InputCenter": fc_val,
                         "t_start": t_start_seg,
                         "t_end": t_end_seg,
+                        "is_complex": td_is_complex,
+                        "norm_db": td_norm_db,
                         "source": self._get_source_name(),
                     })
                 elif is_npy:
-                    np.save(path, data.astype(np.complex64))
-                else:  # raw binary .32fc
-                    data.astype(np.complex64).tofile(path)
+                    np.save(path, out_arr)
+                else:  # raw binary .32fc / .32f
+                    out_arr.tofile(path)
                 
                 if self.chk_auto_metadata.isChecked():
                     json_path = os.path.splitext(path)[0] + '.json'
@@ -969,22 +983,26 @@ class ExportDialog(QtWidgets.QDialog):
                 self, "Save Metadata", "", "JSON Files (*.json)"
             )
             if not path: return
-        if not path.endswith(".json"): path += ".json"
+        if not path.lower().endswith(".json"): path += ".json"
 
         s = self.ui_controller
         src_str = self._get_source_name()
         
         if self.is_time_domain:
+            pw = getattr(s, 'parent_window', None)
             meta = {
                 "source": src_str,
                 "sample_rate_hz": s.rate,
                 "segment_start_s": s.start_time,
                 "segment_duration_s": self._safe_duration(len(s.samples), s.rate),
                 "num_samples": len(s.samples),
+                "is_complex": bool(getattr(s, 'is_complex', getattr(pw, 'is_complex', np.iscomplexobj(s.samples)))),
+                "norm_db": float(getattr(s, 'norm_db', getattr(pw, 'norm_db', 0.0)) or 0.0),
             }
             if len(s.markers_time) >= 1: meta["marker_1_s"] = s.markers_time[0].value()
             if len(s.markers_time) >= 2: meta["marker_2_s"] = s.markers_time[1].value()
         elif self.is_freq_domain:
+            pw = getattr(s, 'parent_window', None)
             meta = {
                 "source": src_str,
                 "center_freq_hz": s.center_freq,
@@ -992,6 +1010,8 @@ class ExportDialog(QtWidgets.QDialog):
                 "segment_duration_s": self._safe_duration(len(s.samples), s.rate),
                 "num_samples": len(s.samples),
                 "plot_mode": s.y_label_text,
+                "is_complex": bool(getattr(s, 'is_complex', getattr(pw, 'is_complex', np.iscomplexobj(s.samples)))),
+                "norm_db": float(getattr(s, 'norm_db', getattr(pw, 'norm_db', 0.0)) or 0.0),
             }
             if len(s.markers_freq) >= 1: meta["freq_marker_1_hz"] = s.markers_freq[0].value()
             if len(s.markers_freq) >= 2: meta["freq_marker_2_hz"] = s.markers_freq[1].value()
@@ -1015,7 +1035,9 @@ class ExportDialog(QtWidgets.QDialog):
                 "fft_size": s.fft_size,
                 "overlap_percent": s.overlap_percent,
                 "duration_s": s.time_duration,
-                "data_type": self._format_data_type(s)
+                "data_type": self._format_data_type(s),
+                "is_complex": bool(getattr(s, 'is_complex', True)),
+                "norm_db": float(getattr(s, 'norm_db', 0.0) or 0.0),
             }
             if len(s.markers_time) >= 1: meta["time_marker_1_s"] = s.markers_time[0].value()
             if len(s.markers_time) >= 2: meta["time_marker_2_s"] = s.markers_time[1].value()

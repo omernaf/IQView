@@ -153,7 +153,12 @@ def _estimate_baud_rate(f_demod: np.ndarray, fs: float) -> float:
         if n_m < 16:
             break
         if m == 1:
-            f_m = f_demod
+            # Mild zero-phase smoothing suppresses raw discriminator noise spikes at moderate SNR
+            if n >= 5:
+                k3 = np.array([0.25, 0.5, 0.25], dtype=np.float64)
+                f_m = np.convolve(f_demod, k3, mode="same")
+            else:
+                f_m = f_demod
         else:
             f_m = f_demod[: n_m * m].reshape(n_m, m).mean(axis=1)
         fs_m = fs / m
@@ -328,8 +333,16 @@ def _demodulate_fsk_burst(
     if invert_bits:
         f_demod = -f_demod
 
-    baud_rate = float(target_baud) if target_baud > 0 else _estimate_baud_rate(f_demod, fs)
-    sps = max(1.5, fs / max(baud_rate, 1e-3))
+    requested_baud = float(target_baud) if target_baud > 0 else _estimate_baud_rate(f_demod, fs)
+    raw_sps = fs / max(requested_baud, 1e-3)
+    if raw_sps < 1.5:
+        sps = 1.5
+        baud_rate = fs / sps
+        baud_clamped = True
+    else:
+        sps = raw_sps
+        baud_rate = requested_baud
+        baud_clamped = False
 
     # Matched / moving-average filter of ~0.75 symbol period
     filt_len = max(1, int(round(0.75 * sps)))
@@ -381,6 +394,8 @@ def _demodulate_fsk_burst(
         "bits_str": bits_str,
         "hex_str": hex_str,
         "baud_rate": baud_rate,
+        "requested_baud": requested_baud,
+        "baud_clamped": baud_clamped,
         "sps": sps,
         "f_dev_hz": f_dev_hz,
         "cfo_hz": cfo_hz,
@@ -453,6 +468,11 @@ def run(samples: np.ndarray, info) -> PluginResult:
         baud_est = demod["baud_rate"]
         f_dev    = demod["f_dev_hz"]
         cfo      = demod["cfo_hz"]
+        if demod.get("baud_clamped"):
+            result.log(
+                f"Burst #{idx + 1}: requested baud {demod['requested_baud']:,.1f} Hz exceeds "
+                f"fs/1.5 ({burst_fs / 1.5:,.1f} Hz); clamped to {baud_est:,.1f} Hz."
+            )
 
         bits_preview = (
             bits_str if len(bits_str) <= max_hover_bits

@@ -321,7 +321,7 @@ def _run_ed_state_machine(
 
     if state == 1:
         starts.append(burst_start)
-        ends.append(total_len - 1)
+        ends.append(total_len)
         peaks.append(burst_peak_ratio)
 
     return starts, ends, peaks, iir_trace
@@ -431,7 +431,7 @@ def run(samples: np.ndarray, info) -> PluginResult:
     f_end = float(info.f_end)
 
     params = info.params
-    channel_spacing = float(params.get("channel_spacing", 25000.0))
+    channel_spacing = float(params.get("channel_spacing", 500000.0))
     ref_channel_fc  = float(params.get("ref_channel_fc", 0.0))
     overlap         = float(np.clip(params.get("overlap", 0.0), 0.0, 0.95))
     threshold_db    = float(params.get("threshold_db", 6.0))
@@ -448,7 +448,7 @@ def run(samples: np.ndarray, info) -> PluginResult:
     if channel_spacing <= 0 or fs <= 0:
         return result
 
-    thresh_mult = float(10.0 ** (float(np.clip(threshold_db, -100.0, 200.0)) / 10.0))
+    thresh_mult = float(10.0 ** (float(np.clip(threshold_db, 0.01, 200.0)) / 10.0))
 
     nyq_lo = fc - 0.5 * fs
     nyq_hi = fc + 0.5 * fs
@@ -529,9 +529,8 @@ def run(samples: np.ndarray, info) -> PluginResult:
 
         pwr = (ch_iq.real.astype(np.float64) ** 2 + ch_iq.imag.astype(np.float64) ** 2)
         if L > 1:
-            ma = sp_signal.lfilter(ma_kernel, [1.0], pwr)
-            for k in range(min(L - 1, len(ma))):
-                ma[k] = np.mean(pwr[: k + 1])
+            from scipy.ndimage import uniform_filter1d
+            ma = uniform_filter1d(pwr, size=L, mode="nearest")
         else:
             ma = pwr
 

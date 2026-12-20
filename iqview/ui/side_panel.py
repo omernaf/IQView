@@ -236,10 +236,10 @@ class SidePanel(QFrame):
         self.setMaximumWidth(320)
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         
-        # Root layout for the whole sidebar frame
-        self.layout = QVBoxLayout(self)
-        self.layout.setContentsMargins(10, 8, 8, 8)
-        self.layout.setSpacing(3)
+        # Root layout for the whole sidebar frame (avoid shadowing QWidget.layout())
+        self._root_layout = QVBoxLayout(self)
+        self._root_layout.setContentsMargins(10, 8, 8, 8)
+        self._root_layout.setSpacing(3)
 
         # ---- Title row (outside tabs) ----
         title_layout = QHBoxLayout()
@@ -265,7 +265,7 @@ class SidePanel(QFrame):
         title_layout.addWidget(version_lbl,
                                alignment=Qt.AlignmentFlag.AlignBottom)
         title_layout.addStretch()
-        self.layout.addLayout(title_layout)
+        self._root_layout.addLayout(title_layout)
 
         # Update-available label (outside tabs)
         self.update_lbl = QLabel("")
@@ -275,11 +275,11 @@ class SidePanel(QFrame):
         self.update_lbl.setToolTip("Click to open IQView on PyPI (pip install -U iqview)")
         self._latest_version = None
         self.update_lbl.setVisible(False)
-        self.layout.addWidget(self.update_lbl)
+        self._root_layout.addWidget(self.update_lbl)
 
         # ---- Tab widget ----
         self.tab_widget = QTabWidget()
-        self.layout.addWidget(self.tab_widget, 1)
+        self._root_layout.addWidget(self.tab_widget, 1)
 
         # -- Tab 1: Main --
         self._build_main_tab()
@@ -304,7 +304,7 @@ class SidePanel(QFrame):
         self.logs_btn.clicked.connect(self.open_logs)
         footer_btns.addWidget(self.logs_btn, 1)
 
-        self.layout.addLayout(footer_btns)
+        self._root_layout.addLayout(footer_btns)
 
         # Prevent sidebar buttons/checkboxes/combos from stealing Space/Backspace hotkeys
         from PyQt6.QtWidgets import QAbstractButton
@@ -314,6 +314,13 @@ class SidePanel(QFrame):
             self.tabs.tabBar().setFocusPolicy(Qt.FocusPolicy.NoFocus)
 
         self.update_button_tooltips()
+
+    def refresh_theme(self):
+        """Re-apply theme-aware styles to the sidebar."""
+        theme = "Dark"
+        if self.parent_window and hasattr(self.parent_window, "settings_mgr") and self.parent_window.settings_mgr:
+            theme = str(self.parent_window.settings_mgr.get("ui/theme", "Dark"))
+        self._apply_sidebar_theme(theme)
 
     def _apply_sidebar_theme(self, theme: str):
         from .themes import get_palette
@@ -446,6 +453,9 @@ class SidePanel(QFrame):
         powers = [2**i for i in range(16, 4, -1)]
         self.fft_combo.addItems([str(p) for p in powers])
         idx = self.fft_combo.findText(str(self.fft_size))
+        if idx < 0 and self.fft_size:
+            self.fft_combo.addItem(str(self.fft_size))
+            idx = self.fft_combo.findText(str(self.fft_size))
         if idx >= 0:
             self.fft_combo.setCurrentIndex(idx)
         self.fft_combo.currentIndexChanged.connect(self.on_fft_combo_changed)

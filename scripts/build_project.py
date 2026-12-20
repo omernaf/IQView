@@ -18,17 +18,22 @@ def main():
                         help="Path to directory containing pre-downloaded offline wheels (e.g. offline_dist/linux/py312)")
     args = parser.parse_args()
 
+    scripts_dir = Path(__file__).resolve().parent
+    repo_root = scripts_dir.parent
+    offline_wheels = (
+        str(Path(args.offline_wheels).resolve()) if args.offline_wheels else None
+    )
+
     # Always build the wheel/sdist
     print("Step 1: Building Python wheel and sdist...")
-    run_command([sys.executable, "-m", "build"])
+    run_command([sys.executable, "-m", "build"], cwd=repo_root)
 
     # Build the Debian package
     print("\nStep 2: Building Debian package (.deb)...")
-    scripts_dir = Path(__file__).parent
     cmd = [sys.executable, str(scripts_dir / "make_deb.py")]
-    if args.offline_wheels:
-        cmd.extend(["--offline-wheels", args.offline_wheels])
-    run_command(cmd)
+    if offline_wheels:
+        cmd.extend(["--offline-wheels", offline_wheels])
+    run_command(cmd, cwd=repo_root)
     
     print("\nBuild complete! Check the 'dist/' directory for output.")
 

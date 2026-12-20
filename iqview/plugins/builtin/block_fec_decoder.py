@@ -3,8 +3,8 @@
 Built-in IQView Plugin: Block FEC Decoder.
 
 Performs forward error correction decoding on `metadata["bits"]` block-by-block.
-Supports standard codes (Hamming(7,4), Hamming(8,4), Golay(23,12), Golay(24,12),
-Reed-Solomon over GF(256)), and custom user-provided Generator matrices G (k x n).
+Supports standard codes (Hamming(7,4), Hamming(8,4), Golay(23,12), Golay(24,12)),
+and custom user-provided Generator matrices G (k x n).
 If the total bitstream length is not divisible by the block length n, it automatically
 pads with trailing zeros to complete the final block.
 Tracks block error correction statistics (clean blocks where syndrome is 0, corrected
@@ -25,7 +25,7 @@ from iqview.overlays import OverlayShape
 PLUGIN_NAME              = "Block FEC Decoder"
 PLUGIN_DESCRIPTION       = (
     "Decodes block forward error correction codes (Hamming(7,4), Hamming(8,4), "
-    "Golay(23,12), Golay(24,12), Reed-Solomon, or custom Generator matrix G), "
+    "Golay(23,12), Golay(24,12), or custom Generator matrix G), "
     "zero-padding if needed and tracking syndrome correction metrics."
 )
 PLUGIN_CATEGORY          = "Bit Processing"
@@ -40,7 +40,7 @@ Divides the bitstream into blocks of length $n$, corrects bit errors, and output
 * **Hamming(8,4)**: Extended [8,4,4] Hamming code with overall parity bit. Corrects 1 error, detects 2 errors per 8-bit block.
 * **Golay(23,12)**: Perfect [23,12,7] binary Golay code. Corrects up to 3 bit errors per 23-bit block ($12$ data bits output).
 * **Golay(24,12)**: Extended [24,12,8] binary Golay code with parity bit. Corrects up to 3 bit errors, detects 4 errors.
-* **Custom Generator Matrix**: User can provide any $k \\times n$ binary generator matrix $G$. Automatically derives the parity-check matrix $H$ and constructs maximum-likelihood coset leader syndromes.
+* **Custom Generator Matrix**: User can provide any $k \\times n$ binary generator matrix $G$. Automatically derives the parity-check matrix $H$ and constructs unambiguous coset-leader syndromes (unique weight-1 errors for $n > 16$, and unique weight-1 and weight-2 errors for $n \\le 16$).
 
 ---
 
@@ -70,7 +70,7 @@ To decode using a custom linear block code:
 
 * **Extended Hamming(8,4)** (4 data bits $\\to$ 8 codeword bits with overall parity):
   ```
-  10001101, 01000111, 00101111, 00011011
+  10001101, 01000111, 00101110, 00011011
   ```
 
 * **Repetition Code [3,1]** (1 data bit repeated 3 times, corrects 1 error):
@@ -428,11 +428,46 @@ def _parse_bits(raw: Any) -> Optional[np.ndarray]:
     if raw is None:
         return None
     if isinstance(raw, str):
-        cleaned = [1 if c in ("1", "T", "t") else 0 for c in raw if c in ("0", "1", "T", "t", "F", "f")]
-        return np.asarray(cleaned, dtype=np.uint8) if cleaned else None
-    if isinstance(raw, (list, tuple, np.ndarray)):
-        arr = np.asarray(raw, dtype=np.uint8).ravel()
+        s = raw.strip()
+        if s.lower().startswith("0b"):
+            s = s[2:]
+        if not s:
+            return None
+        # Allow pure binary strings (with common separators) or explicit bool tokens
+        if all(c in "01_ \t\r\n,-" for c in s):
+            cleaned = [1 if c == "1" else 0 for c in s if c in "01"]
+            return np.asarray(cleaned, dtype=np.uint8) if cleaned else None
+        tokens = [tok.strip().lower() for tok in s.replace(",", " ").split() if tok.strip()]
+        if tokens and all(tok in ("0", "1", "t", "f", "true", "false") for tok in tokens):
+            cleaned = [1 if tok in ("1", "t", "true") else 0 for tok in tokens]
+            return np.asarray(cleaned, dtype=np.uint8) if cleaned else None
+        return None
+    if isinstance(raw, np.ndarray) and raw.dtype.kind in ("u", "i", "b"):
+        arr = raw.ravel()
         return (arr != 0).astype(np.uint8) if len(arr) > 0 else None
+    if isinstance(raw, (list, tuple, np.ndarray)):
+        cleaned = []
+        for item in np.asarray(raw, dtype=object).ravel():
+            if item is None:
+                continue
+            if isinstance(item, str):
+                tok = item.strip().lower()
+                if tok in ("1", "t", "true"):
+                    cleaned.append(1)
+                elif tok in ("0", "f", "false"):
+                    cleaned.append(0)
+                continue
+            if isinstance(item, (bool, np.bool_)):
+                cleaned.append(1 if item else 0)
+                continue
+            try:
+                fv = float(item)
+            except (TypeError, ValueError):
+                continue
+            if fv != fv:  # NaN erasure
+                continue
+            cleaned.append(1 if fv != 0.0 else 0)
+        return np.asarray(cleaned, dtype=np.uint8) if cleaned else None
     if isinstance(raw, (bytes, bytearray)):
         bits = []
         for b in raw:
@@ -570,7 +605,11 @@ def run(samples: np.ndarray, info: PluginContext) -> PluginResult:
         total_bit_errors = 0
         decoded_chunks = []
 
+        cancelled = False
         for b_idx in range(total_blocks):
+            if (b_idx & 63) == 0 and info.is_cancelled():
+                cancelled = True
+                break
             blk = bits_proc[b_idx * n_block : (b_idx + 1) * n_block]
             msg_bits, err_count = block_decoder(blk)
             decoded_chunks.append(msg_bits)
@@ -582,6 +621,8 @@ def run(samples: np.ndarray, info: PluginContext) -> PluginResult:
                 total_bit_errors += err_count
             else:
                 uncorrectable_blocks += 1
+        if cancelled:
+            break
 
         out_bits = np.concatenate(decoded_chunks).astype(np.uint8)
 
@@ -606,7 +647,10 @@ def run(samples: np.ndarray, info: PluginContext) -> PluginResult:
         new_label = f"{base_label} [FEC: {code_name} ({clean_blocks}/{total_blocks} clean)]"
 
         base_hover = (getattr(ov, "hover_str", "") or "").strip()
-        kept_lines = [ln for ln in base_hover.splitlines() if not ln.startswith("FEC:")]
+        kept_lines = [
+            ln for ln in base_hover.splitlines()
+            if not ln.startswith("FEC:") and not ln.startswith("FEC (")
+        ]
         fec_line = (
             f"FEC ({code_name}): {total_blocks} blocks | "
             f"{clean_blocks} clean (s=0), {corrected_blocks} corrected (+{total_bit_errors} bits), "

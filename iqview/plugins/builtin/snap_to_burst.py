@@ -139,7 +139,8 @@ def _find_tight_burst_time(
 
     p90 = float(np.percentile(env, 90.0))
     peak_env = float(np.max(env))
-    thresh_mult = 10.0 ** (threshold_db / 10.0)
+    safe_thresh_db = float(np.clip(threshold_db, -200.0, 200.0)) if np.isfinite(threshold_db) else 6.0
+    thresh_mult = 10.0 ** (safe_thresh_db / 10.0)
 
     # Check if there is a burst significantly above the noise floor
     if peak_env < noise_floor * thresh_mult:
@@ -163,11 +164,11 @@ def _find_tight_burst_time(
     if len(raw_starts) == 0:
         return None
 
-    min_gap_samples = max(1, int(round((min_gap_ms * 1e-3) * fs)))
+    min_gap_samples = max(0, int(round((min_gap_ms * 1e-3) * fs)))
     merged_starts = []
     merged_ends = []
     for a, b in zip(raw_starts, raw_ends):
-        if merged_starts and (a - merged_ends[-1]) <= min_gap_samples:
+        if merged_starts and min_gap_samples > 0 and (a - merged_ends[-1]) <= min_gap_samples:
             merged_ends[-1] = int(b)
         else:
             merged_starts.append(int(a))
@@ -257,7 +258,8 @@ def _fit_tight_burst_freq(
     est_time_noise_floor = spec_noise
 
     peak_spec = float(np.max(spec_smooth))
-    thresh_mult = 10.0 ** (max(threshold_db, 6.0) / 10.0)
+    safe_thresh_db = float(np.clip(threshold_db, 6.0, 200.0)) if np.isfinite(threshold_db) else 6.0
+    thresh_mult = 10.0 ** (safe_thresh_db / 10.0)
 
     # Reject out-of-band noise AND distant spectral sidelobes below (1 - obw_fraction) of peak
     rel_floor = max(0.005, min(0.10, 1.0 - obw_fraction))
@@ -359,6 +361,9 @@ def run(samples: np.ndarray, info) -> PluginResult:
 
     params = info.params
     threshold_db     = float(params.get("threshold_db", 6.0))
+    if not np.isfinite(threshold_db):
+        threshold_db = 6.0
+    threshold_db     = float(np.clip(threshold_db, -200.0, 200.0))
     obw_percent      = float(np.clip(params.get("obw_percent", 99.0), 50.0, 99.9))
     smooth_window_us = max(1.0, float(params.get("smooth_window_us", 25.0)))
     min_gap_ms       = max(0.0, float(params.get("min_gap_ms", 0.1)))
@@ -392,6 +397,10 @@ def run(samples: np.ndarray, info) -> PluginResult:
         orig_t0, orig_t1 = float(o.t_start), float(o.t_end)
         orig_f0, orig_f1 = float(o.f_start), float(o.f_end)
         orig_fc = float(o.f_center)
+        has_cached_iq = getattr(o, "iq", None) is not None and len(getattr(o, "iq")) > 0
+        eff_t0 = orig_t0 if has_cached_iq else max(orig_t0, float(info.t_start), 0.0)
+        if eff_t0 >= orig_t1:
+            eff_t0 = orig_t0
 
         seg, seg_fs = o.get_samples(samples, info)
         if seg is None or len(seg) < 8 or seg_fs <= 0:
@@ -456,17 +465,17 @@ def run(samples: np.ndarray, info) -> PluginResult:
             )
             if sub_time_fit is not None:
                 sub_s0, sub_s1, sub_raw_s0, sub_raw_s1, noise_floor, mean_pwr, peak_pwr = sub_time_fit
-                new_t0 = orig_t0 + (sub_s0 / float(sub_full_fs))
-                new_t1 = min(orig_t1, orig_t0 + (sub_s1 / float(sub_full_fs)))
-                core_t0 = orig_t0 + (sub_raw_s0 / float(sub_full_fs))
-                core_t1 = min(orig_t1, orig_t0 + (sub_raw_s1 / float(sub_full_fs)))
+                new_t0 = eff_t0 + (sub_s0 / float(sub_full_fs))
+                new_t1 = min(orig_t1, eff_t0 + (sub_s1 / float(sub_full_fs)))
+                core_t0 = eff_t0 + (sub_raw_s0 / float(sub_full_fs))
+                core_t1 = min(orig_t1, eff_t0 + (sub_raw_s1 / float(sub_full_fs)))
                 tight_iq = sub_full_iq[sub_s0:sub_s1].copy()
                 tight_fs = float(sub_full_fs)
             else:
-                new_t0 = orig_t0 + (s0 / float(seg_fs))
-                new_t1 = min(orig_t1, orig_t0 + (s1 / float(seg_fs)))
-                core_t0 = orig_t0 + (raw_s0 / float(seg_fs))
-                core_t1 = min(orig_t1, orig_t0 + (raw_s1 / float(seg_fs)))
+                new_t0 = eff_t0 + (s0 / float(seg_fs))
+                new_t1 = min(orig_t1, eff_t0 + (s1 / float(seg_fs)))
+                core_t0 = eff_t0 + (raw_s0 / float(seg_fs))
+                core_t1 = min(orig_t1, eff_t0 + (raw_s1 / float(seg_fs)))
                 tight_iq, tight_fs = _subband_ddc(
                     burst_time_iq,
                     in_fs=float(seg_fs),
@@ -475,10 +484,10 @@ def run(samples: np.ndarray, info) -> PluginResult:
                     target_f1=new_f1,
                 )
         else:
-            new_t0 = orig_t0 + (s0 / float(seg_fs))
-            new_t1 = min(orig_t1, orig_t0 + (s1 / float(seg_fs)))
-            core_t0 = orig_t0 + (raw_s0 / float(seg_fs))
-            core_t1 = min(orig_t1, orig_t0 + (raw_s1 / float(seg_fs)))
+            new_t0 = eff_t0 + (s0 / float(seg_fs))
+            new_t1 = min(orig_t1, eff_t0 + (s1 / float(seg_fs)))
+            core_t0 = eff_t0 + (raw_s0 / float(seg_fs))
+            core_t1 = min(orig_t1, eff_t0 + (raw_s1 / float(seg_fs)))
             tight_iq, tight_fs = _subband_ddc(
                 burst_time_iq,
                 in_fs=float(seg_fs),

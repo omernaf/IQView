@@ -156,8 +156,11 @@ def run(samples: np.ndarray, info: PluginContext) -> PluginResult:
         return result
 
     info.progress(80, f"Launching OrBit with {len(matched_overlays)} burst(s)…")
+    import os
     source_file = getattr(info, "file_path", None)
-    if not isinstance(source_file, str):
+    if isinstance(source_file, (str, os.PathLike)):
+        source_file = os.fspath(source_file)
+    else:
         source_file = None
 
     try:

@@ -473,7 +473,12 @@ def main():
 
     window_name = args.name
     if window_name is None and file_path and has_byte_slice:
-        actual_stop = min(stop_byte, file_size) if (stop_byte is not None and 'file_size' in locals()) else stop_byte
+        if stop_byte is not None and 'file_size' in locals():
+            actual_stop = min(stop_byte, file_size)
+        elif stop_byte is not None and isinstance(data_source, (bytes, bytearray)):
+            actual_stop = min(stop_byte, sb + len(data_source))
+        else:
+            actual_stop = stop_byte
         stop_str = f"{actual_stop}" if actual_stop is not None else "EOF"
         window_name = f"{os.path.basename(file_path)} [{sb}:{stop_str}]"
 

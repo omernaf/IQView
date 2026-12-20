@@ -172,7 +172,9 @@ class SettingsDialog(QDialog):
             if default_val is None:
                 return
             
-            if isinstance(widget, QLineEdit):
+            if isinstance(widget, KeyBindEdit):
+                widget.setText(str(default_val))
+            elif isinstance(widget, QLineEdit):
                 if key == "core/overlap" and (default_val >= 100.0 or str(default_val).upper() == "MAX"):
                     widget.setText("MAX")
                 else:
@@ -191,8 +193,6 @@ class SettingsDialog(QDialog):
                     widget.setCurrentText(target_text)
             elif isinstance(widget, QSpinBox) or isinstance(widget, QDoubleSpinBox):
                 widget.setValue(default_val)
-            elif isinstance(widget, KeyBindEdit):
-                widget.setText(str(default_val))
             elif isinstance(widget, QKeySequenceEdit):
                 widget.setKeySequence(QKeySequence(str(default_val)))
             elif isinstance(widget, QCheckBox):
@@ -669,12 +669,13 @@ class SettingsDialog(QDialog):
         def reset_plots():
             self.plots_list.clear()
             defaults = self.mgr.get_default("core/time_plots")
+            default_fl = int(self.mgr.get_default("core/inst_freq_filter_len") or 7)
             for p in defaults:
                 if p in all_plots:
-                    add_plot_item(self.plots_list, p, True, filter_len if p == "instant frequency" else None)
+                    add_plot_item(self.plots_list, p, True, default_fl if p == "instant frequency" else None)
             for p in all_plots:
                 if p not in defaults:
-                    add_plot_item(self.plots_list, p, False, filter_len if p == "instant frequency" else None)
+                    add_plot_item(self.plots_list, p, False, default_fl if p == "instant frequency" else None)
         reset_plots_btn.clicked.connect(reset_plots)
         self.plots_layout.addWidget(reset_plots_btn)
         
@@ -726,12 +727,13 @@ class SettingsDialog(QDialog):
             self.freq_plots_list.clear()
             defaults = self.mgr.get_default("core/frequency_plots")
             if not defaults: defaults = ["power spectrum density (PSD)", "magnitude [dBFS]", "magnitude"]
+            default_psd = str(self.mgr.get_default("core/psd_algorithm") or "Welch")
             for p in defaults:
                 if p in all_freq_plots:
-                    add_plot_item(self.freq_plots_list, p, True, psd_algo=psd_algo if "PSD" in p else None)
+                    add_plot_item(self.freq_plots_list, p, True, psd_algo=default_psd if "PSD" in p else None)
             for p in all_freq_plots:
                 if p not in defaults:
-                    add_plot_item(self.freq_plots_list, p, False, psd_algo=psd_algo if "PSD" in p else None)
+                    add_plot_item(self.freq_plots_list, p, False, psd_algo=default_psd if "PSD" in p else None)
         reset_freq_plots_btn.clicked.connect(reset_freq_plots)
         self.freq_plots_layout.addWidget(reset_freq_plots_btn)
         
@@ -780,7 +782,7 @@ class SettingsDialog(QDialog):
         header.setSectionResizeMode(1, QHeaderView.ResizeMode.Interactive)
         header.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         self.ext_table.setColumnWidth(0, 110)
-        self.ext_table.setColumnWidth(1, 118)
+        self.ext_table.setColumnWidth(1, 140)
         self.ext_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.ext_table.installEventFilter(self)
         self.ext_table.viewport().installEventFilter(self)
@@ -899,8 +901,17 @@ class SettingsDialog(QDialog):
             pending.append(("ui/label_precision", self.precision_spin.value()))
             pending.append(("ui/show_inv_time", self.show_inv_cb.isChecked()))
 
+            seen_kb = {}
             for skey, edit_w in self.keybind_edits.items():
-                pending.append((skey, edit_w.text().strip()))
+                kb_val = edit_w.text().strip()
+                if kb_val:
+                    norm_kb = kb_val.lower()
+                    if norm_kb in seen_kb:
+                        raise ValueError(
+                            f"Duplicate keybind '{kb_val}' assigned to both '{seen_kb[norm_kb]}' and '{skey}'."
+                        )
+                    seen_kb[norm_kb] = skey
+                pending.append((skey, kb_val))
 
             # Filter Settings
             ripple_val = float(self.filter_ripple_edit.text())
@@ -927,17 +938,17 @@ class SettingsDialog(QDialog):
                 
                 # Preferred: read from widget
                 if widget:
+                    if widget.spin:
+                        pending.append(("core/inst_freq_filter_len", widget.spin.value()))
                     if widget.cb.isChecked():
                         active_plots.append(widget.text)
-                        if widget.spin:
-                            pending.append(("core/inst_freq_filter_len", widget.spin.value()))
                 # Fallback: read from persistent dictionary
                 elif isinstance(data, dict):
+                    plot_name = data.get("text")
+                    if plot_name == "instant frequency":
+                        pending.append(("core/inst_freq_filter_len", data.get("filter_len", 7)))
                     if data.get("checked"):
-                        plot_name = data.get("text")
                         active_plots.append(plot_name)
-                        if plot_name == "instant frequency":
-                            pending.append(("core/inst_freq_filter_len", data.get("filter_len", 7)))
             pending.append(("core/time_plots", active_plots))
 
             active_freq_plots = []
@@ -947,16 +958,16 @@ class SettingsDialog(QDialog):
                 data = item.data(Qt.ItemDataRole.UserRole)
                 
                 if widget:
+                    if widget.psd_combo:
+                        pending.append(("core/psd_algorithm", widget.psd_combo.currentText()))
                     if widget.cb.isChecked():
                         active_freq_plots.append(widget.text)
-                        if widget.psd_combo:
-                            pending.append(("core/psd_algorithm", widget.psd_combo.currentText()))
                 elif isinstance(data, dict):
+                    plot_name = data.get("text")
+                    if "PSD" in str(plot_name):
+                        pending.append(("core/psd_algorithm", data.get("psd_algo", "Welch")))
                     if data.get("checked"):
-                        plot_name = data.get("text")
                         active_freq_plots.append(plot_name)
-                        if "PSD" in plot_name:
-                            pending.append(("core/psd_algorithm", data.get("psd_algo", "Welch")))
             pending.append(("core/frequency_plots", active_freq_plots))
             
             # Save Extension Mappings (includes hidden/filtered-out rows)

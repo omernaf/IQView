@@ -31,6 +31,8 @@ from PyQt6.QtWidgets import (
     QLineEdit,
     QPlainTextEdit,
     QPushButton,
+    QButtonGroup,
+    QRadioButton,
     QScrollArea,
     QSizePolicy,
     QSlider,
@@ -89,10 +91,18 @@ class OverlayDialog(QDialog):
         self.setModal(True)
 
         theme = "Dark"
-        if self.parent_window is not None and hasattr(self.parent_window, "settings_mgr"):
-            theme = self.parent_window.settings_mgr.get("ui/theme", "Dark")
+        node = self.parent_window or self.parent()
+        while node is not None:
+            sm = getattr(node, "settings_mgr", None)
+            if sm is not None:
+                theme = str(sm.get("ui/theme", "Dark"))
+                break
+            pw = getattr(node, "parent_window", None)
+            node = pw if pw is not None else (node.parent() if hasattr(node, "parent") else None)
         self.setStyleSheet(get_main_stylesheet(theme))
 
+        self._geom_dirty = False
+        self._populating = False
         self._build_ui()
         self._populate_from_overlay(self._overlay)
         auto_fit_dialog(self, preferred_size=(440, 520), min_size=(360, 380))
@@ -134,6 +144,24 @@ class OverlayDialog(QDialog):
         # ── 2. Geometry ────────────────────────────────────────────────
         geo_grp = QGroupBox("Geometry")
         geo_lay = QVBoxLayout(geo_grp)
+
+        # Input mode toggle (shown for range shapes: RECT, X_REGION, Y_REGION)
+        self._geom_mode_row = QWidget()
+        mode_lay = QHBoxLayout(self._geom_mode_row)
+        mode_lay.setContentsMargins(0, 0, 0, 0)
+        mode_lay.setSpacing(10)
+        mode_lay.addWidget(QLabel("Input mode:"))
+        self.rb_center_span = QRadioButton("Center / Span")
+        self.rb_start_end = QRadioButton("Start / End")
+        self.rb_center_span.setChecked(True)
+        self._geom_mode_group = QButtonGroup(self)
+        self._geom_mode_group.addButton(self.rb_center_span)
+        self._geom_mode_group.addButton(self.rb_start_end)
+        mode_lay.addWidget(self.rb_center_span)
+        mode_lay.addWidget(self.rb_start_end)
+        mode_lay.addStretch(1)
+        geo_lay.addWidget(self._geom_mode_row)
+
         self._geo_stack = QStackedWidget()
 
         # One pane per shape (order must match SHAPE_LABELS insertion order)
@@ -150,8 +178,10 @@ class OverlayDialog(QDialog):
         geo_lay.addWidget(self._geo_stack)
         body_lay.addWidget(geo_grp)
 
-        # Connect shape selector → switch pane
+        # Connect mode toggle & shape selector
+        self.rb_center_span.toggled.connect(self._on_geom_mode_toggled)
         self.cb_shape.currentIndexChanged.connect(self._on_shape_changed)
+        self._update_geom_mode_visibility(self._overlay.shape)
 
         # ── 3. Style ───────────────────────────────────────────────────
         style_grp = QGroupBox("Style")
@@ -263,17 +293,56 @@ class OverlayDialog(QDialog):
 
     def _make_rect_pane(self) -> QWidget:
         w = QWidget()
-        f = QFormLayout(w)
+        lay = QVBoxLayout(w)
+        lay.setContentsMargins(0, 0, 0, 0)
         t_min, t_max, f_lo, f_hi = self._default_view_range()
 
+        self._rect_mode_stack = QStackedWidget()
+
+        # Page 0: Center / Span
+        cs_w = QWidget()
+        cs_f = QFormLayout(cs_w)
+        cs_f.setContentsMargins(0, 0, 0, 0)
+        self.rect_t_center = self._dspin((t_min + t_max) / 2.0, -_BIG, _BIG, "s")
+        self.rect_t_span   = self._dspin(max(0.0, t_max - t_min), 0.0, _BIG, "s")
+        self.rect_f_center = self._dspin((f_lo + f_hi) / 2.0, -_BIG, _BIG, "Hz")
+        self.rect_f_span   = self._dspin(max(0.0, f_hi - f_lo), 0.0, _BIG, "Hz")
+        cs_f.addRow("Time Center:", self.rect_t_center)
+        cs_f.addRow("Time Span:",   self.rect_t_span)
+        cs_f.addRow("Freq Center:", self.rect_f_center)
+        cs_f.addRow("Freq Span:",   self.rect_f_span)
+        self._rect_bounds_lbl = QLabel()
+        self._rect_bounds_lbl.setStyleSheet("color: #888; font-size: 10px;")
+        self._rect_bounds_lbl.setWordWrap(True)
+        cs_f.addRow(self._rect_bounds_lbl)
+        self._rect_mode_stack.addWidget(cs_w)
+
+        # Page 1: Start / End
+        se_w = QWidget()
+        se_f = QFormLayout(se_w)
+        se_f.setContentsMargins(0, 0, 0, 0)
         self.rect_t_min = self._dspin(t_min, -_BIG, _BIG, "s")
         self.rect_t_max = self._dspin(t_max, -_BIG, _BIG, "s")
         self.rect_f_min = self._dspin(f_lo,  -_BIG, _BIG, "Hz")
         self.rect_f_max = self._dspin(f_hi,  -_BIG, _BIG, "Hz")
-        f.addRow("Time Start:", self.rect_t_min)
-        f.addRow("Time End:",   self.rect_t_max)
-        f.addRow("Freq Start:", self.rect_f_min)
-        f.addRow("Freq End:",   self.rect_f_max)
+        se_f.addRow("Time Start:", self.rect_t_min)
+        se_f.addRow("Time End:",   self.rect_t_max)
+        se_f.addRow("Freq Start:", self.rect_f_min)
+        se_f.addRow("Freq End:",   self.rect_f_max)
+        self._rect_cs_lbl = QLabel()
+        self._rect_cs_lbl.setStyleSheet("color: #888; font-size: 10px;")
+        self._rect_cs_lbl.setWordWrap(True)
+        se_f.addRow(self._rect_cs_lbl)
+        self._rect_mode_stack.addWidget(se_w)
+
+        lay.addWidget(self._rect_mode_stack)
+
+        for sb in (self.rect_t_center, self.rect_t_span, self.rect_f_center, self.rect_f_span):
+            sb.valueChanged.connect(self._on_rect_cs_changed)
+        for sb in (self.rect_t_min, self.rect_t_max, self.rect_f_min, self.rect_f_max):
+            sb.valueChanged.connect(self._on_rect_se_changed)
+        self._update_rect_bounds_label()
+        self._update_rect_cs_label()
         return w
 
     def _make_line_pane(self) -> QWidget:
@@ -281,6 +350,7 @@ class OverlayDialog(QDialog):
         f = QFormLayout(w)
         t_min, t_max, _, _ = self._default_view_range()
         self.line_t = self._dspin((t_min + t_max) / 2, -_BIG, _BIG, "s")
+        self.line_t.valueChanged.connect(self._mark_geom_dirty)
         f.addRow("Time Position:", self.line_t)
         return w
 
@@ -289,49 +359,276 @@ class OverlayDialog(QDialog):
         f = QFormLayout(w)
         _, _, f_lo, f_hi = self._default_view_range()
         self.hline_f = self._dspin((f_lo + f_hi) / 2, -_BIG, _BIG, "Hz")
+        self.hline_f.valueChanged.connect(self._mark_geom_dirty)
         f.addRow("Freq Position:", self.hline_f)
         return w
 
     def _make_xregion_pane(self) -> QWidget:
-        """X-Region: two time bounds — covers the full frequency range."""
+        """X-Region: time range (center/span or start/end) — covers full frequency range."""
         w = QWidget()
-        f = QFormLayout(w)
+        lay = QVBoxLayout(w)
+        lay.setContentsMargins(0, 0, 0, 0)
         t_min, t_max, _, _ = self._default_view_range()
-        t_q = (t_max - t_min) / 4
-        self.xreg_t0 = self._dspin(t_min + t_q,     -_BIG, _BIG, "s")
-        self.xreg_t1 = self._dspin(t_min + 3 * t_q, -_BIG, _BIG, "s")
-        f.addRow("Time Start:", self.xreg_t0)
-        f.addRow("Time End:",   self.xreg_t1)
-        note = QLabel("Fills the entire frequency axis between the two time bounds.")
+        t_q = (t_max - t_min) / 4.0
+        t0_def = t_min + t_q
+        t1_def = t_min + 3.0 * t_q
+
+        self._xreg_mode_stack = QStackedWidget()
+
+        # Page 0: Center / Span
+        cs_w = QWidget()
+        cs_f = QFormLayout(cs_w)
+        cs_f.setContentsMargins(0, 0, 0, 0)
+        self.xreg_t_center = self._dspin((t0_def + t1_def) / 2.0, -_BIG, _BIG, "s")
+        self.xreg_t_span   = self._dspin(max(0.0, t1_def - t0_def), 0.0, _BIG, "s")
+        cs_f.addRow("Time Center:", self.xreg_t_center)
+        cs_f.addRow("Time Span:",   self.xreg_t_span)
+        self._xreg_bounds_lbl = QLabel()
+        self._xreg_bounds_lbl.setStyleSheet("color: #888; font-size: 10px;")
+        self._xreg_bounds_lbl.setWordWrap(True)
+        cs_f.addRow(self._xreg_bounds_lbl)
+        self._xreg_mode_stack.addWidget(cs_w)
+
+        # Page 1: Start / End
+        se_w = QWidget()
+        se_f = QFormLayout(se_w)
+        se_f.setContentsMargins(0, 0, 0, 0)
+        self.xreg_t0 = self._dspin(t0_def, -_BIG, _BIG, "s")
+        self.xreg_t1 = self._dspin(t1_def, -_BIG, _BIG, "s")
+        se_f.addRow("Time Start:", self.xreg_t0)
+        se_f.addRow("Time End:",   self.xreg_t1)
+        self._xreg_cs_lbl = QLabel()
+        self._xreg_cs_lbl.setStyleSheet("color: #888; font-size: 10px;")
+        self._xreg_cs_lbl.setWordWrap(True)
+        se_f.addRow(self._xreg_cs_lbl)
+        self._xreg_mode_stack.addWidget(se_w)
+
+        lay.addWidget(self._xreg_mode_stack)
+
+        note = QLabel("Fills the entire frequency axis across the specified time range.")
         note.setStyleSheet("color: #888; font-size: 10px;")
         note.setWordWrap(True)
-        f.addRow(note)
+        lay.addWidget(note)
+
+        for sb in (self.xreg_t_center, self.xreg_t_span):
+            sb.valueChanged.connect(self._on_xreg_cs_changed)
+        for sb in (self.xreg_t0, self.xreg_t1):
+            sb.valueChanged.connect(self._on_xreg_se_changed)
+        self._update_xreg_bounds_label()
+        self._update_xreg_cs_label()
         return w
 
     def _make_yregion_pane(self) -> QWidget:
-        """Y-Region: two frequency bounds — covers the full time range."""
+        """Y-Region: frequency range (center/span or start/end) — covers full time range."""
         w = QWidget()
-        f = QFormLayout(w)
+        lay = QVBoxLayout(w)
+        lay.setContentsMargins(0, 0, 0, 0)
         _, _, f_lo, f_hi = self._default_view_range()
-        f_q = (f_hi - f_lo) / 4
-        self.yreg_f0 = self._dspin(f_lo + f_q,     -_BIG, _BIG, "Hz")
-        self.yreg_f1 = self._dspin(f_lo + 3 * f_q, -_BIG, _BIG, "Hz")
-        f.addRow("Freq Start:", self.yreg_f0)
-        f.addRow("Freq End:",   self.yreg_f1)
-        note = QLabel("Fills the entire time axis between the two frequency bounds.")
+        f_q = (f_hi - f_lo) / 4.0
+        f0_def = f_lo + f_q
+        f1_def = f_lo + 3.0 * f_q
+
+        self._yreg_mode_stack = QStackedWidget()
+
+        # Page 0: Center / Span
+        cs_w = QWidget()
+        cs_f = QFormLayout(cs_w)
+        cs_f.setContentsMargins(0, 0, 0, 0)
+        self.yreg_f_center = self._dspin((f0_def + f1_def) / 2.0, -_BIG, _BIG, "Hz")
+        self.yreg_f_span   = self._dspin(max(0.0, f1_def - f0_def), 0.0, _BIG, "Hz")
+        cs_f.addRow("Freq Center:", self.yreg_f_center)
+        cs_f.addRow("Freq Span:",   self.yreg_f_span)
+        self._yreg_bounds_lbl = QLabel()
+        self._yreg_bounds_lbl.setStyleSheet("color: #888; font-size: 10px;")
+        self._yreg_bounds_lbl.setWordWrap(True)
+        cs_f.addRow(self._yreg_bounds_lbl)
+        self._yreg_mode_stack.addWidget(cs_w)
+
+        # Page 1: Start / End
+        se_w = QWidget()
+        se_f = QFormLayout(se_w)
+        se_f.setContentsMargins(0, 0, 0, 0)
+        self.yreg_f0 = self._dspin(f0_def, -_BIG, _BIG, "Hz")
+        self.yreg_f1 = self._dspin(f1_def, -_BIG, _BIG, "Hz")
+        se_f.addRow("Freq Start:", self.yreg_f0)
+        se_f.addRow("Freq End:",   self.yreg_f1)
+        self._yreg_cs_lbl = QLabel()
+        self._yreg_cs_lbl.setStyleSheet("color: #888; font-size: 10px;")
+        self._yreg_cs_lbl.setWordWrap(True)
+        se_f.addRow(self._yreg_cs_lbl)
+        self._yreg_mode_stack.addWidget(se_w)
+
+        lay.addWidget(self._yreg_mode_stack)
+
+        note = QLabel("Fills the entire time axis across the specified frequency range.")
         note.setStyleSheet("color: #888; font-size: 10px;")
         note.setWordWrap(True)
-        f.addRow(note)
+        lay.addWidget(note)
+
+        for sb in (self.yreg_f_center, self.yreg_f_span):
+            sb.valueChanged.connect(self._on_yreg_cs_changed)
+        for sb in (self.yreg_f0, self.yreg_f1):
+            sb.valueChanged.connect(self._on_yreg_se_changed)
+        self._update_yreg_bounds_label()
+        self._update_yreg_cs_label()
         return w
 
 
     # ── Helpers ────────────────────────────────────────────────────────
 
     @staticmethod
+    def _fmt_bound(val: float, decimals: int) -> str:
+        s = f"{val:.{decimals}f}".rstrip("0").rstrip(".")
+        return "0" if s in ("", "-0") else s
+
+    def _mark_geom_dirty(self) -> None:
+        if not getattr(self, "_populating", False):
+            self._geom_dirty = True
+
+    def _update_geom_mode_visibility(self, shape: OverlayShape) -> None:
+        show = shape in (OverlayShape.RECT, OverlayShape.X_REGION, OverlayShape.Y_REGION)
+        self._geom_mode_row.setVisible(show)
+
+    @staticmethod
+    def _set_spin_silent(sb: QDoubleSpinBox, val: float) -> None:
+        sb.blockSignals(True)
+        sb.setValue(val)
+        sb.blockSignals(False)
+
+    def _on_geom_mode_toggled(self, use_center_span: bool) -> None:
+        # Before the user edits geometry, both sets of spinboxes already hold the
+        # exact populated values from the original overlay — don't overwrite them
+        # with rounded round-trip conversions.
+        if self._geom_dirty:
+            if use_center_span:
+                # Start / End -> Center / Span
+                t0 = min(self.rect_t_min.value(), self.rect_t_max.value())
+                t1 = max(self.rect_t_min.value(), self.rect_t_max.value())
+                f0 = min(self.rect_f_min.value(), self.rect_f_max.value())
+                f1 = max(self.rect_f_min.value(), self.rect_f_max.value())
+                self._set_spin_silent(self.rect_t_center, (t0 + t1) / 2.0)
+                self._set_spin_silent(self.rect_t_span,   t1 - t0)
+                self._set_spin_silent(self.rect_f_center, (f0 + f1) / 2.0)
+                self._set_spin_silent(self.rect_f_span,   f1 - f0)
+
+                xt0 = min(self.xreg_t0.value(), self.xreg_t1.value())
+                xt1 = max(self.xreg_t0.value(), self.xreg_t1.value())
+                self._set_spin_silent(self.xreg_t_center, (xt0 + xt1) / 2.0)
+                self._set_spin_silent(self.xreg_t_span,   xt1 - xt0)
+
+                yf0 = min(self.yreg_f0.value(), self.yreg_f1.value())
+                yf1 = max(self.yreg_f0.value(), self.yreg_f1.value())
+                self._set_spin_silent(self.yreg_f_center, (yf0 + yf1) / 2.0)
+                self._set_spin_silent(self.yreg_f_span,   yf1 - yf0)
+            else:
+                # Center / Span -> Start / End
+                tc, ts = self.rect_t_center.value(), self.rect_t_span.value()
+                fc, fs = self.rect_f_center.value(), self.rect_f_span.value()
+                self._set_spin_silent(self.rect_t_min, tc - ts / 2.0)
+                self._set_spin_silent(self.rect_t_max, tc + ts / 2.0)
+                self._set_spin_silent(self.rect_f_min, fc - fs / 2.0)
+                self._set_spin_silent(self.rect_f_max, fc + fs / 2.0)
+
+                xtc, xts = self.xreg_t_center.value(), self.xreg_t_span.value()
+                self._set_spin_silent(self.xreg_t0, xtc - xts / 2.0)
+                self._set_spin_silent(self.xreg_t1, xtc + xts / 2.0)
+
+                yfc, yfs = self.yreg_f_center.value(), self.yreg_f_span.value()
+                self._set_spin_silent(self.yreg_f0, yfc - yfs / 2.0)
+                self._set_spin_silent(self.yreg_f1, yfc + yfs / 2.0)
+
+        if use_center_span:
+            self._update_rect_bounds_label()
+            self._update_xreg_bounds_label()
+            self._update_yreg_bounds_label()
+            mode_idx = 0
+        else:
+            self._update_rect_cs_label()
+            self._update_xreg_cs_label()
+            self._update_yreg_cs_label()
+            mode_idx = 1
+
+        self._rect_mode_stack.setCurrentIndex(mode_idx)
+        self._xreg_mode_stack.setCurrentIndex(mode_idx)
+        self._yreg_mode_stack.setCurrentIndex(mode_idx)
+
+    def _on_rect_cs_changed(self) -> None:
+        self._mark_geom_dirty()
+        self._update_rect_bounds_label()
+
+    def _on_rect_se_changed(self) -> None:
+        self._mark_geom_dirty()
+        self._update_rect_cs_label()
+
+    def _on_xreg_cs_changed(self) -> None:
+        self._mark_geom_dirty()
+        self._update_xreg_bounds_label()
+
+    def _on_xreg_se_changed(self) -> None:
+        self._mark_geom_dirty()
+        self._update_xreg_cs_label()
+
+    def _on_yreg_cs_changed(self) -> None:
+        self._mark_geom_dirty()
+        self._update_yreg_bounds_label()
+
+    def _on_yreg_se_changed(self) -> None:
+        self._mark_geom_dirty()
+        self._update_yreg_cs_label()
+
+    def _update_rect_bounds_label(self) -> None:
+        tc, ts = self.rect_t_center.value(), self.rect_t_span.value()
+        fc, fs = self.rect_f_center.value(), self.rect_f_span.value()
+        t0, t1 = tc - ts / 2.0, tc + ts / 2.0
+        f0, f1 = fc - fs / 2.0, fc + fs / 2.0
+        self._rect_bounds_lbl.setText(
+            f"Time: {self._fmt_bound(t0, 9)} s to {self._fmt_bound(t1, 9)} s\n"
+            f"Freq: {self._fmt_bound(f0, 6)} Hz to {self._fmt_bound(f1, 6)} Hz"
+        )
+
+    def _update_rect_cs_label(self) -> None:
+        t0 = min(self.rect_t_min.value(), self.rect_t_max.value())
+        t1 = max(self.rect_t_min.value(), self.rect_t_max.value())
+        f0 = min(self.rect_f_min.value(), self.rect_f_max.value())
+        f1 = max(self.rect_f_min.value(), self.rect_f_max.value())
+        self._rect_cs_lbl.setText(
+            f"Time: center {self._fmt_bound((t0 + t1) / 2.0, 9)} s, span {self._fmt_bound(t1 - t0, 9)} s\n"
+            f"Freq: center {self._fmt_bound((f0 + f1) / 2.0, 6)} Hz, span {self._fmt_bound(f1 - f0, 6)} Hz"
+        )
+
+    def _update_xreg_bounds_label(self) -> None:
+        tc, ts = self.xreg_t_center.value(), self.xreg_t_span.value()
+        t0, t1 = tc - ts / 2.0, tc + ts / 2.0
+        self._xreg_bounds_lbl.setText(
+            f"Time: {self._fmt_bound(t0, 9)} s to {self._fmt_bound(t1, 9)} s"
+        )
+
+    def _update_xreg_cs_label(self) -> None:
+        t0 = min(self.xreg_t0.value(), self.xreg_t1.value())
+        t1 = max(self.xreg_t0.value(), self.xreg_t1.value())
+        self._xreg_cs_lbl.setText(
+            f"Time: center {self._fmt_bound((t0 + t1) / 2.0, 9)} s, span {self._fmt_bound(t1 - t0, 9)} s"
+        )
+
+    def _update_yreg_bounds_label(self) -> None:
+        fc, fs = self.yreg_f_center.value(), self.yreg_f_span.value()
+        f0, f1 = fc - fs / 2.0, fc + fs / 2.0
+        self._yreg_bounds_lbl.setText(
+            f"Freq: {self._fmt_bound(f0, 6)} Hz to {self._fmt_bound(f1, 6)} Hz"
+        )
+
+    def _update_yreg_cs_label(self) -> None:
+        f0 = min(self.yreg_f0.value(), self.yreg_f1.value())
+        f1 = max(self.yreg_f0.value(), self.yreg_f1.value())
+        self._yreg_cs_lbl.setText(
+            f"Freq: center {self._fmt_bound((f0 + f1) / 2.0, 6)} Hz, span {self._fmt_bound(f1 - f0, 6)} Hz"
+        )
+
+    @staticmethod
     def _dspin(value: float, lo: float, hi: float, suffix: str = "") -> QDoubleSpinBox:
         sb = QDoubleSpinBox()
         sb.setRange(lo, hi)
-        sb.setDecimals(6)
+        sb.setDecimals(9 if suffix == "s" else 6)
         sb.setValue(value)
         if suffix:
             sb.setSuffix(f" {suffix}")
@@ -383,40 +680,72 @@ class OverlayDialog(QDialog):
 
     def _on_shape_changed(self, index: int) -> None:
         self._geo_stack.setCurrentIndex(index)
+        shape = SHAPE_LABELS.get(self.cb_shape.currentText(), OverlayShape.RECT)
+        self._update_geom_mode_visibility(shape)
+        self._mark_geom_dirty()
 
     # ------------------------------------------------------------------
     # Populate from existing overlay (edit mode)
     # ------------------------------------------------------------------
 
     def _populate_from_overlay(self, overlay: Overlay) -> None:
-        # Shape
-        label = _SHAPE_TO_LABEL.get(overlay.shape, "Rectangle")
-        idx = self.cb_shape.findText(label)
-        if idx >= 0:
-            self.cb_shape.setCurrentIndex(idx)
-            self._geo_stack.setCurrentIndex(idx)
+        self._populating = True
+        try:
+            # Shape
+            label = _SHAPE_TO_LABEL.get(overlay.shape, "Rectangle")
+            idx = self.cb_shape.findText(label)
+            if idx >= 0:
+                self.cb_shape.setCurrentIndex(idx)
+                self._geo_stack.setCurrentIndex(idx)
 
-        # Geometry
-        shape = overlay.shape
-        if shape == OverlayShape.RECT and len(overlay.points) >= 2:
-            self.rect_t_min.setValue(overlay.points[0][0])
-            self.rect_f_min.setValue(overlay.points[0][1])
-            self.rect_t_max.setValue(overlay.points[1][0])
-            self.rect_f_max.setValue(overlay.points[1][1])
+            shape = overlay.shape
+            self._update_geom_mode_visibility(shape)
 
-        elif shape == OverlayShape.LINE and overlay.points:
-            self.line_t.setValue(overlay.points[0][0])
+            # Geometry (populate both Center/Span and Start/End representations)
+            if shape == OverlayShape.RECT and len(overlay.points) >= 2:
+                t0 = min(overlay.points[0][0], overlay.points[1][0])
+                t1 = max(overlay.points[0][0], overlay.points[1][0])
+                f0 = min(overlay.points[0][1], overlay.points[1][1])
+                f1 = max(overlay.points[0][1], overlay.points[1][1])
+                self.rect_t_min.setValue(t0)
+                self.rect_t_max.setValue(t1)
+                self.rect_f_min.setValue(f0)
+                self.rect_f_max.setValue(f1)
+                self.rect_t_center.setValue((t0 + t1) / 2.0)
+                self.rect_t_span.setValue(t1 - t0)
+                self.rect_f_center.setValue((f0 + f1) / 2.0)
+                self.rect_f_span.setValue(f1 - f0)
+                self._update_rect_bounds_label()
+                self._update_rect_cs_label()
 
-        elif shape == OverlayShape.HLINE and overlay.points:
-            self.hline_f.setValue(overlay.points[0][1])
+            elif shape == OverlayShape.LINE and overlay.points:
+                self.line_t.setValue(overlay.points[0][0])
 
-        elif shape == OverlayShape.X_REGION and len(overlay.points) >= 2:
-            self.xreg_t0.setValue(overlay.points[0][0])
-            self.xreg_t1.setValue(overlay.points[1][0])
+            elif shape == OverlayShape.HLINE and overlay.points:
+                self.hline_f.setValue(overlay.points[0][1])
 
-        elif shape == OverlayShape.Y_REGION and len(overlay.points) >= 2:
-            self.yreg_f0.setValue(overlay.points[0][1])
-            self.yreg_f1.setValue(overlay.points[1][1])
+            elif shape == OverlayShape.X_REGION and len(overlay.points) >= 2:
+                t0 = min(overlay.points[0][0], overlay.points[1][0])
+                t1 = max(overlay.points[0][0], overlay.points[1][0])
+                self.xreg_t0.setValue(t0)
+                self.xreg_t1.setValue(t1)
+                self.xreg_t_center.setValue((t0 + t1) / 2.0)
+                self.xreg_t_span.setValue(t1 - t0)
+                self._update_xreg_bounds_label()
+                self._update_xreg_cs_label()
+
+            elif shape == OverlayShape.Y_REGION and len(overlay.points) >= 2:
+                f0 = min(overlay.points[0][1], overlay.points[1][1])
+                f1 = max(overlay.points[0][1], overlay.points[1][1])
+                self.yreg_f0.setValue(f0)
+                self.yreg_f1.setValue(f1)
+                self.yreg_f_center.setValue((f0 + f1) / 2.0)
+                self.yreg_f_span.setValue(f1 - f0)
+                self._update_yreg_bounds_label()
+                self._update_yreg_cs_label()
+        finally:
+            self._populating = False
+            self._geom_dirty = False
 
         # Style
         self._fill_color = overlay.color
@@ -460,12 +789,32 @@ class OverlayDialog(QDialog):
         shape_label = self.cb_shape.currentText()
         o.shape = SHAPE_LABELS.get(shape_label, OverlayShape.RECT)
 
-        # Geometry
-        if o.shape == OverlayShape.RECT:
-            o.points = [
-                (self.rect_t_min.value(), self.rect_f_min.value()),
-                (self.rect_t_max.value(), self.rect_f_max.value()),
-            ]
+        # Geometry — preserve exact original points if the user did not edit geometry
+        use_center_span = self.rb_center_span.isChecked()
+        if (
+            self._initial_geom is not None
+            and o.shape == self._initial_geom[0]
+            and len(self._initial_geom[1]) > 0
+            and not self._geom_dirty
+        ):
+            o.points = list(self._initial_geom[1])
+            o.center = self._initial_geom[2]
+        elif o.shape == OverlayShape.RECT:
+            if use_center_span:
+                tc, ts = self.rect_t_center.value(), self.rect_t_span.value()
+                fc, fs = self.rect_f_center.value(), self.rect_f_span.value()
+                t_half, f_half = ts / 2.0, fs / 2.0
+                o.points = [
+                    (tc - t_half, fc - f_half),
+                    (tc + t_half, fc + f_half),
+                ]
+            else:
+                t0, t1 = self.rect_t_min.value(), self.rect_t_max.value()
+                f0, f1 = self.rect_f_min.value(), self.rect_f_max.value()
+                o.points = [
+                    (min(t0, t1), min(f0, f1)),
+                    (max(t0, t1), max(f0, f1)),
+                ]
             o.center = None
 
         elif o.shape == OverlayShape.LINE:
@@ -477,13 +826,23 @@ class OverlayDialog(QDialog):
             o.center = None
 
         elif o.shape == OverlayShape.X_REGION:
-            t0, t1 = self.xreg_t0.value(), self.xreg_t1.value()
-            o.points = [(min(t0, t1), 0.0), (max(t0, t1), 0.0)]
+            if use_center_span:
+                tc, ts = self.xreg_t_center.value(), self.xreg_t_span.value()
+                t_half = ts / 2.0
+                o.points = [(tc - t_half, 0.0), (tc + t_half, 0.0)]
+            else:
+                t0, t1 = self.xreg_t0.value(), self.xreg_t1.value()
+                o.points = [(min(t0, t1), 0.0), (max(t0, t1), 0.0)]
             o.center = None
 
         elif o.shape == OverlayShape.Y_REGION:
-            f0, f1 = self.yreg_f0.value(), self.yreg_f1.value()
-            o.points = [(0.0, min(f0, f1)), (0.0, max(f0, f1))]
+            if use_center_span:
+                fc, fs = self.yreg_f_center.value(), self.yreg_f_span.value()
+                f_half = fs / 2.0
+                o.points = [(0.0, fc - f_half), (0.0, fc + f_half)]
+            else:
+                f0, f1 = self.yreg_f0.value(), self.yreg_f1.value()
+                o.points = [(0.0, min(f0, f1)), (0.0, max(f0, f1))]
             o.center = None
 
         # Style

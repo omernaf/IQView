@@ -250,10 +250,6 @@ class Base1DPlotView(QWidget):
             super().keyPressEvent(event)
             return
 
-        if event.modifiers() == Qt.KeyboardModifier.ControlModifier and event.key() == Qt.Key.Key_Z:
-            self.undo_zoom()
-            return
-
         if key_name == self._get_kb("keybinds/zoom_mode", "Ctrl"):
             if self.interaction_mode not in ("ZOOM", "MOVE"):
                 self._prev_interaction_mode = self.interaction_mode
@@ -404,18 +400,27 @@ class Base1DPlotView(QWidget):
 
     def reset_zoom_x(self):
         self.zoom_history.append(self.plot_item.viewRect())
-        self.plot_item.enableAutoRange(axis="x")
+        x_axis = self._get_x_axis()
+        if x_axis is not None and len(x_axis) > 0:
+            x_min, x_max = float(np.min(x_axis)), float(np.max(x_axis))
+            if x_max > x_min:
+                self.plot_item.setXRange(x_min, x_max, padding=0)
+                return
+        self.plot_item.enableAutoRange(axis="x", enable=True)
+        self.plot_item.enableAutoRange(axis="x", enable=False)
 
     def reset_zoom_y(self):
         self.zoom_history.append(self.plot_item.viewRect())
-        self.plot_item.enableAutoRange(axis="y")
+        y_min, y_max = self._get_y_bounds()
+        pad = (y_max - y_min) * 0.05 if y_max > y_min else 1.0
+        self.plot_item.setYRange(y_min - pad, y_max + pad, padding=0)
 
     def handle_zoom_rectangle(self, rect, zoom_type="BOTH", source_vb=None, **kwargs):
-        self.zoom_history.append(self.plot_item.viewRect())
         if rect.width() <= 0 and zoom_type != "Y_ONLY":
             return
         if rect.height() <= 0 and zoom_type != "X_ONLY":
             return
+        self.zoom_history.append(self.plot_item.viewRect())
         if zoom_type == "Y_ONLY":
             self.plot_item.setYRange(rect.top(), rect.bottom(), padding=0)
         elif zoom_type == "X_ONLY":
@@ -440,8 +445,11 @@ class Base1DPlotView(QWidget):
             self.last_move_scene_pos = None
 
     def fit_to_markers(self):
-        is_primary = self.interaction_mode in [self.primary_mode, self.primary_endless_mode]
-        is_endless = "ENDLESS" in self.interaction_mode
+        eff_mode = self.interaction_mode
+        if eff_mode in ("ZOOM", "MOVE"):
+            eff_mode = getattr(self.marker_panel, "last_marker_mode", self.primary_mode)
+        is_primary = eff_mode in [self.primary_mode, self.primary_endless_mode]
+        is_endless = "ENDLESS" in eff_mode
         if is_endless:
             active_markers = (
                 self._get_primary_endless_markers()
@@ -456,9 +464,11 @@ class Base1DPlotView(QWidget):
             )
 
         if len(active_markers) >= 2:
-            self.zoom_history.append(self.plot_item.viewRect())
             sorted_m = sorted(active_markers, key=lambda m: m.value())
-            v1, v2 = sorted_m[0].value(), sorted_m[-1].value()
+            v1, v2 = float(sorted_m[0].value()), float(sorted_m[-1].value())
+            if v2 <= v1:
+                return
+            self.zoom_history.append(self.plot_item.viewRect())
             if is_primary:
                 self.plot_item.setXRange(v1, v2, padding=0)
             else:
@@ -469,6 +479,8 @@ class Base1DPlotView(QWidget):
             return
         x_axis = self._get_x_axis()
         if len(x_axis) == 0:
+            self.x_scroll.hide()
+            self.y_scroll.hide()
             return
         self._block_signals = True
 
@@ -488,6 +500,8 @@ class Base1DPlotView(QWidget):
                 self.x_scroll.setValue(int(np.clip(pos, 0, max(0, 1000 - page_step))))
             else:
                 self.x_scroll.hide()
+        else:
+            self.x_scroll.hide()
 
         # Magnitude axis (Y)
         y_min_data, y_max_data = self._get_y_bounds()
@@ -504,6 +518,8 @@ class Base1DPlotView(QWidget):
                 self.y_scroll.setValue(int(np.clip(inv_pos, 0, max(0, 1000 - page_step))))
             else:
                 self.y_scroll.hide()
+        else:
+            self.y_scroll.hide()
 
         self._block_signals = False
 
@@ -515,6 +531,7 @@ class Base1DPlotView(QWidget):
             return
         self._block_signals = True
 
+        src = self.sender() if hasattr(self, "sender") else None
         val_x = self.x_scroll.value()
         val_y = self.y_scroll.value()
 
@@ -528,13 +545,12 @@ class Base1DPlotView(QWidget):
         width = xr[1] - xr[0]
         height = yr[1] - yr[0]
 
-        new_left = x_start + (val_x / 1000.0) * x_total
-        inv_val_y = 1000 - self.y_scroll.pageStep() - val_y
-        new_bottom = y_min_data + (inv_val_y / 1000.0) * y_range_total
-
-        if not self.x_scroll.isHidden():
+        if x_total > 0 and not self.x_scroll.isHidden() and (src is None or src is self.x_scroll):
+            new_left = x_start + (val_x / 1000.0) * x_total
             self.plot_item.setXRange(new_left, new_left + width, padding=0)
-        if not self.y_scroll.isHidden():
+        if y_range_total > 0 and not self.y_scroll.isHidden() and (src is None or src is self.y_scroll):
+            inv_val_y = 1000 - self.y_scroll.pageStep() - val_y
+            new_bottom = y_min_data + (inv_val_y / 1000.0) * y_range_total
             self.plot_item.setYRange(new_bottom, new_bottom + height, padding=0)
 
         self._block_signals = False
@@ -564,7 +580,12 @@ class Base1DPlotView(QWidget):
         for y_label in self.markers_y_endless_dict:
             for m in self.markers_y_endless_dict[y_label]:
                 self.plot_item.removeItem(m)
+                self._marker_age.pop(m, None)
             self.markers_y_endless_dict[y_label].clear()
+
+        if hasattr(self.marker_panel, "_clear_marker_locks"):
+            for lock_mode in (self.primary_mode, "MAG", "FILTER"):
+                self.marker_panel._clear_marker_locks(lock_mode)
 
         self.stats_bounds.clear()
         self.stats_marker_order.clear()
@@ -759,6 +780,8 @@ class Base1DPlotView(QWidget):
 
         x_axis = self._get_x_axis()
         if is_primary:
+            if len(x_axis) == 0:
+                return
             c_min, c_max = float(x_axis[0]), float(x_axis[-1])
             val = max(c_min, min(c_max, v_pos.x()))
         else:
@@ -995,6 +1018,8 @@ class Base1DPlotView(QWidget):
 
             x_axis = self._get_x_axis()
             if is_primary:
+                if len(x_axis) == 0:
+                    return
                 curr_min, curr_max = float(x_axis[0]), float(x_axis[-1])
                 g_prime = max(curr_min, min(curr_max, v_pos.x()))
             else:
@@ -1108,6 +1133,8 @@ class Base1DPlotView(QWidget):
 
         x_axis = self._get_x_axis()
         if is_primary:
+            if len(x_axis) == 0:
+                return
             curr_min, curr_max = float(x_axis[0]), float(x_axis[-1])
             val = max(curr_min, min(curr_max, v_pos.x()))
         else:
@@ -1179,6 +1206,9 @@ class Base1DPlotView(QWidget):
             val = float(sender.text())
             x_axis = self._get_x_axis()
             if is_primary or is_filter:
+                if len(x_axis) == 0:
+                    self.update_marker_info()
+                    return
                 curr_min, curr_max = float(x_axis[0]), float(x_axis[-1])
             else:
                 curr_min, curr_max = self._get_y_bounds()
@@ -1203,7 +1233,7 @@ class Base1DPlotView(QWidget):
                 return
 
             if name.startswith("st_"):
-                if not self.stats_bounds:
+                if not self.stats_bounds or len(x_axis) == 0:
                     return
                 x_min, x_max = float(x_axis[0]), float(x_axis[-1])
                 if "m" in name:
@@ -1455,11 +1485,13 @@ class Base1DPlotView(QWidget):
             prim_endless = self._get_primary_endless_markers()
             for m in prim_endless:
                 self.plot_item.removeItem(m)
+                self._marker_age.pop(m, None)
             prim_endless.clear()
         elif mode == "MAG_ENDLESS":
             active_list = self.markers_y_endless_dict.get(self.y_label_text, [])
             for m in active_list:
                 self.plot_item.removeItem(m)
+                self._marker_age.pop(m, None)
             active_list.clear()
         elif mode == "STATS":
             self.stats_bounds.clear()
@@ -1501,6 +1533,7 @@ class Base1DPlotView(QWidget):
 
         if marker in active_list:
             active_list.remove(marker)
+            self._marker_age.pop(marker, None)
             for i, m in enumerate(active_list):
                 if hasattr(m, "label"):
                     m.label.setFormat(f"M{i+1}")
@@ -1527,7 +1560,7 @@ class Base1DPlotView(QWidget):
 
     def update_grid(self, axis, force=False):
         if not hasattr(self, "_grid_timer"):
-            self._grid_timer = QTimer()
+            self._grid_timer = QTimer(self)
             self._grid_timer.setSingleShot(True)
             self._grid_timer.timeout.connect(self._do_update_grid)
             self._grid_pending_axes = set()

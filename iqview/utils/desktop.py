@@ -212,12 +212,7 @@ def get_icon_path() -> str:
 def _ensure_windows_user_path(directory: str):
     """Checks if directory is on User PATH; if missing, adds it to HKCU\\Environment and broadcasts update."""
     import winreg
-    norm_target = os.path.normpath(directory)
-    
-    # Check current process PATH
-    current_paths = [os.path.normpath(p) for p in os.environ.get("PATH", "").split(";") if p.strip()]
-    if norm_target in current_paths:
-        return
+    norm_target = os.path.normcase(os.path.normpath(directory))
 
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment", 0, winreg.KEY_READ | winreg.KEY_SET_VALUE) as key:
@@ -227,7 +222,7 @@ def _ensure_windows_user_path(directory: str):
                 user_path = ""
                 path_type = winreg.REG_EXPAND_SZ
 
-            existing_dirs = [os.path.normpath(p) for p in user_path.split(";") if p.strip()]
+            existing_dirs = [os.path.normcase(os.path.normpath(p)) for p in user_path.split(";") if p.strip()]
             if norm_target not in existing_dirs:
                 new_path = f"{user_path};{directory}" if user_path.strip() else directory
                 winreg.SetValueEx(key, "Path", 0, path_type, new_path)

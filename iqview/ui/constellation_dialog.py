@@ -85,13 +85,11 @@ class ConstellationView(QWidget):
         self.parent_window = parent_window
         self.settings_mgr = parent_window.settings_mgr if parent_window else None
 
-        # ── Data ────────────────────────────────────────────────────────────
+        # ── Data (slice BEFORE casting to avoid allocating oversized copy) ──
+        if len(samples) > MAX_CONSTELLATION_SAMPLES:
+            samples = samples[:MAX_CONSTELLATION_SAMPLES]
         self._raw_samples = samples.astype(np.complex64) if np.iscomplexobj(samples) else samples.astype(np.float32) + 0j
         self._rate = float(sample_rate)
-
-        # Truncate to max allowed
-        if len(self._raw_samples) > MAX_CONSTELLATION_SAMPLES:
-            self._raw_samples = self._raw_samples[:MAX_CONSTELLATION_SAMPLES]
 
         self._trunc_samples = self._raw_samples   # range-limited sub-segment
         self._trunc_start = 0                     # index into _raw_samples
@@ -242,14 +240,16 @@ class ConstellationView(QWidget):
 
         n = len(self._raw_samples)
         sig_mag = np.abs(self._raw_samples)
-        mx = np.max(sig_mag) if len(sig_mag) else 1.0
+        fin = sig_mag[np.isfinite(sig_mag)] if len(sig_mag) else np.array([], dtype=np.float32)
+        mx = float(np.max(fin)) if len(fin) else 1.0
         if mx < 1e-12:
             mx = 1.0
         norm = sig_mag / mx
 
         self._mini_curve = pg.PlotDataItem(
             np.arange(n, dtype=np.float32), norm,
-            pen=pg.mkPen('#0072BD', width=0.5)
+            pen=pg.mkPen('#0072BD', width=0.5),
+            connect='finite',
         )
         self._mini_item.addItem(self._mini_curve)
         self._mini_item.setXRange(0, n, padding=0)
@@ -427,7 +427,7 @@ class ConstellationView(QWidget):
         self._spin_f_coarse.setSingleStep(max(0.1, round(max_f_coarse / 100.0, 1)))
         self._spin_f_coarse.setDecimals(1)
         self._spin_f_coarse.setSuffix(" Hz")
-        self._spin_f_coarse.setFixedWidth(105)
+        self._spin_f_coarse.setMinimumWidth(125)
 
         row_fc = QHBoxLayout()
         row_fc.addWidget(self._sld_f_coarse)
@@ -441,7 +441,7 @@ class ConstellationView(QWidget):
         self._spin_f_medium.setSingleStep(max(0.01, round(max_f_medium / 100.0, 3)))
         self._spin_f_medium.setDecimals(3 if max_f_medium < 100 else 1)
         self._spin_f_medium.setSuffix(" Hz")
-        self._spin_f_medium.setFixedWidth(105)
+        self._spin_f_medium.setMinimumWidth(125)
 
         row_fm = QHBoxLayout()
         row_fm.addWidget(self._sld_f_medium)
@@ -455,7 +455,7 @@ class ConstellationView(QWidget):
         self._spin_f_fine.setSingleStep(max(0.0001, round(max_f_fine / 100.0, 5)))
         self._spin_f_fine.setDecimals(5 if max_f_fine < 1 else 3)
         self._spin_f_fine.setSuffix(" Hz")
-        self._spin_f_fine.setFixedWidth(105)
+        self._spin_f_fine.setMinimumWidth(135)
 
         row_ff = QHBoxLayout()
         row_ff.addWidget(self._sld_f_fine)
@@ -475,7 +475,7 @@ class ConstellationView(QWidget):
         self._sld_f_fine.valueChanged.connect(self._on_freq_fine_slider)
         self._spin_f_fine.valueChanged.connect(self._on_freq_fine_spin)
 
-        grp_freq.setMinimumWidth(220)
+        grp_freq.setMinimumWidth(260)
         ctrl.addWidget(grp_freq)
 
         # ── 4. Signal Info Panel ────────────────────────────────────────────
@@ -543,8 +543,7 @@ class ConstellationView(QWidget):
         if self._updating: return
         self._downsample_factor = max(1, val)
         self._updating = True
-        if self._downsample_factor <= self._sld_downsample.maximum():
-            self._sld_downsample.setValue(self._downsample_factor)
+        self._sld_downsample.setValue(min(self._downsample_factor, self._sld_downsample.maximum()))
         self._updating = False
         self._sync_offset_bounds()
         self._update_info_panel()
@@ -556,6 +555,7 @@ class ConstellationView(QWidget):
         self._updating = True
         self._spin_offset.setValue(self._sample_offset)
         self._updating = False
+        self._update_info_panel()
         self._schedule_update()
 
     def _on_offset_spin(self, val: int):
@@ -564,6 +564,7 @@ class ConstellationView(QWidget):
         self._updating = True
         self._sld_offset.setValue(self._sample_offset)
         self._updating = False
+        self._update_info_panel()
         self._schedule_update()
 
     # Phase slots
@@ -706,6 +707,15 @@ class ConstellationView(QWidget):
 
     def _on_handle_moved(self):
         n = len(self._raw_samples)
+        if n == 0:
+            self._trunc_start = 0
+            self._trunc_end = 0
+            self._trunc_samples = self._raw_samples
+            self._shade_left.setRegion([0, 0])
+            self._shade_right.setRegion([0, 0])
+            self._update_info_panel()
+            self._schedule_update()
+            return
         h1 = max(0, min(n - 1, int(round(self._handle1.value()))))
         h2 = max(1, min(n, int(round(self._handle2.value()))))
         lo, hi = min(h1, h2), max(h1, h2)
@@ -720,6 +730,7 @@ class ConstellationView(QWidget):
         self._shade_left.setRegion([0, lo])
         self._shade_right.setRegion([hi, n])
 
+        self._update_info_panel()
         self._schedule_update()
 
     # ── Info Panel Update ────────────────────────────────────────────────────
@@ -731,7 +742,9 @@ class ConstellationView(QWidget):
         ts = 1.0 / br if br > 0 else float('inf')
         tot_phase = self._phase_coarse + self._phase_fine
         tot_freq = self._freq_coarse + self._freq_medium + self._freq_fine
-        num_symbols = len(self._trunc_samples) // n
+        eff_off = min(max(0, int(self._sample_offset)), n - 1)
+        seg_len = len(self._trunc_samples)
+        num_symbols = (seg_len - eff_off + n - 1) // n if seg_len > eff_off else 0
 
         def _fmt_freq(f):
             if abs(f) >= 1e9:   return f"{f/1e9:.4g} GHz"

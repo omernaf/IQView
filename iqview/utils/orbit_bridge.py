@@ -487,12 +487,26 @@ def find_orbit_command(custom_cmd: str = "") -> Optional[List[str]]:
     """
     custom = (custom_cmd or "").strip()
     if custom:
-        norm_custom = os.path.normpath(os.path.abspath(custom))
-        if os.path.isfile(norm_custom):
-            return [norm_custom]
-        resolved = shutil.which(custom)
+        import shlex
+        try:
+            tokens = shlex.split(custom, posix=(os.name != "nt"))
+        except ValueError:
+            tokens = [custom]
+        tokens = [t.strip('"') if (os.name == "nt" and len(t) >= 2 and t[0] == '"' and t[-1] == '"') else t for t in tokens if t]
+        if not tokens:
+            return None
+        head, tail = tokens[0], tokens[1:]
+        norm_head = os.path.normpath(os.path.abspath(head))
+        if os.path.isfile(norm_head):
+            return [norm_head, *tail]
+        resolved = shutil.which(head)
         if resolved:
-            return [os.path.normpath(os.path.abspath(resolved))]
+            return [os.path.normpath(os.path.abspath(resolved)), *tail]
+        # Also allow a bare unquoted path containing spaces (e.g. C:\Program Files\OrBit\orbit.exe)
+        stripped_full = custom.strip('"')
+        norm_full = os.path.normpath(os.path.abspath(stripped_full))
+        if os.path.isfile(norm_full):
+            return [norm_full]
         return None
 
     candidates = ("orbitw", "orbit") if os.name == "nt" else ("orbit", "orbitw")

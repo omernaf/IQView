@@ -22,8 +22,8 @@ PLUGIN_DESCRIPTION = (
     "power in that band, and draws a Y-region with both values."
 )
 PLUGIN_CATEGORY = "Analysis"
-PLUGIN_NEEDS_WIDEBAND_IQ = True
-# One spectrum of the full scope. Chunked runs would emit a region per chunk.
+PLUGIN_NEEDS_WIDEBAND_IQ = False
+# Streams via info.iter_batches() to keep memory bounded and emit one Y-region.
 PLUGIN_BATCH_SECONDS = None
 
 PLUGIN_DOC = """# Occupied Bandwidth
@@ -122,6 +122,32 @@ def _segment_count(n: int, nperseg: int, step: int) -> int:
     return int(count)
 
 
+def _accumulate_welch(
+    iq: np.ndarray,
+    nperseg: int,
+    window: np.ndarray,
+    acc: np.ndarray,
+    info: PluginContext | None = None,
+    progress_cb=None,
+) -> tuple[int, bool]:
+    """Accumulate periodograms of `iq` into `acc`. Returns (count, cancelled)."""
+    noverlap = nperseg // 2
+    step = max(1, nperseg - noverlap)
+    count = 0
+    n_seg = _segment_count(len(iq), nperseg, step)
+    report_every = max(1, n_seg // 20)
+
+    for start in _segment_starts(len(iq), nperseg, step):
+        if info is not None and info.is_cancelled():
+            return count, True
+        seg = np.asarray(iq[start : start + nperseg], dtype=np.complex128)
+        acc += np.abs(np.fft.fft(seg * window)) ** 2
+        count += 1
+        if progress_cb is not None and (count % report_every == 0 or count == n_seg):
+            progress_cb(count, n_seg)
+    return count, False
+
+
 def _average_psd(iq: np.ndarray, fs: float, nperseg: int, info: PluginContext | None):
     """
     Two-sided Welch PSD in V²/Hz, frequencies shifted to [-fs/2, fs/2).
@@ -129,26 +155,61 @@ def _average_psd(iq: np.ndarray, fs: float, nperseg: int, info: PluginContext | 
     Scale is `|FFT|² / (fs · Σ w²)` with a periodic Hann window, matching
     `scipy.signal.welch(..., window="hann", scaling="density", detrend=False)`.
     """
-    noverlap = nperseg // 2
-    step = max(1, nperseg - noverlap)
     window = hann(nperseg, sym=False).astype(np.float64)
     win_sum2 = float(np.sum(window * window))
     scale = fs * max(win_sum2, 1e-30)
+    acc = np.zeros(nperseg, dtype=np.float64)
 
+    def _prog(c: int, n_s: int) -> None:
+        if info is not None:
+            pct = 5.0 + 75.0 * (c / float(n_s))
+            info.progress(pct, f"Averaging spectrum {c}/{n_s}…")
+
+    count, cancelled = _accumulate_welch(iq, nperseg, window, acc, info=info, progress_cb=_prog)
+    if cancelled or count < 1:
+        return None
+
+    pxx = np.fft.fftshift(acc / (float(count) * scale))
+    freqs = np.fft.fftshift(np.fft.fftfreq(nperseg, d=1.0 / fs))
+    return freqs, pxx
+
+
+def _average_psd_streaming(fs: float, info: PluginContext) -> tuple[np.ndarray, np.ndarray] | None:
+    """Stream `[info.t_start, info.t_end]` via `info.iter_batches()` into one Welch PSD."""
+    total_span = max(0.0, float(info.t_end) - float(info.t_start))
+    est_samples = int(round(total_span * fs))
+    if est_samples < _MIN_SAMPLES:
+        return None
+
+    nperseg = _choose_nperseg(est_samples)
+    if nperseg < _MIN_SAMPLES:
+        return None
+
+    window = hann(nperseg, sym=False).astype(np.float64)
+    win_sum2 = float(np.sum(window * window))
+    scale = fs * max(win_sum2, 1e-30)
     acc = np.zeros(nperseg, dtype=np.float64)
     count = 0
-    n_seg = _segment_count(len(iq), nperseg, step)
-    report_every = max(1, n_seg // 20)
 
-    for start in _segment_starts(len(iq), nperseg, step):
-        if info is not None and info.is_cancelled():
+    batch_samples = max(nperseg * 4, 1_000_000)
+    batch_dur = max(float(nperseg) / fs, min(2.0, batch_samples / fs))
+    overlap_s = (nperseg // 2) / fs
+    if overlap_s >= batch_dur * 0.9:
+        overlap_s = 0.0
+
+    for chunk, _t0, _t1 in info.iter_batches(duration_s=batch_dur, overlap_s=overlap_s, update_progress=True):
+        if info.is_cancelled():
             return None
-        seg = np.asarray(iq[start : start + nperseg], dtype=np.complex128)
-        acc += np.abs(np.fft.fft(seg * window)) ** 2
-        count += 1
-        if info is not None and (count % report_every == 0 or count == n_seg):
-            pct = 5.0 + 75.0 * (count / float(n_seg))
-            info.progress(pct, f"Averaging spectrum {count}/{n_seg}…")
+        arr = np.asarray(chunk).ravel()
+        if len(arr) < nperseg:
+            continue
+        if not np.all(np.isfinite(arr)):
+            info.error("Occupied Bandwidth: samples contain non-finite values.")
+            return None
+        c, cancelled = _accumulate_welch(arr, nperseg, window, acc, info=info)
+        if cancelled:
+            return None
+        count += c
 
     if count < 1:
         return None
@@ -158,37 +219,26 @@ def _average_psd(iq: np.ndarray, fs: float, nperseg: int, info: PluginContext | 
     return freqs, pxx
 
 
-def _measure_occupied_bandwidth(
-    iq: np.ndarray,
+def _measure_obw_from_psd(
+    freqs: np.ndarray,
+    pxx: np.ndarray,
     fs: float,
     fc: float,
     f_start: float,
     f_end: float,
     obw_percent: float = 99.0,
     subtract_noise: bool = True,
-    info: PluginContext | None = None,
 ) -> dict | None:
-    """
-    Occupied bandwidth and integrated power of `iq`.
-
-    Returns absolute-Hz edges plus power, or None when the buffer or the
-    in-scope spectrum is too short, or when the user cancels.
-    """
-    n = int(len(iq))
-    nperseg = _choose_nperseg(n)
+    """Compute OBW and integrated power from a shifted two-sided PSD."""
+    nperseg = int(len(pxx))
     if nperseg < _MIN_SAMPLES or fs <= 0.0:
         return None
-
-    averaged = _average_psd(iq, fs, nperseg, info)
-    if averaged is None:
-        return None
-    freqs, pxx = averaged
 
     f_lo_scope = float(min(f_start, f_end))
     f_hi_scope = float(max(f_start, f_end))
     f_abs = freqs + float(fc)
     scope_bw = f_hi_scope - f_lo_scope
-    full_band = scope_bw <= 0.0 or scope_bw >= fs * 0.98
+    full_band = scope_bw <= 0.0
 
     if full_band:
         band_abs = f_abs
@@ -266,6 +316,37 @@ def _measure_occupied_bandwidth(
     }
 
 
+def _measure_occupied_bandwidth(
+    iq: np.ndarray,
+    fs: float,
+    fc: float,
+    f_start: float,
+    f_end: float,
+    obw_percent: float = 99.0,
+    subtract_noise: bool = True,
+    info: PluginContext | None = None,
+) -> dict | None:
+    """
+    Occupied bandwidth and integrated power of `iq`.
+
+    Returns absolute-Hz edges plus power, or None when the buffer or the
+    in-scope spectrum is too short, or when the user cancels.
+    """
+    n = int(len(iq))
+    nperseg = _choose_nperseg(n)
+    if nperseg < _MIN_SAMPLES or fs <= 0.0:
+        return None
+
+    averaged = _average_psd(iq, fs, nperseg, info)
+    if averaged is None:
+        return None
+    freqs, pxx = averaged
+    return _measure_obw_from_psd(
+        freqs, pxx, fs=fs, fc=fc, f_start=f_start, f_end=f_end,
+        obw_percent=obw_percent, subtract_noise=subtract_noise,
+    )
+
+
 def _fmt_hz(hz: float) -> str:
     return f"{hz:,.1f} Hz"
 
@@ -281,17 +362,6 @@ def _shape_name(overlay) -> str:
 
 def run(samples: np.ndarray, info: PluginContext) -> PluginResult:
     result = PluginResult()
-    if samples is None or len(samples) < _MIN_SAMPLES:
-        result.log("Occupied Bandwidth: need at least 32 samples.")
-        return result
-
-    iq = np.asarray(samples)
-    if iq.ndim != 1:
-        result.log("Occupied Bandwidth: samples must be a 1-D complex array.")
-        return result
-    if not np.all(np.isfinite(iq)):
-        result.log("Occupied Bandwidth: samples contain non-finite values.")
-        return result
 
     fs = float(info.sample_rate)
     fc = float(info.center_freq)
@@ -305,17 +375,50 @@ def run(samples: np.ndarray, info: PluginContext) -> PluginResult:
     if info.is_cancelled():
         return result
 
-    info.progress(5, "Computing power spectrum over the full sample…")
-    measured = _measure_occupied_bandwidth(
-        iq,
-        fs=fs,
-        fc=fc,
-        f_start=float(info.f_start),
-        f_end=float(info.f_end),
-        obw_percent=obw_percent,
-        subtract_noise=subtract_noise,
-        info=info,
-    )
+    use_stream = (samples is None or len(samples) == 0) and getattr(info, "_extract_iq_cb", None) is not None
+    if use_stream:
+        info.progress(5, "Streaming power spectrum over the full scope…")
+        averaged = _average_psd_streaming(fs=fs, info=info)
+        if info.is_cancelled():
+            return result
+        if averaged is None:
+            result.log("Occupied Bandwidth: need at least 32 valid samples in scope.")
+            return result
+        freqs, pxx = averaged
+        measured = _measure_obw_from_psd(
+            freqs,
+            pxx,
+            fs=fs,
+            fc=fc,
+            f_start=float(info.f_start),
+            f_end=float(info.f_end),
+            obw_percent=obw_percent,
+            subtract_noise=subtract_noise,
+        )
+    else:
+        if samples is None or len(samples) < _MIN_SAMPLES:
+            result.log("Occupied Bandwidth: need at least 32 samples.")
+            return result
+
+        iq = np.asarray(samples)
+        if iq.ndim != 1:
+            result.log("Occupied Bandwidth: samples must be a 1-D complex array.")
+            return result
+        if not np.all(np.isfinite(iq)):
+            result.log("Occupied Bandwidth: samples contain non-finite values.")
+            return result
+
+        info.progress(5, "Computing power spectrum over the full sample…")
+        measured = _measure_occupied_bandwidth(
+            iq,
+            fs=fs,
+            fc=fc,
+            f_start=float(info.f_start),
+            f_end=float(info.f_end),
+            obw_percent=obw_percent,
+            subtract_noise=subtract_noise,
+            info=info,
+        )
     if info.is_cancelled():
         return result
     if measured is None:

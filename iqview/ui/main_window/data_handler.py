@@ -255,16 +255,18 @@ class DataHandlerMixin:
         # Check relative time bounds from multi_row_view
         rel_start, rel_end = getattr(self.multi_row_view, '_current_rel_time', (0.0, 1.0))
 
-        zoomed_start_sample = base_start + int(round(rel_start * base_spr))
+        total_samples = max(0, int(self.get_total_samples()))
+        zoomed_start_sample = max(0, base_start + int(round(rel_start * base_spr)))
+        if total_samples > 0:
+            zoomed_start_sample = min(zoomed_start_sample, total_samples - 1)
         zoomed_spr          = max(1, int(round((rel_end - rel_start) * base_spr)))
 
         self._multirow_start_sample   = zoomed_start_sample
         self._multirow_samples_per_row = zoomed_spr
 
         # 300% buffer (100% left, 100% visible, 100% right) for seamless dragging
-        total_samples = self.get_total_samples()
         read_start_sample = max(0, zoomed_start_sample - zoomed_spr)
-        read_spr          = min(total_samples - read_start_sample, zoomed_spr * 3)
+        read_spr          = max(1, min(max(0, total_samples - read_start_sample), zoomed_spr * 3))
 
         # Filter frequencies
         f_min, f_max = self.get_active_filter_bounds()
@@ -494,7 +496,24 @@ class DataHandlerMixin:
         )
 
         duration = t_end - t_start
-        if duration <= 0:
+        if duration <= 0 or spectrogram is None or getattr(spectrogram, 'size', 0) == 0:
+            if self.is_first_load:
+                self.time_duration = 0.0
+                self.total_samples_in_cache = 0
+                self.full_spectrogram_cache = None
+                sv = getattr(self, 'spectrogram_view', None)
+                if sv is not None:
+                    sv._last_spectrogram = None
+                    sv.full_t_range = (0.0, 0.0)
+                    sv.full_f_range = (self.fc - self.rate / 2, self.fc + self.rate / 2)
+                    if hasattr(sv, 'img'):
+                        sv.img.clear()
+                    if hasattr(sv, '_empty_text_item'):
+                        sv._empty_text_item.setVisible(True)
+                        if hasattr(sv, '_recenter_empty_prompt'):
+                            sv._recenter_empty_prompt()
+                self.is_first_load = False
+                self.update_marker_info()
             return
 
         # On first load: store the full file duration so markers/scrollbars work
@@ -530,16 +549,20 @@ class DataHandlerMixin:
         spr           = getattr(self, '_multirow_samples_per_row', 0)
         period        = getattr(self, '_multirow_period', 0)
 
+        total_samples = max(0, int(self.get_total_samples()))
         # Guard: auto-compute missing values
         if spr <= 0:
-            total = self.get_total_samples()
-            spr   = max(1, total // max(num_rows, 1))
+            spr   = max(1, total_samples // max(num_rows, 1))
         if period <= 0:
             period = spr
 
-        total_samples = self.get_total_samples()
+        start_sample = max(0, int(start_sample))
+        if total_samples > 0:
+            start_sample = min(start_sample, total_samples - 1)
+        self._multirow_start_sample = start_sample
+
         read_start_sample = max(0, start_sample - spr)
-        read_spr          = min(total_samples - read_start_sample, spr * 3)
+        read_spr          = max(1, min(max(0, total_samples - read_start_sample), spr * 3))
 
         # Filter frequency offsets (relative to fc)
         f_min, f_max = self.get_active_filter_bounds()

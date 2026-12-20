@@ -12,6 +12,7 @@ from __future__ import annotations
 import numpy as np
 from scipy import fft as sp_fft
 from scipy import ndimage as sp_ndimage
+from scipy import signal as sp_signal
 
 from iqview import PluginResult
 from iqview.overlays import Rect
@@ -193,6 +194,9 @@ def run(samples: np.ndarray, info) -> PluginResult:
         return result
 
     fs = float(info.fs)
+    if fs <= 0.0:
+        result.error("Invalid sample rate (fs <= 0).")
+        return result
     fc = float(info.fc)
     t_start = float(info.t_start)
     f_start = float(info.f_start)
@@ -200,6 +204,9 @@ def run(samples: np.ndarray, info) -> PluginResult:
 
     params = info.params
     threshold_db     = float(params.get("threshold_db", 8.0))
+    if not np.isfinite(threshold_db):
+        threshold_db = 8.0
+    threshold_db     = float(np.clip(threshold_db, -200.0, 200.0))
     min_duration_ms  = max(0.0, float(params.get("min_duration_ms", 0.2)))
     min_gap_ms       = max(0.0, float(params.get("min_gap_ms", 0.1)))
     smooth_window_us = max(1.0, float(params.get("smooth_window_us", 50.0)))
@@ -208,6 +215,13 @@ def run(samples: np.ndarray, info) -> PluginResult:
     debug            = bool(params.get("debug", False))
 
     work_iq = np.asarray(samples, dtype=np.complex64)
+    is_real_capture = (not np.iscomplexobj(samples)) or (
+        bool(np.any(work_iq.real)) and not bool(np.any(work_iq.imag))
+    )
+    if is_real_capture:
+        n_orig = len(work_iq)
+        n_fast = sp_fft.next_fast_len(n_orig)
+        work_iq = sp_signal.hilbert(work_iq.real.astype(np.float32), N=n_fast)[:n_orig].astype(np.complex64)
     info.progress(10, "Extracting active frequency band…")
     sub_iq, sub_fs, sub_fc = _extract_subband(work_iq, fs, fc, f_start, f_end)
     n_samples = len(sub_iq)

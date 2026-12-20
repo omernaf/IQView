@@ -235,19 +235,17 @@ class PluginStudioDialog(QDialog):
         left_layout.setContentsMargins(0, 0, 4, 0)
         left_layout.setSpacing(6)
 
-        filter_row = QHBoxLayout()
         self.ed_search = QLineEdit()
         self.ed_search.setPlaceholderText("Search plugins…")
+        self.ed_search.setClearButtonEnabled(True)
         self.ed_search.textChanged.connect(lambda _: self._populate_manage_list())
+        left_layout.addWidget(self.ed_search)
 
         self.cb_filter_type = QComboBox()
         self.cb_filter_type.setIconSize(QSize(13, 13))
         self.cb_filter_type.setToolTip("Filter plugins by category or favorites")
         self.cb_filter_type.currentIndexChanged.connect(lambda _: self._populate_manage_list())
-
-        filter_row.addWidget(self.ed_search, 1)
-        filter_row.addWidget(self.cb_filter_type)
-        left_layout.addLayout(filter_row)
+        left_layout.addWidget(self.cb_filter_type)
 
         self.list_manage_plugins = QTreeWidget()
         self.list_manage_plugins.setHeaderHidden(True)
@@ -526,21 +524,30 @@ class PluginStudioDialog(QDialog):
 
         # Name, Category, Description row
         fields_row = QHBoxLayout()
+        fields_row.setSpacing(6)
         fields_row.addWidget(QLabel("Name:"))
         self.ed_chain_name = QLineEdit("Custom Detection & Demod Chain")
-        self.ed_chain_name.setMinimumWidth(200)
+        self.ed_chain_name.setMinimumWidth(140)
         fields_row.addWidget(self.ed_chain_name, 2)
 
+        fields_row.addSpacing(4)
         fields_row.addWidget(QLabel("Category:"))
         self.ed_chain_category = QComboBox()
         self.ed_chain_category.setEditable(True)
+        self.ed_chain_category.setSizeAdjustPolicy(
+            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
+        )
+        self.ed_chain_category.setMinimumContentsLength(10)
         self.ed_chain_category.addItems(list(PLUGIN_CATEGORY_ORDER) + ["Chains", "Custom"])
         self.ed_chain_category.setCurrentText("Chains")
-        self.ed_chain_category.setMinimumWidth(130)
+        self.ed_chain_category.setMinimumWidth(120)
+        self.ed_chain_category.setMaximumWidth(200)
         fields_row.addWidget(self.ed_chain_category, 1)
 
+        fields_row.addSpacing(4)
         fields_row.addWidget(QLabel("Description:"))
         self.ed_chain_desc = QLineEdit("Multi-step RF detection and analysis pipeline.")
+        self.ed_chain_desc.setMinimumWidth(140)
         fields_row.addWidget(self.ed_chain_desc, 3)
         meta_vbox.addLayout(fields_row)
 
@@ -740,6 +747,8 @@ class PluginStudioDialog(QDialog):
         self.tbl_tpl_params.setHorizontalHeaderLabels(["Key", "Type", "Default", "Label", "Tooltip"])
         self.tbl_tpl_params.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
         self.tbl_tpl_params.horizontalHeader().setStretchLastSection(True)
+        self.tbl_tpl_params.setColumnWidth(0, 128)
+        self.tbl_tpl_params.setColumnWidth(1, 60)
         self.tbl_tpl_params.itemChanged.connect(lambda _: self._update_template_code_preview())
         param_layout.addWidget(self.tbl_tpl_params, 1)
 
@@ -1302,6 +1311,8 @@ class PluginStudioDialog(QDialog):
                     tc = c
                 typed_choices.append(tc)
                 w.addItem(str(c), userData=tc)
+            if bool(spec.get("editable", False)):
+                w.setEditable(True)
             matched = False
             if val is not None:
                 for idx, tc in enumerate(typed_choices):
@@ -1315,7 +1326,9 @@ class PluginStudioDialog(QDialog):
                             w.setCurrentIndex(idx)
                             matched = True
                             break
-            if not matched and typed_choices:
+            if not matched and w.isEditable() and val is not None:
+                w.setCurrentText(str(val))
+            elif not matched and typed_choices:
                 w.setCurrentIndex(0)
         elif ptype == "int":
             w = ScientificNumberEdit(
@@ -1371,6 +1384,13 @@ class PluginStudioDialog(QDialog):
         if isinstance(w, QCheckBox):
             return w.isChecked()
         if isinstance(w, QComboBox):
+            if w.isEditable():
+                txt = w.currentText()
+                idx = w.currentIndex()
+                if idx >= 0 and w.itemText(idx) == txt:
+                    data = w.itemData(idx)
+                    return data if data is not None else txt
+                return txt
             data = w.currentData()
             return data if data is not None else w.currentText()
         if isinstance(w, QLineEdit):
@@ -1518,11 +1538,13 @@ class PluginStudioDialog(QDialog):
             for key, spec in params_spec.items():
                 if not isinstance(spec, dict):
                     spec = {"type": type(spec).__name__, "default": spec, "label": key}
-                lbl = str(spec.get("label", key))
-                ptype = str(spec.get("type", "str"))
-                def_val = str(spec.get("default", ""))
-                tip = str(spec.get("tooltip", "") or "—")
-                rows_md.append(f"| **{lbl}** (`{key}`) | `{ptype}` | `{def_val}` | {tip} |")
+                def _esc_md(s: str) -> str:
+                    return str(s).replace("|", "\\|").replace("\r\n", " ").replace("\n", " ").replace("\r", " ")
+                lbl = _esc_md(spec.get("label", key))
+                ptype = _esc_md(spec.get("type", "str"))
+                def_val = _esc_md(spec.get("default", ""))
+                tip = _esc_md(spec.get("tooltip", "") or "—")
+                rows_md.append(f"| **{lbl}** (`{_esc_md(key)}`) | `{ptype}` | `{def_val}` | {tip} |")
 
             table_md = (
                 "### Parameters Reference\n\n"
@@ -1847,7 +1869,7 @@ class PluginStudioDialog(QDialog):
             return
         loaded_name = self.parent_window._load_plugin_from_path(path)
         if not loaded_name:
-            QMessageBox.warning(self, "Load Failed", f"Could not load plugin from:\n{path}")
+            # _load_plugin_from_path already displays an error dialog on failure
             return
         info = self.parent_window._loaded_plugins.get(loaded_name)
         if not info or info.get("chain") is None:
@@ -2121,8 +2143,15 @@ class PluginStudioDialog(QDialog):
         )
         if not path:
             return
-        with open(path, "w", encoding="utf-8") as f:
-            f.write(code)
+        try:
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(code)
+        except OSError as exc:
+            QMessageBox.critical(
+                self, "Save Error",
+                f"Could not save plugin file to:\n{path}\n\n{exc}"
+            )
+            return
 
         # Update saved session parameters so stale params from old saves don't resurrect
         params_spec = chain.get_combined_params_spec()
@@ -2239,11 +2268,23 @@ class PluginStudioDialog(QDialog):
         cat = self.ed_tpl_category.currentText().strip() or "Custom"
         desc = self.ed_tpl_desc.text().strip() or ""
 
+        import keyword as _kw
         params_dict_lines = ["PLUGIN_PARAMS = {"]
         param_reads = []
         doc_table_rows = []
+        used_vars = set()
         for r in range(self.tbl_tpl_params.rowCount()):
-            key = (self.tbl_tpl_params.item(r, 0).text() if self.tbl_tpl_params.item(r, 0) else f"p{r}").strip()
+            raw_key = (self.tbl_tpl_params.item(r, 0).text() if self.tbl_tpl_params.item(r, 0) else f"p{r}").strip()
+            key = raw_key or f"p{r}"
+            var_name = re.sub(r"[^0-9a-zA-Z_]", "_", key)
+            if not var_name or var_name[0].isdigit() or _kw.iskeyword(var_name):
+                var_name = f"p_{var_name or r}"
+            base_var = var_name
+            suf = 2
+            while var_name in used_vars:
+                var_name = f"{base_var}_{suf}"
+                suf += 1
+            used_vars.add(var_name)
             ptype = (self.tbl_tpl_params.item(r, 1).text() if self.tbl_tpl_params.item(r, 1) else "float").strip()
             def_raw = (self.tbl_tpl_params.item(r, 2).text() if self.tbl_tpl_params.item(r, 2) else "0").strip()
             label = (self.tbl_tpl_params.item(r, 3).text() if self.tbl_tpl_params.item(r, 3) else key).strip()
@@ -2271,7 +2312,7 @@ class PluginStudioDialog(QDialog):
             params_dict_lines.append(
                 f"    {key!r}: {{\"type\": {ptype!r}, \"default\": {def_repr}, \"label\": {label!r}, \"tooltip\": {tip!r}}},"
             )
-            param_reads.append(f"    {key} = {cast_fn}(info.params.get({key!r}, {def_repr}))")
+            param_reads.append(f"    {var_name} = {cast_fn}(info.params.get({key!r}, {def_repr}))")
             doc_table_rows.append(
                 f"| **{label}** (`{key}`) | `{ptype}` | `{def_repr}` | {tip or '—'} |"
             )
@@ -2412,7 +2453,10 @@ class PluginStudioDialog(QDialog):
     return result
 """
 
-        code = f'''"""Custom IQView Plugin: {name}"""
+        safe_doc_name = name.replace('"""', r'\"\"\"')
+        safe_doc_desc = desc.replace('"""', r'\"\"\"')
+        safe_doc_params = doc_params_section.replace('"""', r'\"\"\"')
+        code = f'''"""Custom IQView Plugin: {safe_doc_name}"""
 
 import numpy as np
 from iqview import PluginResult
@@ -2423,13 +2467,13 @@ PLUGIN_DESCRIPTION = {desc!r}
 PLUGIN_CATEGORY = {cat!r}
 {extra_flags}
 
-PLUGIN_DOC = """# {name}
+PLUGIN_DOC = """# {safe_doc_name}
 
-{desc}
+{safe_doc_desc}
 
 {doc_op_section}
 
-{doc_params_section}
+{safe_doc_params}
 """
 
 {params_block}
@@ -2513,8 +2557,15 @@ PLUGIN_DOC = """# {name}
         )
         if not path:
             return
-        with open(path, "w", encoding="utf-8") as f:
-            f.write(code)
+        try:
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(code)
+        except OSError as exc:
+            QMessageBox.critical(
+                self, "Save Error",
+                f"Could not save plugin file to:\n{path}\n\n{exc}"
+            )
+            return
 
         loaded_name = self.parent_window._load_plugin_from_path(path)
         if loaded_name:

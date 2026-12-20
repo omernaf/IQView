@@ -157,7 +157,8 @@ class FrequencyDomainView(Base1DPlotView):
         self.x_scroll = QScrollBar(Qt.Orientation.Horizontal)
         self.y_scroll = QScrollBar(Qt.Orientation.Vertical)
         
-        scrollbar_style = get_scrollbar_stylesheet(get_palette(self.settings_mgr.get("ui/theme", "Dark")))
+        theme_init = self.settings_mgr.get("ui/theme", "Dark") if self.settings_mgr else "Dark"
+        scrollbar_style = get_scrollbar_stylesheet(get_palette(theme_init))
         self.x_scroll.setStyleSheet(scrollbar_style)
         self.y_scroll.setStyleSheet(scrollbar_style)
         
@@ -416,6 +417,11 @@ class FrequencyDomainView(Base1DPlotView):
         """Perform FFT processing on the sample segment using signal length N."""
         src = self.get_processed_samples()
         if len(src) == 0:
+            self.fft_data = np.array([], dtype=np.complex128)
+            self.fft_freq_axis = np.array([], dtype=np.float64)
+            self.freq_axis = self.fft_freq_axis
+            self.current_plot_data = np.array([], dtype=np.float64)
+            self.y_label_text = getattr(self, 'y_label_text', 'magnitude')
             return
 
         operator = self.operator_combo.currentText()
@@ -423,15 +429,21 @@ class FrequencyDomainView(Base1DPlotView):
             src, self.rate, self.center_freq, operator
         )
         self.freq_axis = self.fft_freq_axis
-        self.stats_region.setBounds([self.freq_axis[0], self.freq_axis[-1]])
-        if hasattr(self, 'filter_region'):
-            self.filter_region.setBounds([self.freq_axis[0], self.freq_axis[-1]])
+        if len(self.freq_axis) > 0:
+            self.stats_region.setBounds([self.freq_axis[0], self.freq_axis[-1]])
+            if hasattr(self, 'filter_region'):
+                self.filter_region.setBounds([self.freq_axis[0], self.freq_axis[-1]])
 
         self.current_plot_data = np.nan_to_num(np.abs(self.fft_data), nan=0.0, posinf=1e-15, neginf=0.0)
         self.y_label_text = "magnitude"
 
 
     def rebuild_plot_buttons(self):
+        prev_key = None
+        for btn in self.plot_buttons:
+            if btn.isChecked():
+                prev_key = btn.property("mode_key") or btn.text()
+                break
         for btn in self.plot_buttons:
             self.mode_group.removeButton(btn)
             self.plot_buttons_layout.removeWidget(btn)
@@ -482,7 +494,10 @@ class FrequencyDomainView(Base1DPlotView):
                 self.plot_buttons_layout.addWidget(btn)
                 btn.clicked.connect(target_fn)
                 self.plot_buttons.append(btn)
-                if i == 0: btn.setChecked(True)
+                if prev_key is not None and resolved_name == prev_key:
+                    btn.setChecked(True)
+                elif prev_key is None and i == 0:
+                    btn.setChecked(True)
         
         self.update_button_tooltips()
 
@@ -641,7 +656,7 @@ class FrequencyDomainView(Base1DPlotView):
             self.filter_line.setZValue(9)
         self.plot_item.getAxis('left').setLabel(y_label)
         
-        theme = self.settings_mgr.get("ui/theme", "Dark")
+        theme = self.settings_mgr.get("ui/theme", "Dark") if self.settings_mgr else "Dark"
         p = get_palette(theme)
         pen = pg.mkPen('#0072BD', width=0.5)
         curve = self.plot_item.plot(freqs, data, pen=pen)
@@ -744,7 +759,7 @@ class FrequencyDomainView(Base1DPlotView):
             self.filter_line.setZValue(9)
         self.plot_item.getAxis('left').setLabel(y_label)
         
-        theme = self.settings_mgr.get("ui/theme", "Dark")
+        theme = self.settings_mgr.get("ui/theme", "Dark") if self.settings_mgr else "Dark"
         p = get_palette(theme)
         pen = pg.mkPen('#0072BD', width=0.5)
         curve = self.plot_item.plot(self.fft_freq_axis, data, pen=pen)
@@ -777,7 +792,10 @@ class FrequencyDomainView(Base1DPlotView):
             self.plot_item.addItem(m)
 
         # Defensive check for y_min, y_max
-        f_start, f_end = float(self.freq_axis[0]), float(self.freq_axis[-1])
+        if len(self.freq_axis) > 0:
+            f_start, f_end = float(self.freq_axis[0]), float(self.freq_axis[-1])
+        else:
+            f_start, f_end = self.center_freq - self.rate / 2.0, self.center_freq + self.rate / 2.0
         y_min_lim, y_max_lim, y_auto_min, y_auto_max = self._compute_y_range_for_view(
             self.freq_axis, data, default_min=0.0, default_max=1.0
         )
@@ -794,13 +812,15 @@ class FrequencyDomainView(Base1DPlotView):
         
         if self.stats_region.isVisible(): self.update_statistics()
         self.update_marker_info()
+        self.update_grid('FREQ', force=True)
+        self.update_grid('MAG', force=True)
         self.update_scrollbars()
 
     def update_statistics(self):
         if not self.stats_region.isVisible():
             self.marker_panel.clear_stats_fields()
             if len(self.stats_bounds) == 1:
-                prec1 = int(self.settings_mgr.get("ui/label_precision", 9))
+                prec1 = int(self.settings_mgr.get("ui/label_precision", 9)) if self.settings_mgr else 9
                 self.marker_panel.st_row_v1_lbl.setText("Region (Hz)")
                 self.marker_panel.st_row_v2_lbl.setText("Index")
                 val = self.stats_bounds[0]
@@ -822,6 +842,12 @@ class FrequencyDomainView(Base1DPlotView):
             is_freq_domain=True,
         )
         if stats is None:
+            self.marker_panel.clear_stats_fields()
+            self.stats_markers.clear()
+            if hasattr(self, 'stats_p10_line'):
+                self.stats_p10_line.hide()
+            if hasattr(self, 'stats_p90_line'):
+                self.stats_p90_line.hide()
             return
 
         b1, b2 = stats.b1, stats.b2
@@ -829,7 +855,7 @@ class FrequencyDomainView(Base1DPlotView):
         panel = self.marker_panel
 
         # --- Update Marker Panel Region Definition ---
-        prec1 = int(self.settings_mgr.get("ui/label_precision", 9))
+        prec1 = int(self.settings_mgr.get("ui/label_precision", 9)) if self.settings_mgr else 9
         self.marker_panel.st_row_v1_lbl.setText("Region (Hz)")
         self.marker_panel.st_row_v2_lbl.setText("Index")
 
@@ -980,7 +1006,7 @@ class FrequencyDomainView(Base1DPlotView):
 
         if display_mode == 'FILTER':
             # Show filter bounds in the marker table
-            prec = int(self.settings_mgr.get("ui/label_precision", 9))
+            prec = int(self.settings_mgr.get("ui/label_precision", 9)) if self.settings_mgr else 9
             sorted_bounds = sorted(self.filter_bounds)
             for i in range(2):
                 if i < len(sorted_bounds):
@@ -1029,7 +1055,7 @@ class FrequencyDomainView(Base1DPlotView):
             active_markers = self.markers_freq if is_freq else self.markers_y_dict.get(self.y_label_text, [])
             sorted_markers = sorted(active_markers, key=lambda m: m.value())
             
-            prec1 = int(self.settings_mgr.get("ui/label_precision", 9)) if is_freq else int(self.settings_mgr.get("ui/label_precision", 6))
+            prec1 = (int(self.settings_mgr.get("ui/label_precision", 9)) if is_freq else int(self.settings_mgr.get("ui/label_precision", 6))) if self.settings_mgr else (9 if is_freq else 6)
             
             for i in range(2):
                 if i < len(sorted_markers):
@@ -1122,7 +1148,7 @@ class FrequencyDomainView(Base1DPlotView):
         self._style_stats_region()
 
     def refresh_theme(self):
-        theme = self.settings_mgr.get("ui/theme", "Dark")
+        theme = self.settings_mgr.get("ui/theme", "Dark") if self.settings_mgr else "Dark"
         p = get_palette(theme)
         self.update_toolbar_style()
         self.refresh_plot_style()
@@ -1142,6 +1168,8 @@ class FrequencyDomainView(Base1DPlotView):
 
     def _place_filter_bound(self, scene_pos, v_pos, drag_mode):
         """Click-to-place / hit-test logic for filter bounds."""
+        if len(self.freq_axis) == 0:
+            return
         f_min, f_max = self.freq_axis[0], self.freq_axis[-1]
         val = max(f_min, min(f_max, v_pos.x()))
 
@@ -1335,17 +1363,18 @@ class FrequencyDomainView(Base1DPlotView):
             f1_rel = sb[0] - self.center_freq
             f2_rel = sb[1] - self.center_freq
             try:
+                sm = self.settings_mgr
                 self._filtered_samples = apply_filter(
                     self.samples.astype(np.complex64),
                     self.rate, f1_rel, f2_rel,
-                    filter_type=str(self.settings_mgr.get("core/filter_type", "Elliptic")),
-                    order=int(self.settings_mgr.get("core/filter_order", 8)),
-                    rp=float(self.settings_mgr.get("core/filter_ripple", 0.1)),
-                    rs=float(self.settings_mgr.get("core/filter_stopband", 60.0)),
-                    filter_taps=int(self.settings_mgr.get("core/filter_taps", 101)),
-                    fir_window=str(self.settings_mgr.get("core/fir_window", "Hamming")),
+                    filter_type=str(sm.get("core/filter_type", "Elliptic")) if sm else "Elliptic",
+                    order=int(sm.get("core/filter_order", 8)) if sm else 8,
+                    rp=float(sm.get("core/filter_ripple", 0.1)) if sm else 0.1,
+                    rs=float(sm.get("core/filter_stopband", 60.0)) if sm else 60.0,
+                    filter_taps=int(sm.get("core/filter_taps", 101)) if sm else 101,
+                    fir_window=str(sm.get("core/fir_window", "Hamming")) if sm else "Hamming",
                     mode=self.filter_mode,
-                    bessel_norm=str(self.settings_mgr.get("core/filter_bessel_norm", "phase"))
+                    bessel_norm=str(sm.get("core/filter_bessel_norm", "phase")) if sm else "phase"
                 )
             except Exception as e:
                 print(f"[FD Filter] apply_filter error: {e}")

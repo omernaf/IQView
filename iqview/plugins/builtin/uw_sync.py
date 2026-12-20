@@ -66,6 +66,8 @@ PLUGIN_PARAMS = {
     "min_match_pct": {
         "type": "float",
         "default": 90.0,
+        "min": 0.0,
+        "max": 100.0,
         "label": "Min Match Accuracy (%)",
         "tooltip": "Minimum bit match percentage required to lock sync (e.g. 90% allows 1 bit flip in a 16-bit sync word).",
     },
@@ -106,11 +108,46 @@ def _parse_bits(raw: Any) -> Optional[np.ndarray]:
     if raw is None:
         return None
     if isinstance(raw, str):
-        cleaned = [1 if c in ("1", "T", "t") else 0 for c in raw if c in ("0", "1", "T", "t", "F", "f")]
-        return np.asarray(cleaned, dtype=np.uint8) if cleaned else None
-    if isinstance(raw, (list, tuple, np.ndarray)):
-        arr = np.asarray(raw, dtype=np.uint8).ravel()
+        s = raw.strip()
+        if s.lower().startswith("0b"):
+            s = s[2:]
+        if not s:
+            return None
+        # Allow pure binary strings (with common separators) or explicit bool tokens
+        if all(c in "01_ \t\r\n,-" for c in s):
+            cleaned = [1 if c == "1" else 0 for c in s if c in "01"]
+            return np.asarray(cleaned, dtype=np.uint8) if cleaned else None
+        tokens = [tok.strip().lower() for tok in s.replace(",", " ").split() if tok.strip()]
+        if tokens and all(tok in ("0", "1", "t", "f", "true", "false") for tok in tokens):
+            cleaned = [1 if tok in ("1", "t", "true") else 0 for tok in tokens]
+            return np.asarray(cleaned, dtype=np.uint8) if cleaned else None
+        return None
+    if isinstance(raw, np.ndarray) and raw.dtype.kind in ("u", "i", "b"):
+        arr = raw.ravel()
         return (arr != 0).astype(np.uint8) if len(arr) > 0 else None
+    if isinstance(raw, (list, tuple, np.ndarray)):
+        cleaned = []
+        for item in np.asarray(raw, dtype=object).ravel():
+            if item is None:
+                continue
+            if isinstance(item, str):
+                tok = item.strip().lower()
+                if tok in ("1", "t", "true"):
+                    cleaned.append(1)
+                elif tok in ("0", "f", "false"):
+                    cleaned.append(0)
+                continue
+            if isinstance(item, (bool, np.bool_)):
+                cleaned.append(1 if item else 0)
+                continue
+            try:
+                fv = float(item)
+            except (TypeError, ValueError):
+                continue
+            if fv != fv:  # NaN erasure
+                continue
+            cleaned.append(1 if fv != 0.0 else 0)
+        return np.asarray(cleaned, dtype=np.uint8) if cleaned else None
     if isinstance(raw, (bytes, bytearray)):
         bits = []
         for b in raw:
@@ -151,7 +188,7 @@ def run(samples: np.ndarray, info: PluginContext) -> PluginResult:
         return result
 
     uw_hex          = str(info.params.get("uw_hex", "0x7E76")).strip()
-    min_match_pct   = float(info.params.get("min_match_pct", 90.0))
+    min_match_pct   = float(np.clip(info.params.get("min_match_pct", 90.0), 0.0, 100.0))
     max_search_bits = int(info.params.get("max_search_bits", 512))
     allow_inverted  = bool(info.params.get("allow_inverted", True))
 
@@ -166,7 +203,7 @@ def run(samples: np.ndarray, info: PluginContext) -> PluginResult:
         return result
 
     L = len(uw_bits)
-    min_matching_bits = int(np.ceil((min_match_pct / 100.0) * L))
+    min_matching_bits = max(0, min(L, int(np.ceil((min_match_pct / 100.0) * L - 1e-9))))
     inv_uw_bits = 1 - uw_bits if allow_inverted else None
 
     synced_count = 0
@@ -189,7 +226,8 @@ def run(samples: np.ndarray, info: PluginContext) -> PluginResult:
 
         search_limit = len(bits) if max_search_bits <= 0 else min(len(bits), max_search_bits)
         if search_limit < L:
-            search_limit = len(bits)
+            # Explicit max_search_bits smaller than sync word length cannot match
+            search_limit = 0
 
         # Sliding search for the FIRST matching window
         found_idx = -1
@@ -197,7 +235,11 @@ def run(samples: np.ndarray, info: PluginContext) -> PluginResult:
         found_errors = 0
         found_match_pct = 0.0
 
+        cancelled = False
         for i in range(0, search_limit - L + 1):
+            if (i & 255) == 0 and info.is_cancelled():
+                cancelled = True
+                break
             window = bits[i : i + L]
             matches_normal = int(np.sum(window == uw_bits))
             if matches_normal >= min_matching_bits:
@@ -215,19 +257,19 @@ def run(samples: np.ndarray, info: PluginContext) -> PluginResult:
                     found_errors = L - matches_inv
                     found_match_pct = (matches_inv / float(L)) * 100.0
                     break
+        if cancelled:
+            break
 
         new_meta = copy.deepcopy(meta)
         new_meta["bits_pre_sync"] = _bits_to_str(bits)
 
         if found_idx != -1:
-            rx_window = bits[found_idx : found_idx + L]
-            if found_polarity == "inverted":
-                # Invert entire stream to resolve 180° ambiguity
-                bits = 1 - bits
-                rx_window = bits[found_idx : found_idx + L]
+            # Preserve the actual pre-inversion received sync word bits for uw_hex_received
+            rx_window = bits[found_idx : found_idx + L].copy()
+            work_bits = (1 - bits) if found_polarity == "inverted" else bits
 
             # Slice payload bits starting immediately after the Unique Word
-            payload_bits = bits[found_idx + L :]
+            payload_bits = work_bits[found_idx + L :]
             rx_hex = _bits_to_hex(rx_window).replace(" ", "")
 
             new_meta.update({
@@ -271,10 +313,14 @@ def run(samples: np.ndarray, info: PluginContext) -> PluginResult:
             synced_count += 1
         else:
             new_meta["uw_found"] = False
+            base_label = (getattr(ov, "display_str", "") or "").split(" [Sync")[0].strip()
             base_hover = (getattr(ov, "hover_str", "") or "").strip()
             kept_lines = [ln for ln in base_hover.splitlines() if not ln.startswith("Sync:")]
             kept_lines.append(f"Sync: No sync word {uw_hex} match found")
-            result.update(ov.id, hover_str="\n".join(kept_lines), metadata=new_meta)
+            update_kw = {"hover_str": "\n".join(kept_lines), "metadata": new_meta}
+            if base_label != (getattr(ov, "display_str", "") or ""):
+                update_kw["display_str"] = base_label
+            result.update(ov.id, **update_kw)
 
     result.log(f"Sync Word Slicer: Synchronized {synced_count}/{total} burst(s).")
     if bursts_with_bits == 0 and total > 0:
